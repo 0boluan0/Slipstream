@@ -2968,7 +2968,13 @@ app.on('ready', () => {
   createMainWindow(settings);
   if (uiFixtureMode.enabled) return;
   if (process.platform === 'darwin') OCRService.prepareOCR().catch(() => {});
-  const termCardStore = createTermCardStore(path.join(app.getPath('documents'), 'Slipstream', '术语卡片'));
+  const documents = path.join(app.getPath('documents'), 'Slipstream');
+  const { cards: termCardStore, references: referenceStore } = require('./reading-documents').createReadingDocuments({
+    cards: createTermCardStore(path.join(documents, '术语卡片')),
+    references: createReadingReferenceStore(path.join(documents, '本文速查')),
+    profile: appPackageMetadata.slipstreamNext ? app.getPath('userData') : null,
+    revision: appPackageMetadata.slipstreamSourceRevision,
+  });
   termLibrary = createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store: termCardStore });
   const showCaptureHelp = createCaptureHelp({
     showDialog: options => dialog.showMessageBox(options),
@@ -2989,7 +2995,7 @@ app.on('ready', () => {
     },
     saveTermCard: (input) => termCardStore.save(input),
     findTermCard: (input) => termCardStore.findMatching(input),
-    referenceStore: createReadingReferenceStore(path.join(app.getPath('documents'), 'Slipstream', '本文速查')),
+    referenceStore,
     onOpenLibrary: (id) => termLibrary.open(id),
     getSettings: () => store.isStoreReady() ? store.getAllSettings() : null,
     getMainWindow: () => mainWindow,

@@ -83,6 +83,18 @@ async function screenshot(window, name) {
 if (!preview) setTimeout(() => { console.error('Reference runtime check timed out.'); app.exit(1); }, 90000).unref();
 
 app.whenReady().then(async () => {
+  let documentsAccess = 0;
+  manager = createManager({ allowAutomaticRead: () => false, read: async () => {
+    documentsAccess += 1;
+    return { papers: [], activePaperId: null };
+  } });
+  const temporary = await openText(source);
+  assert.equal(documentsAccess, 0, 'a temporary card cannot cause an unsolicited Documents prompt');
+  await act(temporary, 'reference-open');
+  await until(() => referenceWindow(), 'explicit references');
+  assert.equal(documentsAccess, 1, 'opening references loads the library exactly once');
+  manager.dispose();
+  providerCalls = 0;
   const unread = Promise.withResolvers();
   let reads = 0;
   manager = createManager({ read: () => { reads++; return unread.promise; } });

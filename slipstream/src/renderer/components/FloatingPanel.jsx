@@ -4493,6 +4493,7 @@ export default function FloatingPanel({
             aria-expanded={readingStart ? undefined : savedTermsDrawerOpen}
             aria-controls={readingStart ? undefined : 'saved-terms-drawer'}
             aria-label={readingStart ? '打开本地术语卡片盒' : savedTermsTriggerLabel}
+            title={readingStart ? '在文稿中查看卡片。同一处再查时优先用已保存的解释。' : undefined}
             aria-busy={!readingStart && savedTermsLoadStatus === SAVED_TERMS_LOAD_STATUS.LOADING}
           >
             <BookOpen size={18} weight="fill" />
@@ -4509,6 +4510,7 @@ export default function FloatingPanel({
           </button>
           {readingStart && <button type="button" className="saved-terms-trigger reading-library-trigger"
             onClick={() => invoke(IPC_CHANNELS.READING_REFERENCES_OPEN).catch(() => setError('本文速查没有打开，请重试。'))}
+            title="在文稿中查看这篇材料的定义。临时阅读可以跳过。"
             aria-label="打开按论文保留的本文速查"><span>本文速查</span></button>}
           <button
             ref={settingsTriggerRef}

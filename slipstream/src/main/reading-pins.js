@@ -339,6 +339,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   function loadReferences() {
     return firstRead ??= refreshReferences();
   }
+  function preloadReferences() {
+    if (referenceStore?.allowAutomaticRead?.() === false) return;
+    void loadReferences();
+  }
 
   const alive = (pin) => pins.get(pin.id) === pin && !pin.window.isDestroyed();
   function editableSource(pin) {
@@ -1084,7 +1088,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return { success: false, errorCode };
     }
     // Like pasted text, an image has no frontmost-window association.
-    void loadReferences();
+    preloadReferences();
     const pin = createPin(image);
     pin.view.importedImage = true;
     const main = getMainWindow();
@@ -1109,7 +1113,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
     // Document access or hydration can take seconds. Translation and
     // cancellation must still work while optional local definitions load.
-    void loadReferences();
+    preloadReferences();
     const pin = createPin(null);
     update(pin, { sourceText: text.trim(), phase: 'waiting', destination: configuration.destination,
       formulaSupported: false, explainSupported: configuration.settings.activeBackend !== 'free_translate' });
@@ -1223,7 +1227,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (controller.signal.aborted || disposed) return { success: false, cancelled: true };
       if ((await fs.stat(file)).size > 32 * 1024 * 1024) throw new Error('reading-image-too-large');
       const image = `data:image/png;base64,${(await fs.readFile(file)).toString('base64')}`;
-      void loadReferences();
+      preloadReferences();
       pin = createPin(image, false, paperForCapture(referenceData, source), source);
       pin.fromScreen = true;
       pin.paperChosen = referencesLoaded;
