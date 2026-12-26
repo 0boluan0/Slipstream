@@ -104,6 +104,23 @@ app.whenReady().then(async () => {
       await until('Boolean(document.querySelector("[role=tooltip]:not([hidden])"))', 'click help');
       await js('document.querySelector("textarea").focus()');
       await until('!document.querySelector("[role=tooltip]:not([hidden])")', 'blur dismissal');
+      // A native resize can paint before the renderer receives resize/scroll.
+      // Hold both notifications to measure the original placement in a smaller viewport.
+      await js(`window.delayPlacement = e => e.stopImmediatePropagation();
+        for (const name of ['scroll', 'resize']) addEventListener(name, window.delayPlacement, true);
+        document.querySelector(".help-tip__trigger").focus()`);
+      await paint();
+      win.setSize(400, 520);
+      await until('innerWidth === 400 && innerHeight === 520', 'compact viewport');
+      const resized = await js(`(() => {
+        const rect = document.querySelector('[role=tooltip]:not([hidden])').getBoundingClientRect();
+        for (const name of ['scroll', 'resize']) removeEventListener(name, window.delayPlacement, true);
+        dispatchEvent(new Event('resize'));
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: innerWidth, height: innerHeight };
+      })()`);
+      assert(resized.left >= 0 && resized.right <= resized.width + 1 && resized.top >= 0
+        && resized.bottom <= resized.height + 1, `${theme} tooltip stays visible during resize: ${JSON.stringify(resized)}`);
+      await js('document.querySelector("textarea").focus()');
       for (const [width, height, zoom] of [[520, 680, 1], [400, 520, 1], [400, 520, 2]]) {
         win.setSize(width, height); win.webContents.setZoomFactor(zoom); await paint();
         assert(await js('document.documentElement.scrollWidth <= innerWidth + 1'), `${theme} home reflow at ${width}/${zoom}`);

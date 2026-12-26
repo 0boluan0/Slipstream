@@ -2,6 +2,8 @@ export function normalizeClipboardPayload(payload) {
   if (typeof payload === 'string') {
     return { text: payload, source: 'monitor', error: null, truncated: false, originalLength: payload.length, confidence: null, blocks: [] };
   }
+  if (payload?.source === 'shortcut' && !payload.text && !payload.error
+    && (payload.previewPng instanceof Uint8Array || payload.imageError)) return payload;
   return {
     text: payload?.text || '',
     source: payload?.source || 'monitor',

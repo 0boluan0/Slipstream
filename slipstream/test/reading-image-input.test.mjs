@@ -38,3 +38,46 @@ test('a reversed drag or a pointer beyond the preview keeps only selected physic
   assert.deepEqual(cropPixels({ x: 0, y: 100 }, { x: 350, y: 420 }, box, image), { x: 0, y: 200, width: 1000, height: 200 });
   assert.equal(cropPixels({ x: 121, y: 120 }, { x: 121, y: 120 }, box, image), null);
 });
+
+test('only an intentional image-enabled clipboard read without text can open a local preview', async () => {
+  const { addClipboardPreview } = await import('../src/main/reading-image-input.js');
+  const { normalizeCaptureIngressEvent } = await import('../src/main/capture-ingress-registry.js');
+  const { normalizeClipboardPayload } = await import('../src/renderer/hooks/clipboardPayload.mjs');
+  const { classifyClipboardReadAttempt } = await import('../src/renderer/utils/clipboardReadAttempt.mjs');
+  let reads = 0;
+  const clipboard = {
+    availableFormats: () => ['image/png'],
+    readImage: () => {
+      reads++;
+      return { isEmpty: () => false, getScaleFactors: () => [1, 2], getSize: () => ({ width: 300, height: 80 }),
+        toPNG: ({ scaleFactor }) => { assert.equal(scaleFactor, 2); return bytes; } };
+    },
+  };
+  const empty = { source: 'shortcut', text: '', error: 'Empty text' };
+  for (const [payload, prefs] of [
+    [{ ...empty, source: 'monitor' }, settings], [{ ...empty, text: 'the selected sentence' }, settings],
+    [empty, { ...settings, setupMode: 'unconfigured' }], [empty, { ...settings, screenshotReadingMode: 'text' }],
+  ]) assert.equal(addClipboardPreview(payload, prefs, clipboard), payload);
+  assert.equal(reads, 0);
+  const preview = addClipboardPreview(empty, settings, clipboard);
+  assert.equal(preview.error, undefined);
+  assert.equal(reads, 1);
+  const relay = payload => normalizeClipboardPayload(normalizeCaptureIngressEvent({
+    channel: 'clipboard:text-changed', payload,
+  }).payload);
+  assert.deepEqual(relay(preview).previewPng, bytes);
+  assert.equal(relay({ ...preview, source: 'monitor' }).previewPng, undefined);
+  assert.equal(relay({ ...preview, text: 'explicit text' }).previewPng, undefined);
+  assert.equal(relay({ ...preview, previewPng: 'data:' }).previewPng, undefined);
+  const manual = addClipboardPreview({ source: 'manual-read', text: '' }, settings, clipboard);
+  assert.equal(classifyClipboardReadAttempt(manual, 1, 1).status, 'preview');
+  assert.equal(classifyClipboardReadAttempt(manual, 1, 2).status, 'stale');
+  assert.equal(addClipboardPreview(empty, settings, { ...clipboard, availableFormats: () => ['text/plain'] }), empty);
+  assert.equal(addClipboardPreview(empty, settings, { ...clipboard, readImage: () => { throw Error('clipboard in use'); } }), empty);
+  const huge = addClipboardPreview(empty, settings, { ...clipboard, readImage: () => ({
+    ...clipboard.readImage(), getSize: () => ({ width: 4000, height: 2000 }),
+    toPNG: () => assert.fail('oversize raster encoded'),
+  }) });
+  assert.equal(huge.previewPng, undefined);
+  assert.equal(huge.imageError, 'too-large');
+});

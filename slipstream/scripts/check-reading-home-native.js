@@ -84,13 +84,18 @@ app.whenReady().then(async () => {
     captureRegion: async () => { throw new Error('Screenshot fixture must not read the screen'); },
     performOCR: async () => { throw new Error('Pasted reading must not request OCR'); },
   });
-  const channels = ['settings:get', 'shortcut:status-get', 'app:renderer-recovery-status-get', 'window:set-mode',
+  const samplePixels = fs.readFileSync(path.join(__dirname, '../src/shared/reading-setup.png'));
+  const channels = ['clipboard:read', 'settings:get', 'shortcut:status-get', 'app:renderer-recovery-status-get', 'window:set-mode',
     'app:session-risk-update', 'terms:get', 'clipboard:pending-status', 'app:quit-listener-ready',
     'app:settings-listener-ready', 'capture:listener-ready', 'app:settings-request-handled',
     'reading:open-text', 'reading:open-image', 'reading:library-open', 'reading:references-open', 'screenshot:capture', 'llm:process',
     'settings:set', 'provider:connection-test', 'app:quit-decision'];
   for (const channel of channels) ipcMain.handle(channel, (_event, value, settingValue) => {
     invocations.push(channel);
+    if (channel === 'clipboard:read') {
+      assert.equal(value?.image, true);
+      return { text: '', previewPng: samplePixels };
+    }
     if (channel === 'app:session-risk-update') { lastQuitRisk = value.hasRisk; return true; }
     if (channel === 'app:quit-decision') { quitDecisions.push(value); return { status: 'preview-confirmed' }; }
     if (channel === 'settings:get') return { ...settings };
@@ -295,6 +300,15 @@ app.whenReady().then(async () => {
   assert(!await js('document.querySelector(".capture-methods").innerText.includes("+C")'),
     'do not advertise an unregistered clipboard shortcut');
   await showHome();
+  const previewReady = () => js('Boolean(document.querySelector(".image-review[open] .image-confirm:not(:disabled)"))');
+  main.webContents.send('clipboard:text-changed', { source: 'shortcut', text: '', previewPng: samplePixels });
+  await until(previewReady, 'shortcut previews copied pixels locally');
+  assert(!invocations.includes('reading:open-image'));
+  await js('document.querySelector(".image-dismiss").click()');
+  await js('document.querySelector(".capture-methods button").click()');
+  await until(previewReady, 'manual read previews copied pixels locally');
+  assert(!invocations.includes('reading:open-image'));
+  await js('document.querySelector(".image-dismiss").click()');
   const pasteImage = () => js(`(async () => {
     const canvas = document.createElement('canvas');
     canvas.width = 300; canvas.height = 90;

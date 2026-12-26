@@ -58,6 +58,8 @@ const { createCaptureIngressRegistry } = require('./capture-ingress-registry');
 const { sameShortcutAccelerator } = require('../shared/shortcut-accelerator.cjs');
 const ScreenshotService = require('./screenshot-service');
 const { createReadingPins } = require('./reading-pins');
+const { addClipboardPreview } = require('./reading-image-input');
+const { createCaptureHelp } = require('./capture-help');
 const { createTermCardStore } = require('./term-card-store');
 const { createReadingReferenceStore } = require('./reading-reference-store');
 const { createTermLibrary } = require('./term-library');
@@ -416,6 +418,7 @@ async function requestScreenRecordingAccessForCapture() {
 
 let mainWindow = null;
 let readingPins = null;
+let activeReadingCount = 0;
 let termLibrary = null;
 let mainWindowInitialLoadReady = false;
 let mainWindowRevealRequested = false;
@@ -601,6 +604,11 @@ function dispatchCaptureIngress(event) {
     && !userDataResetRegistry.isLocked(mainWindow?.webContents?.id)) {
     void readingPins.capture({ owner: mainWindow?.webContents?.id });
     return true;
+  }
+  if (explicitShortcut && event.channel === IPC_CHANNELS.CLIPBOARD_TEXT_CHANGED
+    && !event.payload.text?.trim() && store.isStoreReady() && !userDataResetRegistry.isLocked(mainWindow?.webContents?.id)
+    && !quitRequestRegistry.hasPending(mainWindow?.webContents?.id)) {
+    event = { ...event, payload: addClipboardPreview(event.payload, store.getAllSettings(), clipboard) };
   }
   if (explicitShortcut && (!mainWindow || mainWindow.isDestroyed())) {
     createMainWindow(getStartupSettings());
@@ -861,6 +869,23 @@ function disableClipboardMonitoringFromTray() {
   sendSafeSettingsToRenderer();
 }
 
+function readingCardMenuItem() {
+  return {
+    id: 'app-last-reader',
+    label: '显示最近的阅读卡片',
+    enabled: activeReadingCount > 0,
+    click: () => readingPins?.showLatest(),
+  };
+}
+
+function updateReadingCount(count) {
+  activeReadingCount = count;
+  for (const menu of [Menu.getApplicationMenu(), trayContextMenu]) {
+    const item = menu?.getMenuItemById('app-last-reader');
+    if (item) item.enabled = count > 0;
+  }
+}
+
 function createTrayMenuTemplate(presentation) {
   const monitoring = createClipboardMonitoringTrayPresentation(store.getAllSettings());
   const pending = createClipboardPendingTrayPresentation(rendererClipboardPendingStatus);
@@ -894,6 +919,7 @@ function createTrayMenuTemplate(presentation) {
         payload: { source: 'shortcut' },
       }),
     },
+    readingCardMenuItem(),
     { label: '术语卡片盒', click: () => termLibrary?.open() },
     { label: '本文速查', click: () => readingPins?.openReferences() },
     {
@@ -929,9 +955,9 @@ function createApplicationMenuTemplate() {
           click: requestAppSettings,
         },
         { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
+        { role: 'hide', label: '隐藏 Slipstream' },
+        { role: 'hideOthers', label: '隐藏其他应用' },
+        { role: 'unhide', label: '显示全部' },
         { type: 'separator' },
         {
           id: 'app-quit',
@@ -944,22 +970,25 @@ function createApplicationMenuTemplate() {
     {
       label: '编辑',
       submenu: [
-        { role: 'undo' },
-        { role: 'redo' },
+        { role: 'undo', label: '撤销' },
+        { role: 'redo', label: '重做' },
         { type: 'separator' },
-        { role: 'cut' },
-        { role: 'copy' },
-        { role: 'paste' },
-        { role: 'selectAll' },
+        { role: 'cut', label: '剪切' },
+        { role: 'copy', label: '复制' },
+        { role: 'paste', label: '粘贴' },
+        { role: 'selectAll', label: '全选' },
       ],
     },
     {
       label: '窗口',
       submenu: [
-        { role: 'minimize' },
-        { role: 'close' },
+        { label: '显示阅读首页', accelerator: 'CommandOrControl+1', click: showMainWindow },
+        { ...readingCardMenuItem(), accelerator: 'CommandOrControl+Shift+R' },
         { type: 'separator' },
-        { role: 'front' },
+        { role: 'minimize', label: '最小化' },
+        { role: 'close', label: '关闭窗口' },
+        { type: 'separator' },
+        { role: 'front', label: '全部置于前台' },
       ],
     },
   ];
@@ -2379,9 +2408,11 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.handle(IPC_CHANNELS.CLIPBOARD_READ, (event) => {
+  ipcMain.handle(IPC_CHANNELS.CLIPBOARD_READ, (event, options) => {
     assertTrustedIpc(event);
-    return createClipboardPayload(clipboard.readText());
+    const payload = createClipboardPayload(clipboard.readText());
+    if (options?.image !== true || !store.isStoreReady() || payload.text.trim()) return payload;
+    return addClipboardPreview({ ...payload, source: 'manual-read' }, store.getAllSettings(), clipboard);
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW_HIDE, (event) => {
@@ -2941,7 +2972,13 @@ app.on('ready', () => {
   if (process.platform === 'darwin') OCRService.prepareOCR().catch(() => {});
   const termCardStore = createTermCardStore(path.join(app.getPath('documents'), 'Slipstream', '术语卡片'));
   termLibrary = createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store: termCardStore });
+  const showCaptureHelp = createCaptureHelp({
+    showDialog: options => dialog.showMessageBox(options),
+    showHome: () => { if (!app.isQuitting) showMainWindow(); },
+    openSettings: () => shell.openExternal(SCREEN_RECORDING_SETTINGS_URL, { activate: true }),
+  });
   readingPins = createReadingPins({
+    onCaptureBlocked: issue => showCaptureHelp({ ...issue, shortcut: shortcutRegistrationStatus.clipboard }),
     BrowserWindow, ipcMain, screen,
     captureAppName: appPackageMetadata.slipstreamNext ? require('../shared/next-preview.cjs').name
       : isReadingPreview ? 'Slipstream 阅读预览' : 'Slipstream',
@@ -2958,6 +2995,7 @@ app.on('ready', () => {
     onOpenLibrary: (id) => termLibrary.open(id),
     getSettings: () => store.isStoreReady() ? store.getAllSettings() : null,
     getMainWindow: () => mainWindow,
+    onReadingCount: updateReadingCount,
     captureRegion: ScreenshotService.captureReadingRegion,
     getCaptureWindow: OCRService.frontmostDocumentWindow,
     performOCR: OCRService.performReadingOCR,

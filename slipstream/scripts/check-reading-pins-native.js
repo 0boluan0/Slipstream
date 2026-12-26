@@ -203,7 +203,9 @@ app.whenReady().then(async () => {
       terms: noTerms ? [] : [{ quote: 'Correlation', label: '相关关系', role: 'core' }, { quote: 'causation', label: '因果关系', role: 'core' }] });
     return args[8] ? JSON.stringify({ terms: [{ quote: 'Correlation', explanation: '指变量一起变化的统计关系；这里没有据此断定因果。' }], sentences: [] }) : chinese;
   });
+  const permissionIssues = [];
   manager = createReadingPins({ BrowserWindow, ipcMain, screen,
+    onCaptureBlocked: issue => permissionIssues.push(issue),
     readScreenshot: async ({ image, signal, onTranslation }) => {
       imageReads += 1; imageSignal = signal; assert.match(image, /^data:image\/png;base64,/u);
       const result = { text: english, translation: chinese, terms: [], references: [],
@@ -289,6 +291,12 @@ app.whenReady().then(async () => {
     'cancel releases capture while the system is still asking for permission');
   assert.deepEqual(await pendingPermission, { success: false, cancelled: true });
   permission.resolve({ granted: true });
+  permission = { promise: Promise.resolve({ granted: false, permissionStatus: 'denied' }) };
+  assert.deepEqual(await manager.capture(), { success: false, cancelled: true });
+  assert.equal(permissionIssues.length, 1);
+  assert.equal(permissionIssues[0].status, 'denied');
+  assert.equal(permissionIssues[0].image, false);
+  assert.equal(selectionCount, 0, 'permission denial never calls the screen selector');
   permission = null;
   assert.equal(cards().length, 0, 'a late system response cannot start a capture after cancellation');
   const firstCapture = await manager.capture();

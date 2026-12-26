@@ -292,9 +292,11 @@ async function captureStep(operation, signal, timeoutMs, fallback) {
 
 function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMainWindow,
   captureRegion, getCaptureWindow = async () => null, performOCR, processReadingText, readScreenshot, recognizeReadingFormulas, requestCapturePermission, canCapture = () => true,
-  captureAppName = 'Slipstream', captureSupported = true, localOcrSupported = true,
-  copyText = () => {}, saveTermCard, findTermCard, referenceStore, onOpenLibrary = () => {}, onOpenSettings = () => {}, onError = () => {}, classifyError = () => '处理没有完成，请重试或检查设置。' }) {
+  captureAppName = 'Slipstream', onCaptureBlocked, captureSupported = true, localOcrSupported = true,
+  onReadingCount = () => {}, copyText = () => {}, saveTermCard, findTermCard, referenceStore, onOpenLibrary = () => {}, onOpenSettings = () => {}, onError = () => {}, classifyError = () => '处理没有完成，请重试或检查设置。' }) {
   const pins = new Map();
+  let lastFocusedReader = null;
+  const readers = () => [...pins.values()].filter(pin => !pin.view.referenceOnly);
   let selecting = null;
   const captureTasks = new Map();
   let generation = 0;
@@ -367,8 +369,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     for (const pin of pins.values()) {
       if (pin.pendingShow && alive(pin)) {
         pin.pendingShow = false;
-        if (pin.view.referenceOnly) pin.window.show();
-        else pin.window.showInactive();
+        if (pin.view.referenceOnly || pin.focusOnOpen) {
+          pin.window.show();
+          pin.window.focus();
+        } else pin.window.showInactive();
       }
     }
   }
@@ -412,7 +416,39 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       for (const other of pins.values()) if (other !== pin && other.view.referenceOnly) publish(other);
     }
   }
+  function setCollapsed(pin, collapsed) {
+    if (collapsed) {
+      pin.expandedBounds = pin.window.getBounds();
+      pin.window.setMinimumSize(Math.min(280, pin.expandedBounds.width), 46);
+      pin.window.setSize(pin.expandedBounds.width, 46);
+      pin.window.setResizable(false);
+    } else {
+      const bounds = pin.window.getBounds();
+      const area = screen.getDisplayMatching(bounds).workArea;
+      const height = Math.min(pin.expandedBounds.height, area.height);
+      pin.window.setResizable(true);
+      pin.window.setMinimumSize(Math.min(280, area.width), Math.min(220, area.height));
+      pin.window.setBounds({ ...bounds, height, y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) });
+    }
+    update(pin, { collapsed });
+  }
+
+  function showLatest() {
+    if (disposed || selecting) return false;
+    const pin = pins.get(lastFocusedReader) || readers().at(-1);
+    if (!pin || !alive(pin)) return false;
+    pin.focusOnOpen = true;
+    if (pin.window.isMinimized()) pin.window.restore();
+    if (pin.view.collapsed) setCollapsed(pin, false);
+    pin.window.show();
+    pin.window.focus();
+    return true;
+  }
+
   function close(pin) {
+    if (!pins.delete(pin.id)) return;
+    if (lastFocusedReader === pin.id) lastFocusedReader = null;
+    if (!pin.view.referenceOnly) onReadingCount(readers().length);
     pin.imageTranscription = null;
     pin.imageCorrection = null; pin.reviewReturn = null;
     pin.controller?.abort();
@@ -420,7 +456,6 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     pin.referenceController?.abort();
     pin.lookupCache?.clear();
     pin.revision += 1;
-    pins.delete(pin.id);
     pin.view = {};
     if (!pin.window.isDestroyed()) pin.window.destroy();
     for (const other of pins.values()) if (other.view.referenceOnly) publish(other);
@@ -459,6 +494,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         formulaSupported: Boolean(recognizeReadingFormulas && formulaRecognitionAvailable(getSettings())),
         formulaStatus: '', formulaNotice: '', formulaUncertainStarts: [], formulaRegions: [], imageSent: false, imageReading: false, imageTextReady: false } };
     pins.set(pin.id, pin);
+    if (!referenceOnly) {
+      lastFocusedReader = pin.id;
+      onReadingCount(readers().length);
+    }
     window.setAlwaysOnTop(pin.view.topmost, 'floating');
     window.setVisibleOnAllWorkspaces(pin.view.topmost, { visibleOnFullScreen: true });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -475,6 +514,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     });
     window.on('closed', () => close(pin));
     window.on('focus', () => {
+      if (alive(pin) && !pin.view.referenceOnly) lastFocusedReader = pin.id;
       if (alive(pin) && window.isAlwaysOnTop() !== pin.view.topmost) {
         window.setAlwaysOnTop(pin.view.topmost, 'floating');
       }
@@ -1016,7 +1056,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     void loadReferences();
     const pin = createPin(image);
     const main = getMainWindow();
-    if (main && !main.isDestroyed()) main.hide();
+    if (main && !main.isDestroyed()) {
+      pin.focusOnOpen = main.isFocused?.();
+      main.hide();
+    }
     void readImage(pin, { configuration, edgeNotice: imageEdgeNotice(decoded) });
     return { success: true, pinned: true };
   }
@@ -1039,7 +1082,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     update(pin, { sourceText: text.trim(), phase: 'waiting', destination: configuration.destination,
       formulaSupported: false, explainSupported: configuration.settings.activeBackend !== 'free_translate' });
     const main = getMainWindow();
-    if (main && !main.isDestroyed()) main.hide();
+    if (main && !main.isDestroyed()) {
+      pin.focusOnOpen = main.isFocused?.();
+      main.hide();
+    }
     maybeStart(pin);
     return { success: true, pinned: true };
   }
@@ -1126,7 +1172,11 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const source = captureSource(frontWindow);
       const permission = await captureStep(requestCapturePermission, signal, 15000, { granted: false });
       if (!permission.granted) {
-        onError(`请在“系统设置 → 隐私与安全性 → 屏幕录制”中允许 ${captureAppName}，然后完全退出并重新打开应用。若开关已经打开，请先重启当前应用。也可以在首页粘贴英文或截图，无需屏幕录制权限。`);
+        const settings = getSettings();
+        if (onCaptureBlocked) {
+          void onCaptureBlocked({ name: captureAppName, status: permission.permissionStatus,
+            image: imageReadingAvailable(settings) && settings.screenshotReadingMode === 'image' });
+        } else onError('无法直接截图。请在系统设置中检查屏幕录制权限，或回到首页粘贴英文。');
         return { success: false, cancelled: true };
       }
       if (controller.signal.aborted || disposed) return { success: false, cancelled: true };
@@ -1466,21 +1516,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       });
     }
     if (action === 'collapse') {
-      const collapsed = !pin.view.collapsed;
-      if (collapsed) {
-        pin.expandedBounds = pin.window.getBounds();
-        pin.window.setMinimumSize(Math.min(280, pin.expandedBounds.width), 46);
-        pin.window.setSize(pin.expandedBounds.width, 46);
-        pin.window.setResizable(false);
-      } else {
-        const bounds = pin.window.getBounds();
-        const area = screen.getDisplayMatching(bounds).workArea;
-        const height = Math.min(pin.expandedBounds.height, area.height);
-        pin.window.setResizable(true);
-        pin.window.setMinimumSize(Math.min(280, area.width), Math.min(220, area.height));
-        pin.window.setBounds({ ...bounds, height, y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) });
-      }
-      update(pin, { collapsed });
+      setCollapsed(pin, !pin.view.collapsed);
       return { state: state(pin) };
     }
     if (action === 'fit') {
@@ -1635,7 +1671,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     for (const task of captureTasks.values()) task.controller.abort();
     for (const pin of [...pins.values()]) close(pin);
   }
-  return { capture, cancelCapture, openText, openImage, openReferences, invalidateProcessing, clear,
+  return { capture, cancelCapture, openText, openImage, openReferences, showLatest, invalidateProcessing, clear,
     dispose() { disposed = true; clear(); ipcMain.removeHandler('reading-pin:action'); },
   };
 }

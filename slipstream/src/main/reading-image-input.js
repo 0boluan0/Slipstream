@@ -23,4 +23,27 @@ function imageForReading(payload, settings, nativeImage = require('electron').na
   return { image: decoded.toDataURL(), decoded };
 }
 
-module.exports = { imageForReading };
+// Invoked only by the configured copy shortcut or an explicit home button.
+// Rich copies with text keep the text path. Never inspect files or follow URLs.
+function addClipboardPreview(payload, settings, clipboard) {
+  if (!['shortcut', 'manual-read'].includes(payload.source) || payload.text?.trim()
+    || !imageReadingAvailable(settings) || settings.screenshotReadingMode !== 'image') return payload;
+  const empty = { text: '', source: payload.source };
+  try {
+    const formats = clipboard.availableFormats();
+    if (!formats.some(type => type.startsWith('image/')) || formats.includes('text/uri-list')) return payload;
+    const image = clipboard.readImage();
+    if (image.isEmpty()) return payload;
+    const scaleFactor = Math.max(1, ...image.getScaleFactors());
+    const { width, height } = image.getSize(scaleFactor);
+    if (!width || !height || width * height * scaleFactor ** 2 > 24_000_000) return { ...empty, imageError: 'too-large' };
+    const previewPng = image.toPNG({ scaleFactor });
+    if (!previewPng.length) return payload;
+    return previewPng.length <= 32 * 1024 * 1024
+      ? { ...empty, previewPng } : { ...empty, imageError: 'too-large' };
+  } catch {
+    return payload;
+  }
+}
+
+module.exports = { imageForReading, addClipboardPreview };

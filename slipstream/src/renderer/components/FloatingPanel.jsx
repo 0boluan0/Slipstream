@@ -409,6 +409,7 @@ export default function FloatingPanel({
   const imagePicker = useRef(null);
   const [imageReview, setImageReview] = useState(null);
   const imageLoad = useRef(0);
+  const clipboardPreview = useRef(null);
   const readingOpenRef = useRef(false);
   const [sourceMeta, setSourceMeta] = useState({ truncated: false, originalLength: null });
   const [isVerifying, setIsVerifying] = useState(false);
@@ -688,6 +689,7 @@ export default function FloatingPanel({
       || processingSettingsGuardOpen
       || clearedSession
       || replyDialogOpen
+      || imageReview
       || manualClipboardReadPending
     ),
   };
@@ -1380,6 +1382,13 @@ export default function FloatingPanel({
         || replyDialogOpenRef.current
       ),
     });
+    if (clipboardEvent.previewPng || clipboardEvent.imageError) {
+      if (clipboardPreview.current) clipboardPreview.current(clipboardEvent);
+      else if (!visible) announceHiddenCaptureRequest('clipboard-error');
+      else setClipboardQueueAnnouncement('当前操作已保留。请回到首页再粘贴图片。');
+      clearClipboard();
+      return undefined;
+    }
     if (clipboardEvent.error) {
       if (!visible) {
         if (hiddenShortcutCapture) announceHiddenCaptureRequest('clipboard-error');
@@ -2535,13 +2544,17 @@ export default function FloatingPanel({
     clipboardReadRequestRef.current = attemptToken;
     setIsReadingClipboard(true);
     try {
-      const response = await invoke(IPC_CHANNELS.CLIPBOARD_READ);
+      const response = await invoke(IPC_CHANNELS.CLIPBOARD_READ, { image: Boolean(clipboardPreview.current) });
       const outcome = classifyClipboardReadAttempt(
         response,
         attemptToken,
         clipboardReadRunRef.current,
       );
       if (outcome.status === 'stale') return;
+      if (outcome.status === 'preview') {
+        clipboardPreview.current?.(outcome.payload);
+        return;
+      }
       if (outcome.status === 'ready') {
         const { payload } = outcome;
         const foregroundReason = getForegroundCaptureBlockReason(
@@ -4115,7 +4128,8 @@ export default function FloatingPanel({
   const readingImageEnabled = settings.setupMode === 'full'
     && settings.screenshotReadingMode === 'image' && !isFreeTranslate;
   const allowImage = readingStart && readingImageEnabled && !READING_DEMO && !setupIncomplete
-    && !ocrReview && !isOpeningReading && !manualClipboardReadPending && !imageReview;
+    && visible && !captureDecisionBlocked && !pendingSessionRecovery && !savedTermsDrawerOpen
+    && status !== STATUS.PROCESSING && !ocrReview && !isOpeningReading && !manualClipboardReadPending && !imageReview;
   const reviewImage = async file => {
     if (!file || !allowImage) return;
     const request = ++imageLoad.current;
@@ -4128,6 +4142,11 @@ export default function FloatingPanel({
           : settings.activeBackend === 'ollama' ? settings.ollamaBaseUrl : '' } });
     } catch { setError('图片预览没能打开。请重试或重新打开应用。'); }
   };
+  clipboardPreview.current = allowImage ? payload => {
+    if (payload.imageError) setError('图片太大，请先截取需要的几行。');
+    else void reviewImage(new Blob([payload.previewPng], { type: 'image/png' }));
+  } : null;
+  useLayoutEffect(() => () => { imageLoad.current++; }, [allowImage]);
   const pastedImage = event => {
     const data = event.clipboardData || event.dataTransfer;
     if (!data?.files?.length) return;
@@ -4851,7 +4870,7 @@ export default function FloatingPanel({
                 </div>
               </div>
 
-              {READING_DEMO && <p role="note">固定回复演示，不连接模型。请载入数学试读；截图按钮也使用内置示例。{!window.slipstreamUiFixture?.enabled && '阅读卡片需在桌面开发预览中打开。'}</p>}
+              {READING_DEMO && <p role="note">固定回复演示，不连接模型。请点击“载入示例”。截图按钮也使用内置示例。{!window.slipstreamUiFixture?.enabled && '阅读卡片需在桌面开发预览中打开。'}</p>}
 
               {readingStart && screenshotSupported && !ocrReviewCopy && (
                 <div className="reading-capture-entry">
@@ -4864,7 +4883,9 @@ export default function FloatingPanel({
                   <HelpTip label="截图阅读的操作步骤">
                     按快捷键后，在变暗的屏幕上拖出亮框。松开鼠标，在原文旁看中文。按 Esc 取消。
                     {platform === 'darwin' && '首次截图需要屏幕录制权限。'}
-                    {allowImage && '也可以直接粘贴截图或选择图片，无需屏幕录制权限。'}
+                    {allowImage && (platform === 'darwin'
+                      ? '也可按 ⌃⇧⌘4 框选，回到这里粘贴截图或点击读取。无需授权屏幕录制。'
+                      : '也可粘贴截图或选择图片，先预览再确认。')}
                     {!readingImageEnabled && (platform === 'win32'
                       ? '在设置中配置支持图片的服务，并完成试读后启用。'
                       : '截图先在本机识字。')}
@@ -5162,7 +5183,7 @@ export default function FloatingPanel({
                         ? <CircleNotch size={23} className="spin" aria-hidden="true" />
                         : <ClipboardText size={23} />}
                     </span>
-                    <strong>{isReadingClipboard ? '正在读取剪贴板…' : LEGACY_WORKSPACE_DEMO ? '读取剪贴板' : '读取已复制的英文'}</strong>
+                    <strong>{isReadingClipboard ? '正在读取剪贴板…' : LEGACY_WORKSPACE_DEMO ? '读取剪贴板' : allowImage || imageReview ? '读取复制的文字或图片' : '读取已复制的英文'}</strong>
                     <small>
                       {manualClipboardReadPending
                         ? '先选择替换或保留当前原文'

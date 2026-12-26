@@ -16,6 +16,8 @@ export function classifyClipboardReadAttempt(response, attemptToken, currentToke
       : {};
   const text = typeof rawPayload.text === 'string' ? rawPayload.text : '';
 
+  if (!text.trim() && (rawPayload.previewPng instanceof Uint8Array || rawPayload.imageError))
+    return { status: 'preview', payload: rawPayload };
   if (!text.trim()) return { status: 'empty', payload: null };
 
   return {

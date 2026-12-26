@@ -37,10 +37,11 @@ app.whenReady().then(async () => {
     store: createTermCardStore(path.join(work, 'cards')) });
   const settingsWindow = new BrowserWindow({ width: 640, height: 600, show: false });
   await settingsWindow.loadURL('data:text/html,<title>Settings fixture</title><p>Settings fixture</p>');
-  manager = createReadingPins({ BrowserWindow, ipcMain, screen,
+  const counts = [];
+  manager = createReadingPins({ BrowserWindow, ipcMain, screen, onReadingCount: count => counts.push(count),
     getSettings: () => ({ setupMode: 'full', activeBackend: 'custom', activeModel: 'fixture',
       customEndpointUrl: 'http://127.0.0.1:11434/v1' }),
-    getMainWindow: () => null, referenceStore: createReadingReferenceStore(path.join(work, 'references')),
+    getMainWindow: () => settingsWindow, referenceStore: createReadingReferenceStore(path.join(work, 'references')),
     processReadingText: createReadingProcessor(async () => JSON.stringify({
       translation: '三角形有三条边。', terms: [], references: [],
     })),
@@ -48,9 +49,15 @@ app.whenReady().then(async () => {
     onOpenSettings: () => { settingsWindow.show(); settingsWindow.focus(); },
     captureSupported: false,
   });
+  settingsWindow.show();
+  settingsWindow.focus();
+  await until(() => settingsWindow.isFocused(), 'home focused');
   assert(manager.openText('A triangle has three sides.').success);
   const reader = findWindow('Slipstream · 阅读卡片');
   await until(async () => (await state(reader)).phase === 'done', 'reader fixture');
+  await until(() => reader.isVisible(), 'reader visible');
+  assert(reader.isFocused(), 'starting a reading from the active home transfers keyboard focus to the card');
+  assert.deepEqual(counts, [1]);
   const overlap = { x: 100, y: 100, width: 640, height: 600 };
   reader.setBounds(overlap);
   for (const [action, getUtility] of [
@@ -80,6 +87,31 @@ app.whenReady().then(async () => {
   await until(() => reader.isFocused(), 'unpinned reader refocused');
   assert.equal(reader.isAlwaysOnTop(), false, 'a deliberately unpinned reader stays unpinned after handoff');
   assert.equal((await state(reader)).topmost, false);
+  const expanded = reader.getBounds();
+  await act(reader, 'collapse');
+  assert.equal((await state(reader)).collapsed, true);
+  const references = findWindow('Slipstream · 本文速查');
+  references.show(); references.focus();
+  await until(() => references.isFocused(), 'reference panel focused');
+  assert.deepEqual(counts, [1], 'reference panels do not count as reading cards');
+  assert.equal(manager.showLatest(), true);
+  await until(() => reader.isFocused(), 'recover latest reading');
+  assert.equal((await state(reader)).collapsed, false);
+  assert.equal(reader.getBounds().height, expanded.height);
+  assert.equal(reader.isAlwaysOnTop(), false);
+  assert(manager.openText('A second example.').success);
+  const second = BrowserWindow.getAllWindows().find(window => window !== reader && window.getTitle() === 'Slipstream · 阅读卡片');
+  await until(() => second?.isVisible(), 'second card visible');
+  second.focus(); await until(() => second.isFocused(), 'second card focused');
+  assert.deepEqual(counts, [1, 2]);
+  second.close();
+  await until(() => second.isDestroyed(), 'second card closed');
+  assert.equal(manager.showLatest(), true);
+  await until(() => reader.isFocused(), 'earlier living card restored');
+  reader.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  await until(() => reader.isDestroyed(), 'Escape closes recovered reader');
+  assert.equal(manager.showLatest(), false);
+  assert.deepEqual(counts, [1, 2, 1, 0]);
   console.log('Native utility handoff passed with overlapping windows and preserved reader pin preference. No live service or user profile used.');
   cleanup(); app.exit(0);
 }).catch((error) => { console.error(error); cleanup(); app.exit(1); });

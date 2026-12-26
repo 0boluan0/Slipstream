@@ -7,7 +7,7 @@ export default function HelpTip({ label, children }) {
   const triggerRef = useRef(null);
   const tipRef = useRef(null);
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState({ left: 8, top: 8 });
+  const [position, setPosition] = useState({});
 
   useLayoutEffect(() => {
     if (!open) return undefined;
@@ -16,11 +16,11 @@ export default function HelpTip({ label, children }) {
       const tip = tipRef.current?.getBoundingClientRect();
       if (!anchor || !tip) return;
       const gap = 8;
-      const left = Math.max(gap, Math.min(anchor.right - tip.width, window.innerWidth - tip.width - gap));
+      const left = anchor.right - tip.width;
       const below = anchor.bottom;
       const top = below + tip.height <= window.innerHeight - gap
         ? below : Math.max(gap, Math.min(anchor.top - tip.height, window.innerHeight - tip.height - gap));
-      setPosition({ left, top });
+      setPosition({ '--help-x': (left - gap) + 'px', '--help-y': (top - gap) + 'px' });
     };
     place();
     const dismiss = event => {

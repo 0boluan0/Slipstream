@@ -25,6 +25,12 @@ function normalizeClipboardPayload(payload) {
     throw new TypeError('Clipboard capture source is invalid');
   }
 
+  // A monitored event cannot carry images, even if constructed incorrectly.
+  if (payload.source === 'shortcut' && !payload.text && !payload.error) {
+    if (payload.previewPng instanceof Uint8Array && payload.previewPng.length > 0 && payload.previewPng.length <= 32 * 1024 * 1024)
+      return Object.freeze({ text: '', source: payload.source, previewPng: payload.previewPng });
+    if (payload.imageError === 'too-large') return Object.freeze({ text: '', source: payload.source, imageError: payload.imageError });
+  }
   const sourceText = typeof payload.text === 'string' ? payload.text : '';
   const text = trimDanglingHighSurrogate(sourceText.slice(0, DEFAULTS.MAX_TEXT_LENGTH));
   const reportedLength = Number.isSafeInteger(payload.originalLength) && payload.originalLength >= 0

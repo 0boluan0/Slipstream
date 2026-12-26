@@ -472,7 +472,7 @@ if (process.type === 'renderer') {
             assert.equal(
               code,
               0,
-              stderr || stdout || `Electron Saved Terms ${scenario} harness failed`,
+              [proofLine, stderr].filter(Boolean).join('\n') || `Electron Saved Terms ${scenario} harness failed`,
             );
             assert.ok(proofLine, `Electron Saved Terms ${scenario} harness emitted no proof`);
             const proof = JSON.parse(proofLine.slice(OUTPUT_PREFIX.length));
@@ -1061,8 +1061,7 @@ if (process.type === 'renderer') {
 
         await window.webContents.executeJavaScript(`
           (() => {
-            const sampleButton = [...document.querySelectorAll('button')]
-              .find((button) => button.textContent.includes('载入数学试读'));
+            const sampleButton = document.querySelector('.capture-sample > button:not(:disabled)');
             if (!sampleButton) throw new Error('Saved Terms startup sample action is unavailable');
             sampleButton.click();
             return true;

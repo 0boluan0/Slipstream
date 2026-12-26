@@ -37,7 +37,7 @@ app.whenReady().then(async () => {
   assert.equal(await js('document.querySelector("h1").textContent'), '卡住哪一块，就划哪一块');
   assert.match(await js('document.body.innerText'), /固定回复演示，不连接模型/u);
   assert.doesNotMatch(await js('document.body.innerText'), /eVisa|提交护照|官方核验/u);
-  await js('[...document.querySelectorAll("button")].find(x=>x.textContent.trim()==="载入数学试读").click()');
+  await js('document.querySelector(".capture-sample > button:not(:disabled)").click()');
   const source = await js('document.querySelector("textarea").value');
   assert.match(source, /nonzero vector/u); assert.match(source, /Av = \\lambda v/u);
   await js('[...document.querySelectorAll("button")].find(x=>x.textContent.trim()==="开始阅读").click()');

@@ -1461,6 +1461,14 @@ svg {
 .help-tip__trigger:hover { background: var(--accent-light); color: var(--accent-ink); }
 .help-tip__content {
   position: fixed;
+  top: 8px;
+  left: 8px;
+  /* Keep even the first frame inside a resized viewport before JS repositions
+     the tip. Percentages here resolve against its actual, wrapped box. */
+  transform: translate(
+    clamp(0px, var(--help-x, 0px), 100vw - 100% - 16px),
+    clamp(0px, var(--help-y, 0px), 100vh - 100% - 16px)
+  );
   z-index: 500;
   display: block;
   width: min(320px, calc(100vw - 16px));
