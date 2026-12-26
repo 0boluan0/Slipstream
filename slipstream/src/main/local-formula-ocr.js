@@ -686,7 +686,8 @@ function createLocalFormulaOcr(modelDir) {
   async function recheckCharacters(imagePath, original, detected, { signal } = {}) {
     const run = queue.then(async () => {
       clearTimeout(idle);
-      const image = nativeImage.createFromPath(imagePath), size = image.getSize();
+      const image = Buffer.isBuffer(imagePath) ? nativeImage.createFromBuffer(imagePath) : nativeImage.createFromPath(imagePath);
+      const size = image.getSize();
       if (image.isEmpty() || !detected.formulas.length) return detected;
       const baseline = detected.formulas.map((formula) => ({ ...formula,
         reviewSymbol: formula.reviewSymbol || sourceDisagreesOnDelta(formula, original, size) }));

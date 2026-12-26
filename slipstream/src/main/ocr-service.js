@@ -8,6 +8,10 @@ const { mergeFormulaDocument } = require('./formula-document');
 const { reconcileProseOcr, isolatedGlyphDisagreements, proseTokenDisagreements } = require('./prose-ocr-reconciliation');
 const { missingInteriorRows, orderedAgreement, rect } = require('./interior-prose-recheck');
 
+function sourceImage(imagePath) {
+  return Buffer.isBuffer(imagePath) ? nativeImage.createFromBuffer(imagePath) : nativeImage.createFromPath(imagePath);
+}
+
 const APP_ROOT = path.resolve(__dirname, '..', '..');
 const OCR_SCRIPT = app.isPackaged
   ? path.join(process.resourcesPath, 'scripts', 'ocr-swift-runner.sh')
@@ -184,7 +188,7 @@ async function recheckReferenceOne(imagePath, original, padded, temporary,
   const source = original?.blocks || [], alternative = padded?.blocks || [];
   const reference = /\b(?:Figure|Table|Equation|Algorithm|Eq\.) I\b|\(I\)|\(1(?=\s|$)/u;
   if (!source.some((block) => reference.test(block.text))) return original;
-  const image = nativeImage.createFromPath(imagePath), size = image.getSize();
+  const image = sourceImage(imagePath), size = image.getSize();
   if (image.isEmpty()) return original;
   const blocks = source.slice();
   let checked = 0;
@@ -286,7 +290,7 @@ function findPrimeDefinitionConflicts(original, renderedText) {
 async function recheckRightEdgeWord(imagePath, original, padded, temporary, { signal, recognize = performOCR } = {}) {
   const source = original?.blocks || [], alternative = padded?.blocks || [];
   if (!source.length || !alternative.length) return original;
-  const image = nativeImage.createFromPath(imagePath), size = image.getSize();
+  const image = sourceImage(imagePath), size = image.getSize();
   if (image.isEmpty()) return original;
   const blocks = source.slice();
   let checked = 0;
@@ -339,7 +343,7 @@ async function recheckRightEdgeWord(imagePath, original, padded, temporary, { si
 async function recheckEmptyEdgeQuote(imagePath, original, temporary, { signal, recognize = performOCR } = {}) {
   const source = original?.blocks || [];
   if (!source.some((block) => /(?:""|“”|‘’)(?=\s*$)/u.test(block.text))) return original;
-  const image = nativeImage.createFromPath(imagePath), size = image.getSize();
+  const image = sourceImage(imagePath), size = image.getSize();
   if (image.isEmpty()) return original;
   const blocks = source.slice();
   let checked = 0;
@@ -389,7 +393,7 @@ async function recheckAmbiguousProseZero(imagePath, original, masked, temporary,
   { signal, recognize = performOCR } = {}) {
   const source = original?.blocks || [], comparison = masked?.blocks || [];
   if (!source.length || !comparison.length) return original;
-  const image = nativeImage.createFromPath(imagePath), size = image.getSize();
+  const image = sourceImage(imagePath), size = image.getSize();
   if (image.isEmpty()) return original;
   const box = (char) => ({ x: char.boundingBox.x * size.width,
     y: (1 - char.boundingBox.y - char.boundingBox.h) * size.height,
@@ -457,7 +461,7 @@ async function recheckLineInitialZ(imagePath, original, padded, temporary,
   { signal, recognize = performOCR } = {}) {
   const source = original?.blocks || [], alternatives = padded?.blocks || [];
   if (!source.length || !alternatives.length) return original;
-  const image = nativeImage.createFromPath(imagePath), size = image.getSize();
+  const image = sourceImage(imagePath), size = image.getSize();
   if (image.isEmpty()) return original;
   const blocks = source.slice(), verifiedGlyphConflicts = [...(original?.verifiedGlyphConflicts || [])];
   for (let row = 0, checked = 0; row < blocks.length && checked < 2; row++) {
@@ -517,7 +521,7 @@ async function recheckMergedProseAboveFormula(imagePath, original, padded, formu
   if (!blocks.length || !padded?.blocks?.length || !formulas.some((formula) => formula.display)) {
     return { ocr: original, recovered: 0, unresolved: 0 };
   }
-  const image = nativeImage.createFromPath(imagePath);
+  const image = sourceImage(imagePath);
   if (image.isEmpty() || size.width < 300 || size.height < 100) {
     return { ocr: original, recovered: 0, unresolved: 0 };
   }
@@ -595,7 +599,7 @@ async function recheckIsolatedProseGlyphs(imagePath, original, padded,
   { signal, recognize = performOCR } = {}) {
   const candidates = isolatedGlyphDisagreements(original, padded);
   if (!candidates.length) return { ocr: original, conflicts: [], recovered: 0 };
-  const image = nativeImage.createFromPath(imagePath), size = image.getSize();
+  const image = sourceImage(imagePath), size = image.getSize();
   const conflicts = candidates.map(({ source, alternative }) => ({ source, alternative, verified: false }));
   if (image.isEmpty() || size.width < 100 || size.height < 40) {
     return { ocr: original, conflicts, recovered: 0 };
@@ -634,9 +638,9 @@ async function recheckIsolatedProseGlyphs(imagePath, original, padded,
   conflicts, recovered };
 }
 
-async function performReadingOCR(imagePath, { signal, onProgress } = {}) {
+async function performReadingOCR(imagePath, { signal, onProgress, detected } = {}) {
   const [textResult, formulaResult] = await Promise.allSettled([
-    performOCR(imagePath, { signal, onProgress, characters: true }), formulaOcr.recognize(imagePath, { signal }),
+    performOCR(imagePath, { signal, onProgress, characters: true }), detected ?? formulaOcr.recognize(imagePath, { signal }),
   ]);
   if (textResult.status === 'rejected') throw textResult.reason;
   let original = textResult.value;
@@ -725,7 +729,7 @@ async function recheckProseTokens(imagePath, original, padded, temporary,
   const candidates = proseTokenDisagreements(original, padded).slice(0, 2);
   if (!candidates.length) return original;
   const blocks = original.blocks.slice(), proseTokenConflicts = [];
-  const image = nativeImage.createFromPath(imagePath), size = image.getSize();
+  const image = sourceImage(imagePath), size = image.getSize();
   if (image.isEmpty()) return original;
   let verifiedProseRows = 0;
   for (const [at, candidate] of candidates.entries()) {
@@ -756,7 +760,7 @@ async function recheckProseTokens(imagePath, original, padded, temporary,
 async function verifyMissingInteriorRows(imagePath, original, padded, { signal } = {}) {
   const candidates = missingInteriorRows(original, padded);
   if (!candidates.length) return { verified: [], unresolved: 0 };
-  const image = nativeImage.createFromPath(imagePath), size = image.getSize();
+  const image = sourceImage(imagePath), size = image.getSize();
   if (image.isEmpty() || size.width < 100 || size.height < 40) {
     return { verified: [], unresolved: candidates.length };
   }

@@ -30,4 +30,34 @@ function agreedProse(original, padded, detected) {
   return text;
 }
 
-module.exports = { agreedProse };
+// An image model can return just one formula crop instead of the whole
+// excerpt. Only an extensive omission supported by *both* local readings
+// warrants the slower, position-aware OCR path. Never merge their sentences.
+function wordsOf(text) {
+  return new Set(text?.toLowerCase().match(/[a-z]{3,}/gu) || []);
+}
+
+async function recoverMissingLines(result, original, padded, detected, readRows) {
+  const edge = wordsOf(padded?.text);
+  const shared = [...wordsOf(original?.text)].filter(word => edge.has(word));
+  if (shared.length < 8) return result;
+  const coverage = source => {
+    const words = wordsOf(source);
+    return shared.filter(word => words.has(word)).length / shared.length;
+  };
+  if (coverage(result.source) >= .55) return result;
+  const invalid = () => new Error('reading-image-no-text');
+  const { readingTextFromOcr } = require('../reading-document');
+  const { mathRanges } = require('../../shared/reading-math.cjs');
+  const rows = await readRows();
+  const count = detected.formulas.length;
+  if (!(rows?.confidence >= .9) || detected.clippedBottomY != null
+    || rows.formulaOcr?.status !== 'done' || rows.formulaOcr.clippedBottom
+    || rows.formulaOcr.unrenderable || rows.formulaOcr.count < count) throw invalid();
+  const doc = readingTextFromOcr(rows);
+  if (!doc.text || doc.layoutReview || doc.interiorUnresolved || doc.proseOrderUnresolved
+    || coverage(doc.text) < .9 || mathRanges(doc.text).length < count) throw invalid();
+  return { source: doc.text, uncertain: ['原先漏了几行，已在本机补读。请对照原图核对文字和符号。'] };
+}
+
+module.exports = { agreedProse, recoverMissingLines };

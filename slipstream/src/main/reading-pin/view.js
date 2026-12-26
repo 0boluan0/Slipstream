@@ -490,6 +490,7 @@ function render(next) {
   }
   byId('correction-reference').hidden = !state.image;
   byId('source-text').textContent = state.sourceText || '';
+  byId('edit-source').hidden = !state.canEditSource;
   byId('edit-source').disabled = working;
   byId('copy').disabled = !['done', 'translating'].includes(state.phase) || !state.translation
     || !segments.length || segments.some((segment) => segment.status !== 'done');
@@ -516,7 +517,8 @@ function render(next) {
       && (lookup?.reference || lookup?.localCard || ['defined', 'contextual', 'general', 'unverified'].includes(lookup?.basis)
         || (lookup?.contextual ?? (!lookup?.meaning && state.explainSupported))));
     byId('clarify-compare').hidden = !clarification;
-    byId('lookup-title').textContent = clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解')
+    const basis = state.image ? ' · 依据识别文字' : '';
+    byId('lookup-title').textContent = clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解') + basis
       : lookup?.reference ? '本文定义 · 本地速查' : lookup?.localCard ? '已存卡片 · 本地解释'
       : concept ? '术语与词句解释' : '词句翻译';
     const quote = lookup?.reference ? window.readingReferences.symbolText(lookup.quote) : lookup?.question || lookup?.quote || '';

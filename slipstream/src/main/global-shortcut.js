@@ -85,6 +85,7 @@ function registerShortcuts(dispatchCapture, settings = {}) {
         payload: {
           text: '',
           source: 'shortcut',
+          ...(payload.originalLength ? { originalLength: payload.originalLength } : {}),
           error: '剪贴板里没有可解释的文本',
         },
       });

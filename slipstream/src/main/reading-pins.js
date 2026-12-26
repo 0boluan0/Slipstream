@@ -341,10 +341,15 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   }
 
   const alive = (pin) => pins.get(pin.id) === pin && !pin.window.isDestroyed();
+  function editableSource(pin) {
+    const retained = pin.imageTranscription;
+    return pin.view.sourceText || (retained && retained.generation === generation
+      && retained.image === pin.view.image ? retained.text : '');
+  }
   const state = (pin) => {
     const paper = paperFor(pin);
     const entries = paper?.entries || [];
-    return { ...pin.view, revision: pin.revision,
+    return { ...pin.view, revision: pin.revision, canEditSource: Boolean(editableSource(pin)),
       segments: deduplicateReadingTerms(pin.view.segments).map((segment) => {
         const seen = new Set();
         const referenceHits = entries.flatMap((entry) => {
@@ -895,7 +900,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
               if (!active()) return;
               segment.status = 'error';
               segment.preview = '';
-              segment.error = error?.message === 'reading-symbol-role-mismatch'
+              segment.error = error?.message === 'reading-untranslated' ? '这段没有译成中文。请重试，或选取更短的一句。'
+                : error?.message === 'reading-symbol-role-mismatch'
                 ? '这段译文把输入、输出与公式符号的对应关系弄反了。请对照原文后重试。'
                 : error?.message === 'reading-invalid-output'
                   ? '这一段的译文不完整，请重试。' : classifyError(error, configuration.settings.activeBackend);
@@ -1477,6 +1483,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       update(pin, { phase: 'error', segments: pin.view.segments.filter(segment => segment.status === 'done'),
         notice: error?.message === 'reading-image-no-text'
         ? '没有读出可靠的文字。请查看原图，或把图注和附近几行说明一起选进来。'
+          : error?.message === 'reading-untranslated' ? '没有译成中文，原图已保留。请重试，或缩小选区。'
           : error?.message === 'reading-image-math-mismatch'
             ? '这次译文的公式未通过核对，已停止显示。原图保留在“截图”中，请重试或重新框选。'
             : error?.message === 'reading-symbol-role-mismatch'
@@ -1489,6 +1496,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   }
 
   function translationFailureNotice(error, configuration) {
+    if (error?.message === 'reading-untranslated') return '没有译成中文。已保留识别文字，可以重试。';
     if (error?.message === 'reading-image-math-mismatch') return '译文中的公式没有通过核对，为避免显示错误的公式，已隐藏译文。';
     if (error?.message === 'reading-symbol-role-mismatch') return '译文把公式符号的含义弄反了，已隐藏译文。';
     if (error?.message === 'reading-image-invalid-output' || error?.message === 'reading-invalid-output'
@@ -1569,9 +1577,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
     if (action === 'review') {
       if (!['done', 'partial', 'error'].includes(pin.view.phase)) return false;
-      const retained = pin.imageTranscription;
-      const source = pin.view.sourceText || (retained && retained.generation === generation
-        && retained.image === pin.view.image ? retained.text : '');
+      const source = editableSource(pin);
       if (!source) {
         update(pin, { notice: '尚无可校正的文字，请重新读这张图或重新框选。' }); return false;
       }

@@ -81,3 +81,20 @@ test('only an intentional image-enabled clipboard read without text can open a l
   assert.equal(huge.previewPng, undefined);
   assert.equal(huge.imageError, 'too-large');
 });
+
+test('manual clipboard reads prefer the full text record and only inspect images on request', async () => {
+  const { readManualClipboard } = await import('../src/main/reading-image-input.js');
+  const { DEFAULTS } = await import('../src/shared/constants.cjs').then(module => module.default);
+  const store = { isStoreReady: () => true, getAllSettings: () => settings };
+  let text = ' '.repeat(DEFAULTS.MAX_TEXT_LENGTH - 1) + '🧭';
+  let formatReads = 0;
+  const clipboard = { readText: () => text, availableFormats() { formatReads++; return []; } };
+  const result = readManualClipboard(clipboard, store, { image: true });
+  assert.deepEqual(result, { text: text.slice(0, -2), truncated: true, originalLength: text.length });
+  text = '';
+  readManualClipboard(clipboard, store);
+  readManualClipboard(clipboard, { isStoreReady: () => false }, { image: true });
+  assert.equal(formatReads, 0);
+  readManualClipboard(clipboard, store, { image: true });
+  assert.equal(formatReads, 1);
+});

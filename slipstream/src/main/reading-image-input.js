@@ -23,10 +23,17 @@ function imageForReading(payload, settings, nativeImage = require('electron').na
   return { image: decoded.toDataURL(), decoded };
 }
 
+function readManualClipboard(clipboard, store, options) {
+  const { createClipboardPayload } = require('./global-shortcut');
+  const payload = createClipboardPayload(clipboard.readText());
+  if (payload.originalLength || options?.image !== true || !store.isStoreReady()) return payload;
+  return addClipboardPreview({ ...payload, source: 'manual-read' }, store.getAllSettings(), clipboard);
+}
+
 // Invoked only by the configured copy shortcut or an explicit home button.
 // Rich copies with text keep the text path. Never inspect files or follow URLs.
 function addClipboardPreview(payload, settings, clipboard) {
-  if (!['shortcut', 'manual-read'].includes(payload.source) || payload.text?.trim()
+  if (!['shortcut', 'manual-read'].includes(payload.source) || payload.text || payload.truncated || payload.originalLength
     || !imageReadingAvailable(settings) || settings.screenshotReadingMode !== 'image') return payload;
   const empty = { text: '', source: payload.source };
   try {
@@ -46,4 +53,4 @@ function addClipboardPreview(payload, settings, clipboard) {
   }
 }
 
-module.exports = { imageForReading, addClipboardPreview };
+module.exports = { imageForReading, addClipboardPreview, readManualClipboard };

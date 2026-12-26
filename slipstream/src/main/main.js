@@ -58,7 +58,7 @@ const { createCaptureIngressRegistry } = require('./capture-ingress-registry');
 const { sameShortcutAccelerator } = require('../shared/shortcut-accelerator.cjs');
 const ScreenshotService = require('./screenshot-service');
 const { createReadingPins } = require('./reading-pins');
-const { addClipboardPreview } = require('./reading-image-input');
+const { addClipboardPreview, readManualClipboard } = require('./reading-image-input');
 const { createCaptureHelp } = require('./capture-help');
 const { createTermCardStore } = require('./term-card-store');
 const { createReadingReferenceStore } = require('./reading-reference-store');
@@ -2410,9 +2410,7 @@ function registerIpcHandlers() {
 
   ipcMain.handle(IPC_CHANNELS.CLIPBOARD_READ, (event, options) => {
     assertTrustedIpc(event);
-    const payload = createClipboardPayload(clipboard.readText());
-    if (options?.image !== true || !store.isStoreReady() || payload.text.trim()) return payload;
-    return addClipboardPreview({ ...payload, source: 'manual-read' }, store.getAllSettings(), clipboard);
+    return readManualClipboard(clipboard, store, options);
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW_HIDE, (event) => {

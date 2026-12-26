@@ -280,7 +280,11 @@ app.whenReady().then(async () => {
       fs.writeFileSync(file, nativeImage.createFromBitmap(Buffer.alloc(120 * 80 * 4, 255), { width: 120, height: 80 }).toPNG());
       return file;
     }, readScreenshot: options => { const job = deferred(options); images.push(job); return job.promise; },
-    processReadingText: () => { throw new Error('Unexpected text path in screenshot fixture'); },
+    processReadingText: async options => {
+      assert.equal(options.kind, 'clarify');
+      assert.equal(options.text, source);
+      return { lookup: { kind: 'clarification', quote: '', meaning: '先核对这段的条件。' } };
+    },
     copyText: value => copies.push(value) });
   const capture = manager.capture();
   await until(() => images.length === 1, 'screenshot reader');
@@ -316,6 +320,10 @@ app.whenReady().then(async () => {
   assert.match(await dom(imageCard, 'document.getElementById("status").textContent'), /核对/u);
   await dom(imageCard, 'document.querySelector("#notice-detail summary").click()');
   assert((await dom(imageCard, 'document.getElementById("notice-issues").innerText')).includes(lengthy));
+  await dom(imageCard, "document.querySelector('.clarify-paragraph').click()");
+  await until(async () => (await state(imageCard)).lookupStatus === 'done', 'image clarification on recognized text');
+  assert.match(await dom(imageCard, "document.querySelector('#lookup-title').innerText"), /依据识别文字/u);
+  await click(imageCard, 'lookup-close');
   await click(imageCard, 'notice-image');
   assert.equal(await dom(imageCard, 'document.getElementById("original").hidden'), false);
   assert.equal(images.length, 2, 'comparing original pixels does not send them again');

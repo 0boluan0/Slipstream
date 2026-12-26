@@ -354,7 +354,10 @@ app.whenReady().then(async () => {
   await manager.capture(); const emptyImage = BrowserWindow.getAllWindows()[0];
   await until(async () => (await state(emptyImage)).phase === 'error', 'no transcription');
   const beforeEmptyEdit = imageStages.length;
-  await click(emptyImage, 'tab-image'); await click(emptyImage, 'edit-source');
+  await click(emptyImage, 'tab-image');
+  assert.equal(await emptyImage.webContents.executeJavaScript('document.getElementById("edit-source").hidden'), true,
+    'with no text to correct, offer the retry and reselect controls');
+  assert.equal(await act(emptyImage, 'review'), false);
   assert.equal((await state(emptyImage)).phase, 'error');
   assert.equal(await emptyImage.webContents.executeJavaScript('document.getElementById("recovery").hidden'), false);
   assert.equal(imageStages.length, beforeEmptyEdit); emptyImage.close();

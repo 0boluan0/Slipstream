@@ -30,6 +30,15 @@ function locate(text, wanted, items, existing, count) {
   return matches.length === count ? matches : null;
 }
 
+// A single scripted glyph can be transcribed with or without braces.
+// Add delimiters only. Never infer a different letter, digit, font or index.
+function simpleScript(wanted) {
+  const compact = wanted.map(token => token[0]).join('');
+  const raw = /^\\mathrm\{(.+)\}$/u.exec(compact)?.[1] ?? compact;
+  const match = /^([A-Za-z][_^])(?:\{([A-Za-z0-9])\}|([A-Za-z0-9]))$/u.exec(raw);
+  return match ? tokens(match[1] + (match[2] || match[3])) : null;
+}
+
 function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
   if (typeof value?.source !== 'string' || value.source.length > 45000
     || !Array.isArray(value.uncertain) || value.uncertain.length > 20) throw new Error('reading-image-invalid-output');
@@ -61,9 +70,14 @@ function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
   // Resolve larger expressions first so a repeated sub-expression cannot mark
   // the middle of a longer, independently recognized equation.
   for (const group of [...missing.values()].sort((a, b) => b.wanted.length - a.wanted.length)) {
-    const positions = !group.blocked && locate(source, group.wanted, items, [...ranges, ...additions], group.count);
-    if (!positions) mismatch = true;
-    else for (const place of positions) additions.push({ ...place, delimiter: group.delimiter });
+    const find = target => locate(source, target, items, [...ranges, ...additions], group.count);
+    let positions = !group.blocked && find(group.wanted);
+    if (!positions) {
+      mismatch = true;
+      const withoutStyle = !group.blocked && group.delimiter === '$' && simpleScript(group.wanted);
+      if (withoutStyle) positions = find(withoutStyle);
+    }
+    if (positions) for (const place of positions) additions.push({ ...place, delimiter: group.delimiter });
   }
   // Standalone TeX glyphs are otherwise displayed as literal backslashes.
   for (const hit of source.matchAll(/(?<![\\$\w])\\(?:var)?(?:alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega)(?![\w^{}$])/giu)) {

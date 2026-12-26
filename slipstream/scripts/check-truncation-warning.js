@@ -92,14 +92,14 @@ async function main() {
   assert.strictEqual(payloads[0].truncated, true);
   assert.strictEqual(payloads[0].originalLength, DEFAULTS.MAX_TEXT_LENGTH + 3);
 
-  const mainSource = fs.readFileSync(path.join(__dirname, '..', 'src/main/main.js'), 'utf8');
   const rendererSource = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/components/FloatingPanel.jsx'), 'utf8');
   const demoIpcSource = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/hooks/useIpc.js'), 'utf8');
-  assert.match(
-    mainSource,
-    /IPC_CHANNELS\.CLIPBOARD_READ[\s\S]*?return createClipboardPayload\(clipboard\.readText\(\)\);/,
-    'manual clipboard reads must return text plus truncation metadata',
-  );
+  const { readManualClipboard } = require('../src/main/reading-image-input');
+  const manualPayload = readManualClipboard({ readText: () => clipboardText }, {}, { image: true });
+  assert.deepStrictEqual(manualPayload, {
+    text: clipboardText.slice(0, DEFAULTS.MAX_TEXT_LENGTH),
+    truncated: true, originalLength: clipboardText.length,
+  }, 'manual clipboard reads keep the full length and truncation warning even with image preview enabled');
   assert.match(
     rendererSource,
     /if \(payload\.truncated\)[\s\S]*?setWindowMode\('capture'\);[\s\S]*?return true;[\s\S]*?debounceRef\.current/,
