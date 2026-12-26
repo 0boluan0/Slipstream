@@ -1389,6 +1389,8 @@ svg {
   border-color: var(--border-secondary);
 }
 .reading-start .capture-heading { margin-bottom: 16px; }
+.reading-start .capture-heading .reading-start-tip { display: block; margin: 6px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.65; }
+.reading-start .capture-sample small { display: inline; margin: 0; font-size: 12px; }
 .reading-start .capture-input textarea { min-height: 80px; }
 .reading-start .capture-sample { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; border: 0; background: transparent; }
 .reading-start .capture-sample__icon { display: none; }
@@ -6370,4 +6372,14 @@ kbd {
     background: Highlight;
     color: HighlightText;
   }
+}
+
+.reading-capture-entry .reading-capture-primary small { font-size: 12px; font-weight: 450; }
+.reading-start .capture-methods.with-images { grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); }
+.reading-start .capture-methods.with-images input[hidden] { display: none; }
+.reading-start .capture-methods.with-images > button { min-width: 0; }
+.reading-start .capture-methods.with-images > button strong { line-height: 1.35; }
+.reading-start .capture-input textarea:focus { outline-offset: 1px; }
+@media (max-width: 445px) {
+  .reading-start .capture-methods.with-images { grid-template-columns: 1fr; }
 }

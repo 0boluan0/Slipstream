@@ -43,6 +43,7 @@ async function withRetry(signal, fn, additionalRetryStatuses = [], retries = 3) 
       return await fn();
     } catch (err) {
       lastError = err;
+      if (err?.noRetry) break;
       const causeCode = String(err?.cause?.code || '').toUpperCase();
       const isRetryable =
         err.status === 429 ||
@@ -415,6 +416,10 @@ async function reviewActionBriefTaskClaims({
 
 async function processLlmBackend(settings, backend, model, systemPrompt, userMessage, languageHint, sourceText, signal, structuredOutput = false, requestOptions = {}) {
   switch (backend) {
+    case 'on_device':
+      return require('./local-reader/reader').readOnDevice({
+        systemPrompt, userMessage, signal, structuredOutput, options: requestOptions,
+      }, readProviderStream);
     case 'free_translate':
       return processFreeTranslate(sourceText || userMessage, languageHint, signal);
     case 'anthropic':
@@ -595,6 +600,90 @@ function isEmptyTerms(text) {
   return /^(无|none|n\/a|没有)[。.\s]*$/i.test(text.trim());
 }
 
+async function readProviderStream(stream, { backend, model, signal, onText, onUsage }) {
+  let result = '';
+  let finishReason = null;
+  let stopped = false;
+  let usage;
+  let responseModel = model;
+  let emitted = false;
+  const textBlocks = new Map();
+  const invalid = () => {
+    const error = new Error('模型流式响应未完整结束');
+    error.code = 'model-stream-incomplete';
+    return error;
+  };
+  const publish = (text) => {
+    throwIfSignalAborted(signal);
+    if (text === result) return;
+    result = text;
+    emitted = true;
+    onText(result);
+    throwIfSignalAborted(signal);
+  };
+  const abortStream = () => stream.controller?.abort();
+  signal?.addEventListener('abort', abortStream, { once: true });
+
+  try {
+    throwIfSignalAborted(signal);
+    for await (const chunk of stream) {
+      throwIfSignalAborted(signal);
+      if (backend === 'anthropic') {
+        if (chunk.type === 'message_start') {
+          responseModel = chunk.message?.model || responseModel;
+          usage = chunk.message?.usage;
+        } else if (chunk.type === 'content_block_start' && chunk.content_block?.type === 'text') {
+          if (finishReason || stopped || typeof chunk.content_block.text !== 'string' || textBlocks.has(chunk.index)) throw invalid();
+          textBlocks.set(chunk.index, chunk.content_block.text);
+          publish([...textBlocks.values()].join('\n'));
+        } else if (chunk.type === 'content_block_delta' && chunk.delta?.type === 'text_delta') {
+          if (finishReason || stopped || !textBlocks.has(chunk.index) || typeof chunk.delta.text !== 'string') throw invalid();
+          textBlocks.set(chunk.index, textBlocks.get(chunk.index) + chunk.delta.text);
+          publish([...textBlocks.values()].join('\n'));
+        } else if (chunk.type === 'message_delta') {
+          if (chunk.delta?.stop_reason) finishReason = chunk.delta.stop_reason;
+          if (chunk.usage) usage = { ...usage, ...chunk.usage };
+        } else if (chunk.type === 'message_stop') {
+          stopped = true;
+        } else if (chunk.type === 'error') {
+          throw invalid();
+        }
+      } else {
+        responseModel = chunk.model || responseModel;
+        if (chunk.usage) usage = chunk.usage;
+        const choice = chunk.choices?.find(value => value.index === 0 || value.index === undefined);
+        if (choice?.delta?.content != null && typeof choice.delta.content !== 'string') throw invalid();
+        if (typeof choice?.delta?.content === 'string' && choice.delta.content) {
+          if (finishReason) throw invalid();
+          publish(result + choice.delta.content);
+        }
+        if (choice?.finish_reason) finishReason = choice.finish_reason;
+      }
+    }
+    // SDK iterators can swallow AbortError, so EOF alone cannot mean success.
+    throwIfSignalAborted(signal);
+    const accepted = backend === 'anthropic'
+      ? stopped && ['end_turn', 'stop_sequence', 'max_tokens'].includes(finishReason)
+      : ['stop', 'length'].includes(finishReason);
+    if (!accepted || !result.trim()) throw invalid();
+    recordReadingUsage(backend, responseModel, usage);
+    onUsage?.({ model: responseModel, usage });
+    if (['length', 'max_tokens'].includes(finishReason)) return result + '\n\n' + TRUNCATION_WARNING;
+    return result;
+  } catch (error) {
+    abortStream();
+    // A retry after a published prefix would splice two different answers.
+    if (emitted) {
+      const failure = error instanceof Error ? error : invalid();
+      failure.noRetry = true;
+      throw failure;
+    }
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', abortStream);
+  }
+}
+
 /**
  * Process via Anthropic SDK.
  */
@@ -615,7 +704,11 @@ async function processAnthropic(settings, model, systemPrompt, userMessage, pare
         max_tokens: requestOptions.maxTokens || (structuredOutput ? 8192 : 4096),
         system: systemPrompt,
         messages: [{ role: 'user', content: userMessage }],
+        ...(typeof requestOptions.onText === 'function' ? { stream: true } : {}),
       }, { signal });
+      if (typeof requestOptions.onText === 'function') {
+        return readProviderStream(response, { backend: 'anthropic', model, signal, onText: requestOptions.onText, onUsage: requestOptions.onUsage });
+      }
       recordReadingUsage('anthropic', response.model || model, response.usage);
       requestOptions.onUsage?.({ model: response.model || model, usage: response.usage });
 
@@ -661,11 +754,15 @@ async function processOpenAI(settings, model, systemPrompt, userMessage, parentS
           { role: 'user', content: userMessage },
         ],
         max_tokens: requestOptions.maxTokens || (structuredOutput ? 8192 : 4096),
+        ...(typeof requestOptions.onText === 'function' ? { stream: true, stream_options: { include_usage: true } } : {}),
         ...(structuredOutput ? {
           response_format: { type: 'json_object' },
           temperature: 0,
         } : {}),
       }, { signal });
+      if (typeof requestOptions.onText === 'function') {
+        return readProviderStream(response, { backend: 'openai', model, signal, onText: requestOptions.onText, onUsage: requestOptions.onUsage });
+      }
       recordReadingUsage('openai', response.model || model, response.usage);
       requestOptions.onUsage?.({ model: response.model || model, usage: response.usage });
 
@@ -706,11 +803,15 @@ async function processDeepSeek(settings, model, systemPrompt, userMessage, paren
         ],
         max_tokens: requestOptions.maxTokens || (structuredOutput ? 8192 : 4096),
         thinking: { type: 'disabled' },
+        ...(typeof requestOptions.onText === 'function' ? { stream: true, stream_options: { include_usage: true } } : {}),
         ...(structuredOutput ? {
           response_format: { type: 'json_object' },
           temperature: 0,
         } : {}),
       }, { signal });
+      if (typeof requestOptions.onText === 'function') {
+        return readProviderStream(response, { backend: 'deepseek', model, signal, onText: requestOptions.onText, onUsage: requestOptions.onUsage });
+      }
       recordReadingUsage('deepseek', response.model || model, response.usage);
       requestOptions.onUsage?.({ model: response.model || model, usage: response.usage });
 
@@ -1164,6 +1265,7 @@ module.exports = {
   processCustom,
   processOllama,
   processText,
+  processLlmBackend,
   processLongTextChunks,
   processFreeTranslate,
   resolveFreeTranslateLanguages,

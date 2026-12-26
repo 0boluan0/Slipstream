@@ -11,6 +11,7 @@ import {
   WarningCircle,
 } from '../phosphorIcons';
 import constants from '../../shared/constants';
+import shortcuts from '../../shared/shortcut-accelerator.mjs';
 import { useIpc } from '@renderer-ipc';
 import { SETUP_MODES } from '../utils/setupReadiness.mjs';
 import { describeSetupCaptureIntent } from '../utils/setupCaptureIntent.mjs';
@@ -37,6 +38,8 @@ export default function SetupGate({
   loading = false,
 }) {
   const { platform } = useIpc();
+  const shortcut = shortcuts.displayShortcutAccelerator(
+    settingsController.settings?.screenshotShortcut || constants.DEFAULTS.SCREENSHOT_SHORTCUT, platform);
   const {
     discardFailedSettings,
     retryFailedSettings,
@@ -218,7 +221,7 @@ export default function SetupGate({
       <section className="setup-card" aria-labelledby="setup-title">
         <header className="setup-header">
           <span className="setup-eyebrow">首次使用</span>
-          <h1 id="setup-title">读懂数学论文中的这一小段</h1>
+          <h1 id="setup-title">框选屏幕上的英文，看中文和讲解</h1>
           <HelpTip label="首次使用说明">{platform === 'win32'
             ? '配置支持图片的服务，框选词句、公式和必要说明，看懂后继续读。'
             : '框选词句、公式和必要说明，读中文、查概念，再继续读。'}</HelpTip>
@@ -270,18 +273,32 @@ export default function SetupGate({
           </div>
         )}
 
+        {!recoveryNotice && !captureIntentCopy && (
+          <figure className="setup-walkthrough">
+            <figcaption>使用示意 · 启用截图阅读后</figcaption>
+            <div><small>按快捷键</small><kbd>{shortcut}</kbd></div>
+            <ArrowRight aria-hidden="true" size={18} />
+            <div><small>拖框选中卡住的部分</small><span lang="en">an <mark>eigenvector</mark> of A</span></div>
+            <ArrowRight aria-hidden="true" size={18} />
+            <div><small>松开看中文，按 Esc 返回</small><span>矩阵 A 的<strong>特征向量</strong></span></div>
+          </figure>
+        )}
+
         <div className="setup-choice-grid">
           <article className="setup-choice setup-choice--recommended">
             <span className="setup-choice-badge">推荐</span>
             <div className="setup-choice-icon" aria-hidden="true"><Check size={22} weight="bold" /></div>
             <div>
               <h2>专业阅读 <HelpTip label="专业阅读功能说明">
-                数学论文随手查：保留公式、对照原文，按需保存解释。
+                对照原文与公式，选中英文查词，选中中文继续问。
               </HelpTip></h2>
-              <p>译文与概念解释</p>
+              <p>翻译、查词和整段讲解</p>
             </div>
             <div className="setup-requirements" role="note">
-              需要一个在线服务的 API Key（没有也可以在下一步申请），或本机的 Ollama；在线服务按用量收费。
+              {settingsController.settings?.localReaderSupported
+                ? settingsController.settings.hasLocalReader ? '这台 Mac 已装好本机阅读包。选择本机试读，无需填写 Key。' : '下载约 3 GB 的本机阅读包即可离线使用，无需填写 Key。'
+                : '本机使用需安装 Ollama 和支持图片的模型。'}
+              也可填写 API Key 使用在线服务，按用量收费。
             </div>
             <button
               ref={recommendedCtaRef}
@@ -329,7 +346,7 @@ export default function SetupGate({
 
         <footer className="setup-privacy">
           <LockKey size={15} />
-          <span>专业阅读使用你选择的服务；基础翻译使用 Google / MyMemory。{platform === 'darwin' ? '启用图片试读后，选区图片交给当前服务。' : ''}剪贴板自动检测默认关闭。</span>
+          <span>专业阅读使用所选模型。基础翻译会把文字交给 Google 或 MyMemory。剪贴板自动检测默认关闭。</span>
         </footer>
       </section>
     </main>

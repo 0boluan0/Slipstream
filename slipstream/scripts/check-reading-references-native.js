@@ -52,8 +52,8 @@ const provider = createReadingProcessor(async (...args) => {
   terms: [], references: input.excerpt === source ? definitions : input.excerpt === conflictingSource
     ? [{ symbol: '\\lambda', meaning: '本节中的特征值。', evidence: conflictingSource }] : [] });
 });
-function createManager() {
-  return createReadingPins({ BrowserWindow, ipcMain, screen, referenceStore: store,
+function createManager(referenceStore = store) {
+  return createReadingPins({ BrowserWindow, ipcMain, screen, referenceStore,
     getSettings: () => settings, getMainWindow: () => null, processReadingText: provider,
     saveTermCard: async () => { savedConcepts += 1; return { card: { id: 'fixture' } }; },
     copyText: (value) => { copied = value; }, onError: (message) => errors.push(message), captureSupported: false });
@@ -83,6 +83,17 @@ async function screenshot(window, name) {
 if (!preview) setTimeout(() => { console.error('Reference runtime check timed out.'); app.exit(1); }, 90000).unref();
 
 app.whenReady().then(async () => {
+  const unread = Promise.withResolvers();
+  let reads = 0;
+  manager = createManager({ read: () => { reads++; return unread.promise; } });
+  assert.equal(reads, 0, 'opening the app should not ask for Documents access before use');
+  const waitingForDisk = await openText(source);
+  assert.equal(reads, 1);
+  assert.equal((await snapshot(waitingForDisk)).phase, 'done', 'reading cannot depend on an optional reference file');
+  unread.resolve({ papers: [], activePaperId: null });
+  await pause(20);
+  manager.dispose();
+  providerCalls = 0;
   manager = createManager();
   await manager.openReferences();
   let reference = referenceWindow();

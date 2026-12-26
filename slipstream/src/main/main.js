@@ -253,6 +253,14 @@ function userError(definition, extra = {}) {
 }
 
 function classifyProcessingError(error, backend) {
+  if (backend === 'on_device') {
+    const message = {
+      'local-reader-integrity': '本机阅读包未能通过校验，请在设置中检查安装。原文已保留。',
+      'local-reader-too-large': '这一块超出了本机模型的处理范围。请只框选卡住的几行。',
+      'local-reader-incomplete': '本次回答中断。请重试，或缩小选区。',
+    }[error?.message];
+    return { code: 'processing-failed', message: message || '本机阅读没有完成。请重试，或缩小选区再试。原文未发送到网上。' };
+  }
   const message = String(error?.message || '').toLowerCase();
   const code = String(error?.code || '').toLowerCase();
   const status = Number(error?.status ?? error?.statusCode ?? 0);
@@ -324,7 +332,7 @@ function classifyProcessingError(error, backend) {
 }
 
 function safeProcessingBackend(backend) {
-  return ['anthropic', 'custom', 'deepseek', 'free_translate', 'ollama', 'openai']
+  return ['anthropic', 'custom', 'deepseek', 'free_translate', 'ollama', 'openai', 'on_device']
     .includes(backend) ? backend : 'unknown';
 }
 
@@ -693,7 +701,9 @@ function performConfirmedQuit({ defer = false } = {}) {
     }
     app.quit();
   };
-  if (defer) setImmediate(finishQuit);
+  const installation = !uiFixtureMode.enabled && require('./local-reader/manager').cancel();
+  if (installation) installation.then(finishQuit);
+  else if (defer) setImmediate(finishQuit);
   else finishQuit();
 }
 
@@ -1077,6 +1087,8 @@ function getSafeSettings() {
   delete safeSettings.openAtLoginInitialized;
   return {
     ...safeSettings,
+    localReaderSupported: !uiFixtureMode.enabled && require('./local-reader/pack').supported,
+    hasLocalReader: !uiFixtureMode.enabled && require('./local-reader/pack').packPresent(),
     runtimeStatus: { ...persistentRuntimeStatus },
   };
 }
@@ -2523,6 +2535,12 @@ function registerIpcHandlers() {
     return { status: 'saved', key, customEndpointApiKeyCleared: false };
   });
 
+  ipcMain.handle(IPC_CHANNELS.LOCAL_READER_PACK, (event, action) => {
+    assertTrustedCaptureIngressIpc(event);
+    if (uiFixtureMode.enabled || app.isQuitting || !require('./local-reader/pack').supported) return { status: 'unsupported' };
+    return require('./local-reader/manager').manage(action, mainWindow, dialog);
+  });
+
   ipcMain.handle(IPC_CHANNELS.PROVIDER_CONNECTION_TEST, async (event, options) => {
     assertTrustedIpc(event);
     try {
@@ -2860,6 +2878,13 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.handle(IPC_CHANNELS.READING_OPEN_IMAGE, (event, payload) => {
+    assertTrustedCaptureIngressIpc(event);
+    if (providerConnectionInFlight || llmRequestInFlight || verificationRequestInFlight || !readingPins)
+      return { success: false, errorCode: 'reading-busy' };
+    return readingPins.openImage(payload);
+  });
+
   ipcMain.handle(IPC_CHANNELS.READING_OPEN_TEXT, (event, text) => {
     assertTrustedIpc(event);
     if (providerConnectionInFlight || llmRequestInFlight || verificationRequestInFlight || !readingPins) {
@@ -2918,7 +2943,8 @@ app.on('ready', () => {
   termLibrary = createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store: termCardStore });
   readingPins = createReadingPins({
     BrowserWindow, ipcMain, screen,
-    captureAppName: isReadingPreview ? 'Slipstream 阅读预览' : 'Slipstream',
+    captureAppName: appPackageMetadata.slipstreamNext ? require('../shared/next-preview.cjs').name
+      : isReadingPreview ? 'Slipstream 阅读预览' : 'Slipstream',
     captureSupported: ['darwin', 'win32'].includes(process.platform),
     localOcrSupported: process.platform === 'darwin',
     copyText: (text) => {
@@ -3028,6 +3054,10 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  if (!uiFixtureMode.enabled) {
+    require('./local-reader/reader').stop();
+    require('./local-reader/manager').cancel();
+  }
   termLibrary?.dispose();
   uiFixtureRuntime?.emitCommandQSafeExitProof?.();
 });

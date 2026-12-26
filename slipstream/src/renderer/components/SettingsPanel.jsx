@@ -1,3 +1,4 @@
+import LocalReaderInstall from './LocalReaderInstall';
 import React, {
   useState,
   useCallback,
@@ -126,6 +127,7 @@ const ONLINE_BACKEND_OPTIONS = [
 ];
 
 function connectionStepTitle(backend) {
+  if (backend === LLM_BACKENDS.ON_DEVICE) return '准备本机阅读包';
   if (backend === LLM_BACKENDS.OLLAMA) return '确认 Ollama 地址';
   if (backend === LLM_BACKENDS.CUSTOM) return '填写服务地址';
   return '填写 API Key';
@@ -176,6 +178,12 @@ const CONNECTION_RESULT_COPY = Object.freeze({
 });
 
 function getConnectionResultCopy(code, backend, fullAnalysisEnabled = false) {
+  if (backend === LLM_BACKENDS.ON_DEVICE) {
+    if (code === 'model-not-found') return ['未找到本机阅读包', '请重新打开设置并检查安装。'];
+    if (code === 'timeout') return ['本机试读超时', '请关闭占用较多内存的程序再试。'];
+    if (code === 'image-not-supported') return ['图片试读未通过', '未能核对示例中的公式。请重试或选择其他模型。'];
+    if (code === 'generation-failed') return ['本机试读未完成', '请检查本机阅读包，释放一些内存后重试。'];
+  }
   if (code === 'ok' && fullAnalysisEnabled) {
     return ['服务与模型验证通过', '服务与当前模型已通过测试；当前配置已可用，可以继续使用专业阅读。'];
   }
@@ -426,6 +434,11 @@ export default function SettingsPanel({
     return () => onWorkspaceReadyChange?.(false);
   }, [onWorkspaceReadyChange]);
 
+  const onDevice = settings.activeBackend === LLM_BACKENDS.ON_DEVICE;
+  const localOptions = settings.localReaderSupported ? [
+    { label: '本机阅读', detail: settings.hasLocalReader ? '已安装 · 无需 Key' : '下载约 3 GB · 无需 Key', value: LLM_BACKENDS.ON_DEVICE },
+    ...LOCAL_BACKEND_OPTIONS,
+  ] : LOCAL_BACKEND_OPTIONS;
   const currentBackendLocation = analysisLocationForSettings(settings);
   const isGuidedSetup = settings.setupMode === SETUP_MODES.UNCONFIGURED;
   const hasSelectedFullAnalysisBackend = Boolean(analysisLocation)
@@ -440,9 +453,10 @@ export default function SettingsPanel({
     && analysisLocation === null;
   const hasUnsavedSettingsDraft = hasUnsavedConnectionDraft || hasUnsavedPromptDraft;
   const credentialExit = describeCredentialExit(settings);
-  const connectionStepNumber = 3;
-  const testStepNumber = connectionStepNumber + 1;
-  const enableStepNumber = connectionStepNumber + 2;
+  const builtInReader = onDevice && settings.hasLocalReader;
+  const connectionStepNumber = onDevice ? 2 : 3;
+  const testStepNumber = builtInReader ? 2 : connectionStepNumber + 1;
+  const enableStepNumber = testStepNumber + 1;
   const connectionResultCopy = getConnectionResultCopy(
     connectionTest.code,
     settings.activeBackend,
@@ -465,7 +479,7 @@ export default function SettingsPanel({
       : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL
         ? '只会连接这台 Mac 上的 Ollama，不会产生在线模型调用费用，通常需要 10–60 秒。'
         : '处理位置尚未确认；请先保存与所选路径一致的服务地址。';
-  const providerConnectionExitWaitCopy = currentProcessingLocation === PROCESSING_LOCATIONS.ONLINE
+  const providerConnectionExitWaitCopy = onDevice ? '试读正在本机运行。可以等它完成，也可以停止后离开。' : currentProcessingLocation === PROCESSING_LOCATIONS.ONLINE
     ? '继续等待可保留这次结果；停止后再离开可避免请求失去去向。在线服务可能产生少量调用费用。'
     : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL_LOOPBACK
       ? '继续等待可保留这次结果；停止后再离开可避免请求失去去向。本机兼容服务是否再联网或计费取决于它的配置。'
@@ -869,7 +883,7 @@ export default function SettingsPanel({
         setAnalysisLocation(location);
         return true;
       }
-      return applyBackendChange(LLM_BACKENDS.OLLAMA, attemptedRadio, location);
+      return applyBackendChange(settings.localReaderSupported ? LLM_BACKENDS.ON_DEVICE : LLM_BACKENDS.OLLAMA, attemptedRadio, location);
     }
     if (currentBackendLocation === ANALYSIS_LOCATIONS.ONLINE) {
       setAnalysisLocation(location);
@@ -882,7 +896,7 @@ export default function SettingsPanel({
     setAnalysisLocation(location);
     clearConnectionDrafts();
     return true;
-  }, [applyBackendChange, clearConnectionDrafts, currentBackendLocation, resetConnectionTest]);
+  }, [applyBackendChange, clearConnectionDrafts, currentBackendLocation, resetConnectionTest, settings.localReaderSupported]);
 
   const applyTranslationFallback = useCallback(async (removeCredential = false) => {
     if (translationFallbackStatus === 'saving' || settingsSaving) return;
@@ -1831,11 +1845,11 @@ export default function SettingsPanel({
   )
     ? settings.activeBackend
     : ONLINE_BACKEND_OPTIONS[0].value;
-  const localBackendTabStop = LOCAL_BACKEND_OPTIONS.some(
+  const localBackendTabStop = localOptions.some(
     (option) => option.value === settings.activeBackend
   )
     ? settings.activeBackend
-    : LOCAL_BACKEND_OPTIONS[0].value;
+    : localOptions[0].value;
   const verificationPolicy = VERIFICATION_OPTIONS.some(
     (option) => option.value === settings.verificationPolicy
   )
@@ -1922,6 +1936,7 @@ export default function SettingsPanel({
             </div>
           )}
         <div
+          hidden={isGuidedSetup && settings.localReaderSupported}
           className={`settings-mode-summary${settings.setupMode === SETUP_MODES.UNCONFIGURED ? ' is-unconfigured' : ''}`}
           role="status"
         >
@@ -1944,7 +1959,7 @@ export default function SettingsPanel({
             <span>1</span>
             <div>
               <h2 id="analysis-location-title">选择阅读服务</h2>
-              <p>Slipstream 需要连接一个模型服务来翻译和解释。大多数人选在线服务即可。</p>
+              <p>{settings.localReaderSupported ? '可以完全在这台 Mac 上阅读，也可以使用已有的在线服务。' : '选择一个支持图片的模型，用来翻译和解释。'}</p>
             </div>
           </div>
           <div
@@ -1966,7 +1981,7 @@ export default function SettingsPanel({
                 <strong>使用在线服务</strong>
                 <small>填一个 API Key 就能用，按用量付费；你框选的内容会发送给所选服务。</small>
               </span>
-              <em>推荐</em>
+              {!settings.localReaderSupported && <em>推荐</em>}
             </button>
             <button
               type="button"
@@ -1979,20 +1994,25 @@ export default function SettingsPanel({
               <HardDrives size={24} weight={analysisLocation === ANALYSIS_LOCATIONS.LOCAL ? 'fill' : 'regular'} />
               <span>
                 <strong>使用这台 Mac 上的模型</strong>
-                <small>需要先自行安装 Ollama 并下载支持图片的模型；也可连接本机的兼容服务。</small>
+                <small>{settings.localReaderSupported
+                  ? settings.hasLocalReader ? '本机阅读包已安装，可以直接试读。' : '下载约 3 GB，即可离线阅读。也可选 Ollama。'
+                  : '需要先自行安装 Ollama 和模型，也可使用本机的兼容服务。'}</small>
               </span>
+              {settings.localReaderSupported && <em>无需 Key</em>}
             </button>
           </div>
         </section>
 
         {analysisLocation === ANALYSIS_LOCATIONS.LOCAL && (
           <>
+            <details className="local-model-options" open={!onDevice}>
+              <summary hidden={!onDevice}>改用 Ollama 或本机兼容服务</summary>
             <section className="online-provider-section" aria-labelledby="local-provider-title">
               <div className="settings-step-heading settings-step-heading--compact">
-                <span>2</span>
+                {!onDevice && <span>2</span>}
                 <div>
                   <h2 id="local-provider-title">选择这台 Mac 上的服务</h2>
-                  <p>Ollama 完全在本机运行；兼容服务只通过回环地址连接，但它自身仍可能按配置联网。</p>
+                  <p>本机阅读和 Ollama 在电脑上运行。其他兼容服务可能会按配置联网。</p>
                 </div>
               </div>
               <div
@@ -2001,7 +2021,7 @@ export default function SettingsPanel({
                 aria-label="本机服务"
                 onKeyDown={handleRadioGroupKeyDown}
               >
-                {LOCAL_BACKEND_OPTIONS.map((option) => {
+                {localOptions.map((option) => {
                   const isSelected = settings.activeBackend === option.value;
                   return (
                     <button
@@ -2024,6 +2044,7 @@ export default function SettingsPanel({
                 })}
               </div>
             </section>
+            </details>
 
             {settings.activeBackend === LLM_BACKENDS.OLLAMA && (
               <div className="selected-analysis-path" role="status">
@@ -2195,10 +2216,13 @@ export default function SettingsPanel({
                   </span>
                 </div>
               )}
-            <div className="settings-step-heading settings-step-heading--compact settings-step-heading--follow">
+            {!builtInReader && <div className="settings-step-heading settings-step-heading--compact settings-step-heading--follow">
               <span>{connectionStepNumber}</span>
               <div><h2>{connectionStepTitle(settings.activeBackend)}</h2></div>
-            </div>
+            </div>}
+            {onDevice ? (
+              !builtInReader && <LocalReaderInstall installed={settings.hasLocalReader} manage={settingsController.manageLocalReader} />
+            ) : <>
             <ApiKeyInput
               ref={primaryDraftOwnerRef}
               backend={settings.activeBackend}
@@ -2282,15 +2306,17 @@ export default function SettingsPanel({
               resetEpoch={connectionDraftResetEpoch}
               retryReceipt={saveRetryReceipt}
             />
+            </>}
 
             <div className="settings-step-heading settings-step-heading--compact settings-step-heading--follow">
               <span>{testStepNumber}</span>
-              <div><h2>试读，看看效果</h2></div>
+              <div><h2>{onDevice ? '在本机试读' : '试读，看看效果'}</h2></div>
             </div>
             <div className="provider-connection-card">
               <strong style={{ display: 'block', marginBottom: 3 }}>
-                {hasUnsavedConnectionDraft
+                {hasCurrentSuccessfulConnectionTest ? '试读已完成' : isTestingConnection ? '正在核对图片、翻译和解释' : hasUnsavedConnectionDraft
                   ? '填好了就可以试读'
+                  : builtInReader ? '已安装 Qwen3-VL 4B'
                   : isCurrentConnectionReady
                   ? settings.setupMode === SETUP_MODES.FULL
                     ? '连接信息已保存，可重新验证'
@@ -2300,15 +2326,18 @@ export default function SettingsPanel({
               <p>
                 {hasUnsavedConnectionDraft
                   ? '点“保存并试读”会先保存你刚填写的内容，再用当前模型试读一段含公式的自拟数学文字，并解释其中的 eigenvector（特征向量）。'
+                  : builtInReader ? '试读内置教材图片，看看模型能否读出公式、翻译文字并解释选词。'
                   : isCurrentConnectionReady
                   ? settings.setupMode === SETUP_MODES.FULL
                     ? '重新验证会检查当前连接与模型能力，不会改变已经启用的功能模式。'
                     : '用当前模型试读一段含公式的自拟数学文字，再解释其中的 eigenvector（特征向量）。完成后可以直接查看效果。'
-                  : '填好上方信息后，就可以试读。'}
+                  : onDevice ? '安装阅读包后就可以试读。' : '填好上方信息后，就可以试读。'}
               </p>
               <small className="provider-connection-privacy">
+                {onDevice ? '选区留在这台 Mac 上。首次试读大约需要半分钟。' : <>
                 {platform === 'darwin' || platform === 'win32' ? '只发送内置试读图片，再解释其中的 eigenvector（特征向量）。' : '只发送内置英文段落，再解释其中的 eigenvector（特征向量）。'}
-                试读使用你选择的服务和 API Key。{providerConnectionTestRiskCopy}
+                {currentProcessingLocation === PROCESSING_LOCATIONS.ONLINE && '试读使用你选择的服务和 API Key。'}{providerConnectionTestRiskCopy}
+                </>}
               </small>
               <button
                 type="button"
@@ -2340,7 +2369,7 @@ export default function SettingsPanel({
                       ? '重新试读'
                       : settings.setupMode === SETUP_MODES.FULL
                         ? '重新试读'
-                        : '试读一张图片'}
+                        : onDevice ? '开始本机试读' : '试读一张图片'}
               </button>
               {isTestingConnection && (
                 <>
@@ -2351,7 +2380,7 @@ export default function SettingsPanel({
                       <small>
                         {isCancellingConnection
                           ? '确认模型请求已经结束前，会保留当前设置与进度。'
-                          : '把下面的内置图片交给当前服务，再请它解释一个词。完成后你能看到实际结果。'}
+                          : onDevice ? '正在本机读取教材图片、翻译并解释选词。' : '把下面的内置图片交给当前服务，再请它解释一个词。完成后你能看到实际结果。'}
                       </small>
                     </span>
                     <button
@@ -2419,10 +2448,14 @@ export default function SettingsPanel({
             </div>
             <div style={{ padding: '11px 12px', marginBottom: 12, borderRadius: 9, background: 'var(--accent-light)', color: 'var(--accent-ink)', fontSize: 11, lineHeight: 1.5 }}>
               <strong style={{ display: 'block', marginBottom: 3 }}>
-                {settings.screenshotReadingMode === 'image' ? '截图阅读已启用' : '试读成功后，就可以开始截图阅读'}
+                {settings.setupMode === SETUP_MODES.FULL && settings.screenshotReadingMode === 'image'
+                  ? '截图阅读已启用' : hasCurrentSuccessfulConnectionTest ? '可以开始阅读了' : '试读成功后，就可以开始截图阅读'}
               </strong>
-              {settings.screenshotReadingMode === 'image'
+              {settings.setupMode === SETUP_MODES.FULL && settings.screenshotReadingMode === 'image'
                 ? '按截图快捷键，拖框选中英文，松开鼠标就能阅读中文。'
+                : onDevice ? '图片、文字和追问留在本机。无需 API Key，也没有在线调用费用。'
+                : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL ? '图片和文字由这台 Mac 上的 Ollama 处理。'
+                : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL_LOOPBACK ? '图片和文字会交给本机兼容服务。该服务可能联网或计费。'
                 : '启用后，你主动框选的图片和文字会发送给当前服务，费用由你的 API 账户承担。'}
               {(settings.setupMode !== SETUP_MODES.FULL || (platform === 'darwin' && settings.screenshotReadingMode !== 'image')) && (
                 <button
@@ -2445,7 +2478,8 @@ export default function SettingsPanel({
               )}
               {isCurrentConnectionReady && (
                 <small style={{ display: 'block', marginTop: 7, color: 'var(--text-secondary)', fontSize: 11, lineHeight: 1.5 }}>
-                  真实任务仍可能遇到临时网络、额度或服务错误；Slipstream 会明确提示，不会把基础翻译显示成完整结果。
+                  {onDevice ? '本机模型也会读错。涉及公式、数字和条件时，可以随时展开原文核对。'
+                    : '服务不可用时会提示重试。不会自动切换到基础翻译。'}
                 </small>
               )}
             </div>

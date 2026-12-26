@@ -119,6 +119,7 @@
     const backend = settings && typeof settings === 'object'
       ? settings.activeBackend || settings.provider
       : null;
+    if (backend === 'on_device') return PROCESSING_LOCATION_KINDS.LOCAL;
     if (backend === 'ollama') {
       return isHttpLoopbackEndpoint(settings.ollamaBaseUrl)
         ? PROCESSING_LOCATION_KINDS.LOCAL

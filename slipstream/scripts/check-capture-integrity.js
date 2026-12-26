@@ -246,7 +246,7 @@ assert.match(ipcSource, /demoCaptureCode === 'ocr-fail'[\s\S]*?demoCaptureFailur
 assert.match(ipcSource, /if \(demoScreenshotPending\)[\s\S]*?pending\.resolve\(\{ success: false, cancelled: true \}\)/,
   'the delayed screenshot fixture must preserve the production cancellation contract');
 assert.match(rendererSource, /载入安全示例/);
-assert.match(rendererSource, /自拟阅读示例已载入/);
+// The installed sample status and no-request guarantee are exercised by check-reading-home-native.js.
 const exampleHandler = rendererSource.match(
   /const handleLoadExample = useCallback\(\(\) => \{[\s\S]*?\n\s*\}, \[[^\]]*\]\);/,
 )?.[0] || '';

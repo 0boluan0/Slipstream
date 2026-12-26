@@ -157,7 +157,7 @@ window.readingReferences = (() => {
       openEditor(references.draft);
     }
     const lookup = state.lookup;
-    $('reference-from-lookup').hidden = only || !lookup || (lookup.reference && lookup.definitions?.length > 0);
+    $('reference-from-lookup').hidden = only || !lookup || lookup.kind === 'clarification' || (lookup.reference && lookup.definitions?.length > 0);
     const newLookupKey = JSON.stringify(lookup?.reference ? lookup : null);
     if (newLookupKey !== lookupKey) {
       lookupKey = newLookupKey;

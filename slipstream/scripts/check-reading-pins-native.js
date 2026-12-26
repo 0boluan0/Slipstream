@@ -214,7 +214,7 @@ app.whenReady().then(async () => {
     copyText: (text) => { copied = text; },
     saveTermCard: (input) => termStore.save(input),
     getSettings: () => settings, getMainWindow: () => mainWindow,
-    requestCapturePermission: async () => ({ granted: true }),
+    requestCapturePermission: async () => permission?.promise || { granted: true },
     captureRegion: async (_file, { signal } = {}) => {
       assert(cards().every((window) => !window.isVisible()), 'existing cards must be hidden while selecting');
       assert(!mainWindow.isVisible(), 'main workspace must be hidden while selecting');
@@ -280,6 +280,17 @@ app.whenReady().then(async () => {
     processReadingText: provider,
     onError: (message) => { throw new Error(message); },
   });
+  let permission = Promise.withResolvers();
+  const pendingPermission = manager.capture({ owner: 6999 });
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const settled = manager.cancelCapture(6999);
+  assert(settled);
+  assert(await Promise.race([settled.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 600))]),
+    'cancel releases capture while the system is still asking for permission');
+  assert.deepEqual(await pendingPermission, { success: false, cancelled: true });
+  permission.resolve({ granted: true });
+  permission = null;
+  assert.equal(cards().length, 0, 'a late system response cannot start a capture after cancellation');
   const firstCapture = await manager.capture();
   assert(firstCapture.pinned);
   assert(!mainWindow.isVisible(), 'successful capture must leave the main workspace hidden');

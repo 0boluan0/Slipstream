@@ -1,0 +1,71 @@
+'use strict';
+
+const { mathRanges } = require('../../shared/reading-math.cjs');
+
+function tokens(text) {
+  return [...text.matchAll(/\\[a-zA-Z]+|\\\S|\d+|[^\s]/gu)];
+}
+
+function sameTokens(left, right) {
+  return left.length === right.length && left.every((token, i) => token[0] === right[i][0]);
+}
+
+// Only add a delimiter around the exact printed characters. Spacing between
+// tokens may differ, but a digit, font command, or subscript never may.
+function locate(text, wanted, items, existing) {
+  if (wanted.length < 2 || wanted.length > 500) return null;
+  const matches = [];
+  for (let i = 0; i <= items.length - wanted.length; i++) {
+    if (wanted[0][0] !== items[i][0] || !sameTokens(wanted, items.slice(i, i + wanted.length))) continue;
+    const start = items[i].index;
+    const last = items[i + wanted.length - 1];
+    const end = last.index + last[0].length;
+    if (existing.some(range => range.start < end && range.end > start)
+      || /[\\\p{L}\d_^$]/u.test(text[start - 1] || '')
+      || /[\p{L}\d_^$]/u.test(text[end] || '')
+      || /[$\n]/u.test(text.slice(start, end))) continue;
+    matches.push({ start, end });
+    if (matches.length > 1) return null;
+  }
+  return matches[0];
+}
+
+function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
+  if (typeof value?.source !== 'string' || value.source.length > 45000
+    || !Array.isArray(value.uncertain) || value.uncertain.length > 20) throw new Error('reading-image-invalid-output');
+  const { source } = value;
+  const uncertain = [...value.uncertain];
+  const ranges = mathRanges(source);
+  const available = ranges.map(range => tokens(range.tex));
+  const items = tokens(source);
+  const additions = [];
+  let mismatch = false;
+  for (const formula of formulas) {
+    const wanted = tokens(formula.latex);
+    const matched = available.findIndex(item => sameTokens(wanted, item));
+    const risky = formula.confidence < .5 || formula.reviewEdge || formula.reviewAccent || formula.reviewSymbol;
+    if (risky) mismatch = true;
+    if (matched !== -1) {
+      available.splice(matched, 1);
+      continue;
+    }
+    const place = !risky && locate(source, wanted, items, [...ranges, ...additions]);
+    if (place) additions.push({ ...place, delimiter: formula.display ? '$$' : '$' });
+    else mismatch = true;
+  }
+  // Standalone TeX glyphs are otherwise displayed as literal backslashes.
+  for (const hit of source.matchAll(/(?<![\\$\w])\\(?:var)?(?:alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega)(?![\w^{}$])/giu)) {
+    const start = hit.index;
+    if (![...ranges, ...additions].some(r => start >= r.start && start < r.end))
+      additions.push({ start, end: start + hit[0].length, delimiter: '$' });
+  }
+  let text = source;
+  for (const { start, end, delimiter } of additions.sort((a, b) => b.start - a.start)) {
+    text = text.slice(0, start) + delimiter + text.slice(start, end) + delimiter + text.slice(end);
+  }
+  if (clippedBottomY != null) uncertain.push('底部可能有被截断的公式。请把下一行也框进来。');
+  if (mismatch) uncertain.push('两次识别未能确认所有公式。请对照原图核对符号、上下标和字形。');
+  return { source: text, uncertain: uncertain.slice(0, 20) };
+}
+
+module.exports = { reconcileFormulas };

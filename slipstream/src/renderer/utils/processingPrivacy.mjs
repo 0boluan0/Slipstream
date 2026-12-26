@@ -9,6 +9,7 @@ const PROVIDER_LABELS = Object.freeze({
   deepseek: 'DeepSeek',
   free_translate: 'Google Translate / MyMemory',
   ollama: 'Ollama',
+  on_device: '本机阅读',
   openai: 'OpenAI',
 });
 const VALID_PROCESSING_PROVIDERS = new Set(Object.keys(PROVIDER_LABELS));
@@ -101,6 +102,13 @@ export function getProcessingSourceSummary(source, sourceLength) {
 export function getProcessingPrivacyDisclosure(providerOrSettings, options = {}) {
   const { provider, location } = resolveDisclosureInput(providerOrSettings, options);
   const providerLabel = processingProviderLabel(provider, location);
+  if (provider === 'on_device' && location === PROCESSING_LOCATIONS.LOCAL) {
+    const detail = '图片、文字与提问都由这台 Mac 处理，无需 API Key。';
+    return {
+      location, providerLabel, headerLabel: '本机阅读', title: '仅在这台 Mac 上处理', detail,
+      activeTitle: '正在本机处理', activeDetail: detail, resultTitle: '本机阅读', resultDetail: detail, footer: detail,
+    };
+  }
   if (provider === 'ollama' && location === PROCESSING_LOCATIONS.LOCAL) {
     return {
       location: 'local',

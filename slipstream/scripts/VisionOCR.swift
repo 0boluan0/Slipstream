@@ -1,7 +1,7 @@
 #!/usr/bin/env swift
 
 // OCR_VERSION: increment this when the Swift source changes to force recompilation
-let OCR_VERSION = 12
+let OCR_VERSION = 13
 
 import Vision
 import AppKit
@@ -145,7 +145,9 @@ func main() {
             NSColor.white.setFill()
             rect.fill()
             return true
-        }) : NSImage(contentsOf: imageURL)
+        }) : imagePath == "--stdin"
+            ? NSImage(data: FileHandle.standardInput.readDataToEndOfFile())
+            : NSImage(contentsOf: imageURL)
     guard let image = input else {
         let output = Output(error: "Failed to load image at path: \(imagePath)")
         print(encodeJSON(output))

@@ -52,14 +52,14 @@ function waitForPreparation(promise, signal) {
   });
 }
 
-function frontmostDocumentWindow() {
+function frontmostDocumentWindow({ signal } = {}) {
   if (process.platform !== 'darwin') return Promise.resolve(null);
   return new Promise((resolve) => {
     let environment;
     try { environment = createOcrEnvironment(path.join(app.getPath('userData'), 'ocr-cache')); }
     catch { resolve(null); return; }
     execFile('/bin/bash', [OCR_SCRIPT, '--front-window'], {
-      timeout: 20000, maxBuffer: 4096, env: environment,
+      timeout: 1200, signal, maxBuffer: 4096, env: environment,
     }, (error, stdout) => {
       if (error) { resolve(null); return; }
       try { resolve(JSON.parse(stdout.trim())); }
@@ -129,7 +129,8 @@ function runOCR(imagePath, { signal, characters = false, padEdges = false, timeo
       finish(reject, error);
       return;
     }
-    child = execFile('/bin/bash', [OCR_SCRIPT, imagePath, ...(characters ? ['--characters'] : []), ...(padEdges ? ['--pad-edges'] : [])], {
+    const inMemory = Buffer.isBuffer(imagePath);
+    child = execFile('/bin/bash', [OCR_SCRIPT, inMemory ? '--stdin' : imagePath, ...(characters ? ['--characters'] : []), ...(padEdges ? ['--pad-edges'] : [])], {
       timeout,
       maxBuffer: 8 * 1024 * 1024,
       env: environment,
@@ -169,6 +170,12 @@ function runOCR(imagePath, { signal, characters = false, padEdges = false, timeo
         finish(reject, new Error(`Failed to parse OCR output: ${parseError.message}`));
       }
     });
+    if (inMemory) {
+      // The child can exit before reading a cancelled request. Its callback
+      // already reports that failure. Never write pasted images to disk.
+      child.stdin.on('error', () => {});
+      child.stdin.end(imagePath);
+    }
   });
 }
 
@@ -789,6 +796,7 @@ module.exports = {
   frontmostDocumentWindow,
   performOCR,
   performReadingOCR,
+  recognizeReadingFormulas: formulaOcr.recognize,
   recheckIsolatedProseGlyphs,
   recheckProseTokens,
   recheckMergedProseAboveFormula,

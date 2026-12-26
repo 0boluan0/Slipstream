@@ -1,0 +1,221 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile, rename, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { verifyFiles } from '../src/main/local-reader/pack.js';
+
+test('a model or runtime replacement must match the published size, file type and digest', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'local-reader-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'engine');
+  const files = { engine: { size: 3, sha256: createHash('sha256').update('abc').digest('hex') } };
+  await assert.rejects(verifyFiles(dir, files));
+  await writeFile(file, 'abc');
+  await verifyFiles(dir, files);
+  await writeFile(file, 'abd');
+  await assert.rejects(verifyFiles(dir, files), /local-reader-integrity/);
+  await writeFile(file, 'abc');
+  await rename(file, file + '.original');
+  await symlink(file + '.original', file);
+  await assert.rejects(verifyFiles(dir, files), /local-reader-integrity/);
+});
+
+test('the executable directory cannot add a library and verification honours cancellation', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'reader-lib-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, 'side.dylib'), 'abc');
+  await assert.rejects(verifyFiles(dir, {}, { exact: true }), /local-reader-integrity/);
+  await assert.rejects(verifyFiles(dir, { 'side.dylib': {} }, { signal: AbortSignal.abort() }), { name: 'AbortError' });
+});
+
+test('independent formula crops restore only unambiguous delimiters, without rewriting letters', async () => {
+  const { reconcileFormulas } = await import('../src/main/local-reader/formulas.js');
+  const formula = { latex: 'B t = \\theta t', confidence: .7 };
+  const source = 'Given Bt = \\theta t for scalar \\theta, apply $C$ to t.';
+  const value = reconcileFormulas({ source, uncertain: [] }, { formulas: [formula] });
+  assert.equal(value.source, 'Given $Bt = \\theta t$ for scalar $\\theta$, apply $C$ to t.');
+  assert.deepEqual(value.uncertain, []);
+  for (const s of ['When $Bt = \\theta u$', 'When $B\\mathbf{t} = \\theta t$', 'When $B_t = \\theta t$', 'When Bt = \\theta tx']) {
+    const conflict = reconcileFormulas({ source: s, uncertain: [] }, { formulas: [formula] });
+    assert.ok(conflict.uncertain.length);
+    assert.ok(!conflict.source.includes('$Bt = \\theta t$'));
+  }
+  const existing = 'With $p_{3}$ and $p_3$, return 2.';
+  const check = reconcileFormulas({ source: existing, uncertain: [] }, { formulas: [{ latex: 'p _ { 3 }', confidence: .8 }] });
+  assert.equal(check.source, existing);
+  assert.deepEqual(check.uncertain, []);
+  const edge = reconcileFormulas({ source: existing, uncertain: ['原注'] }, { formulas: [], clippedBottomY: 0 });
+  assert.equal(edge.uncertain.length, 2);
+});
+
+test('one card cancelling during loading cannot cancel another card or leak a warm model', async () => {
+  const { createEngine } = await import('../src/main/local-reader/engine.js');
+  let starts = 0, closed = 0;
+  const ready = Promise.withResolvers();
+  const engine = createEngine({
+    async start() { starts++; await ready.promise; return { close: () => closed++ }; },
+    idleMs: 12,
+  });
+  const a = new AbortController();
+  const first = engine.use(() => assert.fail('cancelled card ran'), a.signal);
+  const second = engine.use(() => 'ok');
+  a.abort();
+  await assert.rejects(first, { name: 'AbortError' });
+  ready.resolve();
+  assert.equal(await second, 'ok');
+  assert.equal(starts, 1);
+  assert.equal(closed, 0);
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(closed, 1);
+  await engine.use(() => {});
+  engine.close();
+  assert.equal(starts, 2);
+  assert.equal(closed, 2);
+});
+
+test('a failed start can retry, and quitting aborts a request without waiting for idle', async () => {
+  const { createEngine } = await import('../src/main/local-reader/engine.js');
+  let tries = 0, closed = 0;
+  const engine = createEngine({
+    async start() {
+      if (++tries === 1) throw new Error('bad-install');
+      return { close: () => closed++ };
+    },
+  });
+  await assert.rejects(engine.use(() => {}), /bad-install/);
+  const began = Promise.withResolvers();
+  const work = engine.use((_instance, signal) => new Promise((_r, reject) => {
+    began.resolve();
+    signal.addEventListener('abort', () => reject(signal.reason));
+  }));
+  await began.promise;
+  engine.close();
+  await assert.rejects(work, { name: 'AbortError' });
+  assert.equal(closed, 1);
+});
+
+test('local connection rejects truncated, malformed and excessive events', async () => {
+  const { completionEvents } = await import('../src/main/local-reader/engine.js');
+  const read = (...chunks) => Array.fromAsync(completionEvents(chunks));
+  assert.deepEqual(await read('data: {"v', '":7}\r\n', '\r\ndata: [DONE]\n\n'), [{ v: 7 }]);
+  await assert.rejects(read('data: {}\n'), /incomplete/);
+  await assert.rejects(read('data: xxx\n\n'), /invalid/);
+  await assert.rejects(read('a'.repeat(4000000)), /invalid/);
+});
+
+test('the installed reader requires no credential, URL or cloud fallback', async () => {
+  const { isBackendReadyForFullAnalysis, analysisLocationForSettings } = await import('../src/renderer/utils/setupReadiness.mjs');
+  const { getProcessingPrivacyDisclosure } = await import('../src/renderer/utils/processingPrivacy.mjs');
+  const { isLoadedSettingsPayload } = await import('../src/renderer/utils/settingsLoad.mjs');
+  const { default: destinations } = await import('../src/shared/ocr-review-destination.cjs');
+  const config = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'Qwen3-VL-4B-Instruct', hasLocalReader: true };
+  assert.ok(isLoadedSettingsPayload(config));
+  assert.equal(analysisLocationForSettings(config), 'local');
+  assert.equal(getProcessingPrivacyDisclosure(config).location, 'local');
+  assert.equal(isBackendReadyForFullAnalysis(config), true);
+  assert.equal(isBackendReadyForFullAnalysis({ ...config, hasLocalReader: false }), false);
+  const dest = destinations.ocrReviewDestinationForSettings(config, 'local');
+  assert.deepEqual(dest, { activeBackend: 'on_device', processingLocation: 'local', endpoint: '' });
+  assert.throws(() => destinations.createOcrReviewDestinationDescriptor({ ...dest, endpoint: 'https://example.com' }));
+});
+
+test('reader installation requires an explicit download, allows one transfer, and cancels cleanly', async () => {
+  const { createManager } = await import('../src/main/local-reader/manager.js');
+  let requests = 0;
+  const manager = createManager({
+    present: () => false,
+    install: ({ signal, onProgress }) => new Promise((_resolve, reject) => {
+      requests++;
+      onProgress(35);
+      signal.addEventListener('abort', () => reject(signal.reason));
+    }),
+  });
+  const decline = { showMessageBox: async () => ({ response: 0 }) };
+  const accept = { showMessageBox: async () => ({ response: 1 }) };
+  assert.equal((await manager.manage('install', null, decline)).status, 'cancelled');
+  assert.equal(requests, 0);
+  const run = manager.manage('install', null, accept);
+  await Promise.resolve();
+  assert.equal((await manager.manage('status')).percent, 35);
+  assert.equal((await manager.manage('install', null, accept)).status, 'busy');
+  await manager.manage('cancel');
+  assert.equal((await run).status, 'cancelled');
+  assert.equal(requests, 1);
+  assert.equal((await manager.manage('status')).status, 'missing');
+  assert.equal((await manager.manage({ action: 'install', url: 'other' })).status, 'invalid');
+});
+
+test('plain prose reaches the local model once, while math uses protected tokens and restores verbatim', async () => {
+  const { createReadingProcessor } = await import('../src/main/reading-service.js');
+  const seen = [];
+  const read = createReadingProcessor(async (...args) => {
+    const input = JSON.parse(args[4]);
+    seen.push(input);
+    return JSON.stringify({ translation: input.translationExcerpt ? '仅当 [[SLIPSTREAM_MATH_0]]。' : '正在排队。', terms: [] });
+  });
+  const options = { settingsSnapshot: { activeBackend: 'on_device' }, withTerms: true, preserveMath: true };
+  await read({ ...options, text: 'Pending.' });
+  assert.deepEqual(seen[0], { excerpt: 'Pending.' });
+  const result = await read({ ...options, text: 'Only if $T > 0$.' });
+  assert.equal(seen[1].translationExcerpt, 'Only if [[SLIPSTREAM_MATH_0]].');
+  assert.equal(result.translation, '仅当 $T > 0$。');
+});
+
+test('a broken local connection retires that worker but never replays an in-flight reading', async () => {
+  const { createEngine } = await import('../src/main/local-reader/engine.js');
+  let starts = 0, closes = 0, calls = 0;
+  const engine = createEngine({ start: async () => ({ id: ++starts, close: () => closes++ }) });
+  for (const code of ['ECONNREFUSED', 'ENOENT', 'EPIPE', 'ECONNRESET']) {
+    await assert.rejects(engine.use(() => {
+      calls++;
+      throw Object.assign(new Error('connection lost'), { code });
+    }), { code });
+    assert.equal(closes, calls);
+    assert.equal(await engine.use(server => server.id), calls + 1);
+  }
+  assert.equal(calls, 4);
+  assert.equal(starts, 5);
+  engine.close();
+  assert.equal(closes, 5);
+});
+
+test('a card cancellation and its socket reset leave the other card on the same worker', async () => {
+  const { createEngine } = await import('../src/main/local-reader/engine.js');
+  let starts = 0, closes = 0;
+  const engine = createEngine({ start: async () => ({ id: ++starts, close: () => closes++ }) });
+  const controller = new AbortController();
+  await assert.rejects(engine.use(() => {
+    controller.abort();
+    throw Object.assign(new Error('connection reset'), { code: 'ECONNRESET' });
+  }, controller.signal), { name: 'AbortError' });
+  assert.equal(await engine.use(server => server.id), 1);
+  assert.equal(closes, 0);
+  engine.close();
+});
+
+test('quitting during a transfer waits for its private staging cleanup, not the download', async () => {
+  const { createManager } = await import('../src/main/local-reader/manager.js');
+  const started = Promise.withResolvers(), cleanup = Promise.withResolvers();
+  const manager = createManager({
+    install: async ({ signal }) => {
+      started.resolve();
+      try {
+        await new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+      } finally {
+        await cleanup.promise;
+      }
+    },
+  });
+  const install = manager.manage('install', null, { showMessageBox: async () => ({ response: 1 }) });
+  await started.promise;
+  let stopped = false;
+  const stop = manager.cancel().then(() => { stopped = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert(!stopped);
+  cleanup.resolve();
+  await stop;
+  assert.equal((await install).status, 'cancelled');
+  assert.equal(manager.cancel(), undefined);
+});

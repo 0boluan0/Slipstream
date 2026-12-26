@@ -53,6 +53,7 @@ export function isBackendReadyForFullAnalysis(settings = {}) {
     return false;
   }
 
+  if (activeBackend === 'on_device') return settings.hasLocalReader === true && activeModel === 'Qwen3-VL-4B-Instruct';
   const savedFlag = API_KEY_FLAGS[activeBackend];
   if (savedFlag) return settings[savedFlag] === true;
   if (activeBackend === 'ollama') {
@@ -65,6 +66,7 @@ export function isBackendReadyForFullAnalysis(settings = {}) {
 }
 
 export function analysisLocationForBackend(backend, settings = {}) {
+  if (backend === 'on_device') return ANALYSIS_LOCATIONS.LOCAL;
   if (backend === 'ollama') {
     return processingLocationForSettings({ ...settings, activeBackend: backend })
       === PROCESSING_LOCATION_KINDS.LOCAL

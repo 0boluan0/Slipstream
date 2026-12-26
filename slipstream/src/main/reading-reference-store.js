@@ -154,7 +154,10 @@ function createReadingReferenceStore(directory) {
     }),
     restorePaper: (paper) => mutate((data) => {
       if (data.papers.some((item) => item.id === paper.id)) throw new Error('reference-conflict');
-      data.papers.unshift(paper);
+      const restored = { ...paper };
+      // Undo restores content without replacing a newer document association.
+      if (data.papers.some((item) => item.sourceKey && item.sourceKey === restored.sourceKey)) delete restored.sourceKey;
+      data.papers.unshift(restored);
       data.activePaperId = paper.id;
     }),
   };

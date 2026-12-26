@@ -50,6 +50,8 @@
       if (processingLocation !== 'online' || endpoint !== '') {
         throw new Error('invalid fixed OCR review destination');
       }
+    } else if (activeBackend === 'on_device') {
+      if (processingLocation !== 'local' || endpoint !== '') throw new Error('invalid on-device OCR destination');
     } else if (activeBackend === 'ollama') {
       if (processingLocation !== 'local') {
         throw new Error('invalid Ollama OCR review destination');

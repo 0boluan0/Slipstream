@@ -29,8 +29,11 @@ p { margin: 0; }
 .segment { position: relative; margin-bottom: 23px; }
 .segment:last-child { margin-bottom: 0; }
 .segment-tools { display: flex; align-items: center; gap: 5px; margin-bottom: 7px; color: var(--muted); font-size: 10px; }
-.segment-tools button { padding: 1px 5px; border: 0; min-height: 22px; color: var(--muted); font-size: 10px; }
-.segment-tools .source-toggle { padding: 2px 8px; border-radius: 6px; background: var(--soft); color: var(--accent); font-size: 11px; }
+.segment-tools button { padding: 1px 5px; border: 0; min-height: 27px; color: var(--muted); font-size: 11px; }
+.segment-tools .source-toggle { padding: 2px 8px; border-radius: 6px; background: var(--soft); color: var(--accent); font-size: 12px; }
+.segment-tools { flex-wrap: wrap; }
+.segment-tools .clarify-paragraph { margin-left: auto; padding: 3px 9px; color: var(--accent); background: var(--soft); font-size: 12px; font-weight: 600; }
+.segment-tools .clarify-paragraph:hover, .segment-tools .clarify-paragraph[aria-pressed="true"] { color: var(--paper); background: var(--accent); }
 .source-paragraph { font: calc(var(--reading-size) - 1px)/1.75 Georgia, "Times New Roman", serif; color: var(--english); white-space: pre-wrap; overflow-wrap: anywhere; border-left: 2px solid var(--line); padding: 0 0 0 12px; margin: 0 0 11px; }
 .segment[data-code="true"] .source-paragraph, .segment[data-code="true"] .translation-paragraph { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(var(--reading-size) - 2px); line-height: 1.65; white-space: pre; overflow-x: auto; overflow-wrap: normal; }
 .source-paragraph::selection, .translation-paragraph::selection { background: #5eaa7e45; }
@@ -80,7 +83,7 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
 #selection-bar button { font-size: 12px; }
 #lookup-panel { border-top: 1px solid var(--line); background: var(--soft); padding: 10px 22px 17px; max-height: 48vh; overflow: auto; flex-shrink: 0; }
 .lookup-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; position: sticky; top: -10px; z-index: 1; background: var(--soft); }
-#lookup-title { color: var(--muted); font-size: 11px; }
+#lookup-title { color: var(--muted); font-size: 12px; }
 #lookup-quote { margin: 0 0 8px; color: var(--accent); font: var(--reading-size)/1.6 Georgia, serif; overflow-wrap: anywhere; white-space: pre-wrap; }
 #lookup-basis { margin: 4px 0 6px; font-size: 11px; }
 .lookup-label { font-size: 10px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
@@ -91,11 +94,16 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
 #lookup-evidence-quote { font-size: calc(var(--reading-size) - 1px); margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; }
 #lookup-notice { color: var(--muted); font-size: 12px; line-height: 1.7; }
 #lookup-retry { margin-top: 8px; }
+#lookup-quote:lang(zh-CN) { font-family: inherit; max-height: 5em; overflow: auto; }
+#clarify-form { display: flex; gap: 6px; margin-top: 12px; }
+#clarify-question { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; font: inherit; color: inherit; background: var(--paper); }
+#clarify-question:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+#clarify-form button { color: var(--accent); background: var(--paper); padding-inline: 12px; font-weight: 600; }
 .text-button { padding: 5px 0; border: none; color: var(--accent); font-size: 11px; }
 .term-save-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); margin-top: 13px; padding-top: 10px; position: sticky; bottom: -17px; background: var(--soft); padding-bottom: 8px; }
 .term-save-row button { font-size: 12px; border-color: var(--accent); color: var(--accent); }
 footer { min-height: 43px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding: 5px 10px 5px 17px; font-size: 10px; color: var(--muted); }
-#status { overflow-wrap: anywhere; }
+#status { overflow-wrap: anywhere; font-size: 11px; line-height: 1.4; }
 .footer-actions { display: flex; align-items: center; gap: 5px; }
 summary { cursor: pointer; padding: 7px 4px; list-style: none; }
 summary::-webkit-details-marker { display: none; }

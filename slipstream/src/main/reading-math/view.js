@@ -2,12 +2,17 @@
 
 // Model output enters as text. Only KaTeX may create mathematical markup;
 // external resources and HTML extensions stay disabled.
-window.renderReadingMath = (element, value = '') => {
+window.renderReadingMath = (element, value = '', { append = false } = {}) => {
   if (element.dataset.mathSource === value) return;
+  const previous = element.dataset.mathSource;
+  const ranges = window.readingMath.mathRanges(value);
+  const continuing = append && previous && value.startsWith(previous)
+    && !ranges.some(range => range.start < previous.length && range.end > previous.length);
   element.dataset.mathSource = value;
-  element.replaceChildren();
-  let offset = 0;
-  for (const range of window.readingMath.mathRanges(value)) {
+  if (!continuing) element.replaceChildren();
+  let offset = continuing ? previous.length : 0;
+  for (const range of ranges) {
+    if (range.end <= offset) continue;
     element.append(document.createTextNode(value.slice(offset, range.start)));
     const node = document.createElement('span');
     node.className = range.display ? 'math-block' : 'math-inline';

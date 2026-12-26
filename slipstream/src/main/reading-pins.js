@@ -8,6 +8,7 @@ const { mathAssetUrls } = require('./reading-math-assets');
 const { mathRanges, firstInvalidMathDelimiter, needsMathReview, isMathOnly, firstBareFontCommand } = require('../shared/reading-math.cjs');
 const { formulaRecognitionAvailable } = require('./formula-recognition');
 const { imageReadingAvailable } = require('./reading-image');
+const { imageForReading } = require('./reading-image-input');
 const { canRenderMath } = require('./formula-document');
 const { DEFAULTS } = require('../shared/constants.cjs');
 const { processingLocationForSettings } = require('../shared/endpoint-location.cjs');
@@ -17,6 +18,7 @@ const { referenceKey, referenceCandidateKey, referenceCandidateCovered, preferEx
 const { captureSource, paperForCapture, titleForCapture } = require('./reading-capture-source');
 const { createTaskSettlement } = require('./task-cancellation');
 const { selectionRangeForSegments } = require('./reading-selection');
+const { resolveCardQuestion } = require('./reading-clarification');
 
 const ENTRY = path.join(__dirname, 'reading-pin', 'index.html');
 const ENTRY_URL = pathToFileURL(ENTRY).href;
@@ -116,7 +118,7 @@ function captureEdgeInk(imagePath) {
   // when the background is not light enough to make this check meaningful.
   const edges = { top: null, right: null, bottom: null, left: null };
   try {
-    const image = require('electron').nativeImage.createFromPath(imagePath);
+    const image = typeof imagePath === 'string' ? require('electron').nativeImage.createFromPath(imagePath) : imagePath;
     if (image.isEmpty()) return edges;
     const { width, height } = image.getSize();
     if (width < 100 || height < 40 || width * height > 12_000_000) return edges;
@@ -260,11 +262,32 @@ function readingDestination(settings) {
   if (settings.activeBackend === 'free_translate') {
     return '文字发送至 Google Translate；必要时使用 MyMemory。截图留在本机。';
   }
+  if (settings.activeBackend === 'on_device') return '仅在这台 Mac 上处理图片、原文与提问。';
   if (settings.activeBackend === 'ollama') return image ? '选区图片与文字由本机 Ollama 处理。' : '文字由本机 Ollama 处理。截图留在本机。';
   if (location === 'local-loopback') return image ? '选区图片与文字交给本机兼容服务；该服务可能继续联网。' : '文字交给本机兼容服务；该服务可能继续联网。截图留在本机。';
   const provider = { anthropic: 'Anthropic', openai: 'OpenAI', deepseek: 'DeepSeek', custom: '已配置的在线服务' }[settings.activeBackend];
   if (!provider) throw new Error('reading-unknown-destination');
   return image ? `选区图片与文字发送至 ${provider}，共用当前配置。` : `文字发送至 ${provider}。截图留在本机。`;
+}
+
+// A delayed system dialog has no cancellation API. Stop waiting immediately
+// on cancellation and never allow a late answer to start the selector.
+async function captureStep(operation, signal, timeoutMs, fallback) {
+  signal.throwIfAborted();
+  let timer, cancel;
+  const limit = new Promise((resolve, reject) => {
+    timer = setTimeout(() => resolve(fallback), timeoutMs);
+    cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+  try {
+    const result = await Promise.race([operation(), limit]);
+    signal.throwIfAborted();
+    return result;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+  }
 }
 
 function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMainWindow,
@@ -300,15 +323,20 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     try { referenceData = await referenceStore.read(); referenceError = ''; }
     catch { referenceError = '本文速查未能读取。请检查本地文件后重试，已有文件会保留。'; }
     for (const pin of pins.values()) {
-      if (!referencesLoaded && !pin.paperChosen) pin.view.paperId = referenceData.activePaperId;
+      if (!referencesLoaded && !pin.paperChosen) {
+        pin.view.paperId = pin.fromScreen ? paperForCapture(referenceData, pin.captureSource) : referenceData.activePaperId;
+        if (pin.fromScreen && pin.view.paperId) pin.referenceNotice = '';
+      }
       if (pin.view.paperId && !paperFor(pin)) pin.view.paperId = null;
       if (pin.view.lookup?.reference) pin.view.lookup = referenceLookup(pin, pin.view.lookup.quote);
       publish(pin);
     }
     referencesLoaded = true;
-    for (const pin of pins.values()) maybeStart(pin);
   }
-  const referencesReady = refreshReferences();
+  let firstRead;
+  function loadReferences() {
+    return firstRead ??= refreshReferences();
+  }
 
   const alive = (pin) => pins.get(pin.id) === pin && !pin.window.isDestroyed();
   const state = (pin) => {
@@ -350,19 +378,26 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   function update(pin, patch) {
     if (!alive(pin)) return;
     const hadLookup = Boolean(pin.view.lookup || pin.view.lookupNotice);
+    const wasClarification = pin.view.lookup?.kind === 'clarification';
     if (Object.hasOwn(patch, 'sourceText') && patch.sourceText !== pin.view.sourceText) {
       if (!Object.hasOwn(patch, 'formulaUncertainStarts')) pin.view.formulaUncertainStarts = [];
       if (!Object.hasOwn(patch, 'formulaRegions')) pin.view.formulaRegions = [];
     }
     Object.assign(pin.view, patch);
     const hasLookup = Boolean(pin.view.lookup || pin.view.lookupNotice);
-    if (hadLookup !== hasLookup && !pin.manuallyResized && !pin.view.collapsed && !pin.view.referenceOnly) {
+    const clarification = pin.view.lookup?.kind === 'clarification';
+    const expandForTerm = hadLookup && hasLookup && wasClarification && !clarification;
+    if ((hadLookup !== hasLookup || expandForTerm) && !pin.manuallyResized && !pin.view.collapsed && !pin.view.referenceOnly) {
       const bounds = pin.window.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
       const compact = pin.compactLookupBounds;
-      const height = Math.min(area.height, hasLookup ? Math.max(bounds.height, 680) : compact?.height || bounds.height);
+      const target = clarification ? Math.min(bounds.height + 235, 680) : 680;
+      const height = Math.min(area.height, hasLookup ? Math.max(bounds.height, target) : compact?.height || bounds.height);
       const proposedY = !hasLookup && bounds.y === pin.lookupExpandedY ? compact?.y ?? bounds.y : bounds.y;
       const y = Math.max(area.y, Math.min(proposedY, area.y + area.height - height));
-      if (hasLookup) { pin.compactLookupBounds = bounds; pin.lookupExpandedY = y; }
+      if (hasLookup) {
+        if (!hadLookup || pin.lookupExpandedY !== bounds.y) pin.compactLookupBounds = { ...bounds, height: compact?.height || bounds.height };
+        pin.lookupExpandedY = y;
+      }
       if (height !== bounds.height || y !== bounds.y) pin.window.setBounds({ ...bounds, height, y });
       if (!hasLookup) pin.compactLookupBounds = null;
     }
@@ -469,7 +504,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
 
   async function openReferences(paperId, draft, source = null, origin = null) {
     if (!referenceStore || disposed || !canCapture()) return false;
-    await referencesReady;
+    await loadReferences();
     if (disposed) return false;
     const selectedPaper = paperId === undefined ? referenceData.activePaperId : paperId;
     let pin = [...pins.values()].find((item) => item.view.referenceOnly && item.view.paperId === selectedPaper);
@@ -494,12 +529,13 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
 
   async function referenceAction(pin, action, payload = {}) {
     if (!referenceStore || disposed) return false;
-    await referencesReady;
+    await loadReferences();
     if (!alive(pin)) return false;
     try {
       if (action === 'reference-open') return openReferences(pin.view.paperId, null, pin.captureSource, pin);
       if (action === 'reference-draft') {
         const lookup = pin.view.lookup;
+        if (lookup?.kind === 'clarification') return false;
         return openReferences(pin.view.paperId, { symbol: lookup?.quote || '', meaning: lookup?.meaning || '',
           source: pin.view.sourceText,
           evidence: lookup?.quote && pin.lookupEvidence?.includes(lookup.quote) ? pin.lookupEvidence : '',
@@ -735,6 +771,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
             translation: segments.filter((segment) => segment.status === 'done').map((segment) => segment.translation).join('\n\n') });
         };
         const queue = segments.filter((segment) => segment.status !== 'done');
+        const termReviews = [];
         report();
         const worker = async () => {
           while (active() && queue.length) {
@@ -764,11 +801,18 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
               continue;
             }
             segment.status = 'translating';
+            segment.preview = '';
             report();
             try {
               const result = await processReadingText({ text: segment.source, kind: 'translate', withTerms: true,
+                deferTermReview: true,
                 withReferences: Boolean(referenceStore && requestPaperId),
                 settingsSnapshot: configuration.settings, signal: controller.signal,
+                onPreview: early => {
+                  if (!active()) return;
+                  segment.preview = early.translation;
+                  report();
+                },
                 onTranslation: (early) => {
                   if (!active()) return;
                   Object.assign(segment, { translation: early.translation, scopeNotice: early.scopeNotice || '',
@@ -777,15 +821,18 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
                 } });
               if (!active()) return;
               segment.translation = result.translation;
+              segment.preview = '';
               segment.scopeNotice = result.scopeNotice || '';
               segment.terms = result.terms || [];
               segment.termsStatus = result.termsStatus || 'ready';
               segment.referenceCandidates = pin.view.paperId === requestPaperId ? result.references || [] : [];
               segment.status = 'done';
               segment.error = '';
+              if (result.reviewTerms) termReviews.push({ segment, review: result.reviewTerms });
             } catch (error) {
               if (!active()) return;
               segment.status = 'error';
+              segment.preview = '';
               segment.error = error?.message === 'reading-symbol-role-mismatch'
                 ? '这段译文把输入、输出与公式符号的对应关系弄反了。请对照原文后重试。'
                 : error?.message === 'reading-invalid-output'
@@ -795,6 +842,23 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
           }
         };
         await Promise.all([worker(), worker()]);
+        // Optional suggestions use the same bounded concurrency after prose is readable.
+        const reviewWorker = async () => {
+          while (active() && termReviews.length) {
+            const { segment, review } = termReviews.shift();
+            try {
+              const result = await review();
+              if (!active()) return;
+              segment.terms = result.terms;
+              segment.termsStatus = result.termsStatus || 'ready';
+            } catch {
+              if (!active()) return;
+              segment.termsStatus = 'unavailable';
+            }
+            report();
+          }
+        };
+        await Promise.all([reviewWorker(), reviewWorker()]);
         if (!active()) return;
         const failed = segments.filter((segment) => segment.status === 'error').length;
         update(pin, { phase: failed ? (pin.view.translation ? 'partial' : 'error') : 'done',
@@ -816,10 +880,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
   }
 
-  async function lookup(pin, payload) {
-    if (!alive(pin) || disposed || !['done', 'partial', 'translating'].includes(pin.view.phase)
-      || payload.revision !== pin.revision) return;
-    const segment = pin.view.segments.find((item) => item.id === payload.segmentId);
+  function resolveEnglishSelection(pin, segment, payload) {
     if (!segment || !Number.isSafeInteger(payload.start) || !Number.isSafeInteger(payload.end)
       || payload.start < 0 || payload.end <= payload.start || payload.end > segment.source.length
       || payload.end - payload.start > 1500) throw new Error('Invalid reading selection');
@@ -835,19 +896,40 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       }
       symbol = entry.symbol;
     }
-    pin.lookupEvidence = segment.source;
-    const local = referenceLookup(pin, symbol);
-    if (paperFor(pin) && (local.definitions.length || isNotation(symbol))) {
-      pin.lookupController?.abort();
-      pin.lookupSequence += 1;
-      update(pin, { lookup: local, lookupStatus: 'done', lookupNotice: '', saveStatus: '', savedCardId: null });
-      return;
+    return { symbol, quote, selectionRange };
+  }
+
+  async function lookup(pin, payload) {
+    if (!alive(pin) || disposed || !['done', 'partial', 'translating'].includes(pin.view.phase)
+      || payload.revision !== pin.revision) return;
+    const segment = pin.view.segments.find((item) => item.id === payload.segmentId);
+    const clarify = payload.target !== undefined && payload.target !== 'source';
+    const task = clarify ? resolveCardQuestion(segment, payload) : null;
+    const english = clarify ? null : resolveEnglishSelection(pin, segment, payload);
+    if (!clarify && !english) return;
+    const { focus, question } = task || {};
+    const quote = english?.quote ?? (focus ? focus.translation.slice(focus.start, focus.end) : '');
+    const selectionRange = english?.selectionRange;
+    const target = { segmentId: segment.id, quote, ...(clarify ? { kind: 'clarification', question } : {}) };
+    pin.lookupEvidence = english ? segment.source : '';
+    if (english) {
+      const local = referenceLookup(pin, english.symbol);
+      if (paperFor(pin) && (local.definitions.length || isNotation(english.symbol))) {
+        pin.lookupController?.abort();
+        pin.lookupSequence += 1;
+        update(pin, { lookup: { ...local, segmentId: segment.id }, lookupPreview: null,
+          lookupStatus: 'done', lookupNotice: '', saveStatus: '', savedCardId: null });
+        return;
+      }
     }
     let configuration;
     try { configuration = settingsForReading(); } catch {
-      update(pin, { lookupStatus: 'error', lookupNotice: '请先在设置中完成处理方式配置，再重试这一处。' });
+      pin.lookupController?.abort();
+      pin.lookupSequence += 1;
+      update(pin, { lookup: target, lookupPreview: null, lookupStatus: 'error', lookupNotice: '请先在设置中完成处理方式配置，再重试这一处。' });
       return;
     }
+    if (clarify && configuration.settings.activeBackend === 'free_translate') return false;
     const configurationChanged = pin.generation !== generation;
     if (configurationChanged) {
       pin.controller?.abort(); pin.controller = null;
@@ -860,11 +942,11 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     pin.lookupController?.abort();
     const sequence = ++pin.lookupSequence;
     const revision = pin.revision, requestGeneration = generation, requestSource = pin.view.sourceText;
-    const key = `${payload.segmentId}:${payload.start}:${payload.end}`;
+    const key = JSON.stringify([payload.target || 'source', segment.id, payload.start, payload.end, question]);
     const cached = pin.lookupCache.get(key);
     update(pin, { ...(configurationChanged || pin.view.lookupDestination ? { lookupDestination: lookupDestinationFor(configuration.settings) } : {}),
       explainSupported: configuration.settings.activeBackend !== 'free_translate',
-      lookup: { quote }, lookupStatus: 'loading', lookupNotice: '', saveStatus: '', savedCardId: null });
+      lookup: target, lookupPreview: null, lookupStatus: 'loading', lookupNotice: '', saveStatus: '', savedCardId: null });
     const controller = new AbortController();
     pin.lookupController = controller;
     const active = () => alive(pin) && !controller.signal.aborted
@@ -872,30 +954,32 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       && generation === requestGeneration && pin.generation === requestGeneration;
     try {
       let localNotice = '';
-      if (findTermCard) {
+      if (english && findTermCard) {
         let card;
         try { card = await findTermCard({ term: quote, source: requestSource, kind: 'concept', selectionRange }); }
         catch { localNotice = '本地卡片未能读取，下面显示模型生成的解释。'; }
         if (!active()) return;
         if (card) {
-          update(pin, { lookup: { quote, meaning: card.meaning, note: card.context, kind: card.kind || 'concept', selectionRange, contextual: true, localCard: true },
+          update(pin, { lookup: { ...target, meaning: card.meaning, note: card.context, kind: card.kind || 'concept', selectionRange, contextual: true, localCard: true },
             lookupStatus: 'done', saveStatus: 'saved', savedCardId: card.id });
           return;
         }
       }
       if (cached) { update(pin, { lookup: cached, lookupStatus: 'done', lookupNotice: localNotice }); return; }
-      const result = await processReadingText({ text: requestSource, kind: 'lookup', selection: quote, selectionRange,
-        settingsSnapshot: configuration.settings, signal: controller.signal });
+      const result = await processReadingText({ ...(task || { text: requestSource, kind: 'lookup', selection: quote, selectionRange }),
+        settingsSnapshot: configuration.settings, signal: controller.signal,
+        onPreview: early => { if (active()) update(pin, { lookupPreview: early.lookup }); } });
       if (!active()) return;
       // Keep the completed result's type tied to this request, including legacy processor replies.
-      const lookup = { ...result.lookup, selectionRange, kind: configuration.settings.activeBackend === 'free_translate' ? 'translation' : 'concept' };
+      const lookup = clarify ? { ...target, meaning: result.lookup.meaning, sourceQuote: segment.source }
+        : { ...result.lookup, ...target, selectionRange, kind: configuration.settings.activeBackend === 'free_translate' ? 'translation' : 'concept' };
       pin.lookupCache.set(key, lookup);
       if (pin.lookupCache.size > 30) pin.lookupCache.delete(pin.lookupCache.keys().next().value);
-      update(pin, { lookup, lookupStatus: 'done', lookupNotice: localNotice });
+      update(pin, { lookup, lookupPreview: null, lookupStatus: 'done', lookupNotice: localNotice });
     } catch (error) {
       if (!active()) return;
-      update(pin, { lookupStatus: 'error', lookupNotice: error?.message === 'reading-invalid-output' || error instanceof SyntaxError
-        ? '这次解释未能匹配所选原文，请重试。'
+      update(pin, { lookupPreview: null, lookupStatus: 'error', lookupNotice: error?.message === 'reading-invalid-output' || error instanceof SyntaxError
+        ? clarify ? '这次讲解不完整，请重试。' : '这次解释未能匹配所选原文，请重试。'
         : error?.message === 'reading-invalid-math'
           ? '这次解释的公式格式不完整，已停止展示。请重试。'
           : classifyError(error, configuration.settings.activeBackend) });
@@ -905,7 +989,36 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   }
 
   function maybeStart(pin) {
-    if (referencesLoaded && pin.ready && pin.view.phase === 'waiting') void process(pin, 'translate', {}, true);
+    if (pin.ready && pin.view.phase === 'waiting') void process(pin, 'translate', {}, true);
+  }
+
+  function imageEdgeNotice(image) {
+    const edges = captureEdgeInk(image);
+    const names = { top: '上边', right: '右边', bottom: '下边', left: '左边' };
+    const touching = Object.keys(edges).filter(edge => edges[edge] === true);
+    return touching.length ? `选区${touching.map(edge => names[edge]).join('、')}可能截断了文字。请再框完整这一段。` : '';
+  }
+
+  function openImage(payload) {
+    if (disposed || !canCapture() || !readScreenshot) return { success: false, errorCode: 'reading-busy' };
+    if (selecting) return { success: false, errorCode: 'reading-capture-pending' };
+    if (pins.size >= MAX_PINS) return { success: false, errorCode: 'reading-card-limit' };
+    let configuration, image, decoded;
+    try {
+      configuration = settingsForReading();
+      ({ image, decoded } = imageForReading(payload, configuration.settings));
+    } catch (error) {
+      const errorCode = ['reading-image-too-large', 'reading-invalid-image'].includes(error.message)
+        ? error.message : 'reading-destination-changed';
+      return { success: false, errorCode };
+    }
+    // Like pasted text, an image has no frontmost-window association.
+    void loadReferences();
+    const pin = createPin(image);
+    const main = getMainWindow();
+    if (main && !main.isDestroyed()) main.hide();
+    void readImage(pin, { configuration, edgeNotice: imageEdgeNotice(decoded) });
+    return { success: true, pinned: true };
   }
 
   function openText(text) {
@@ -919,6 +1032,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     try { configuration = settingsForReading(); } catch {
       return { success: false, errorCode: 'reading-setup-required' };
     }
+    // Document access or hydration can take seconds. Translation and
+    // cancellation must still work while optional local definitions load.
+    void loadReferences();
     const pin = createPin(null);
     update(pin, { sourceText: text.trim(), phase: 'waiting', destination: configuration.destination,
       formulaSupported: false, explainSupported: configuration.settings.activeBackend !== 'free_translate' });
@@ -1004,13 +1120,13 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     let pin = null;
     try {
       let frontWindow = null;
-      try { frontWindow = await getCaptureWindow(); } catch { /* A missing window never blocks capture. */ }
+      const signal = controller.signal;
+      try { frontWindow = await captureStep(() => getCaptureWindow({ signal }), signal, 450, null); }
+      catch { signal.throwIfAborted(); }
       const source = captureSource(frontWindow);
-      await referencesReady;
-      const paperId = paperForCapture(referenceData, source);
-      const permission = await requestCapturePermission();
+      const permission = await captureStep(requestCapturePermission, signal, 15000, { granted: false });
       if (!permission.granted) {
-        onError(`请在“系统设置 → 隐私与安全性 → 屏幕录制”中允许 ${captureAppName}，然后完全退出并重新打开应用。若开关已经打开，请先重启当前应用。`);
+        onError(`请在“系统设置 → 隐私与安全性 → 屏幕录制”中允许 ${captureAppName}，然后完全退出并重新打开应用。若开关已经打开，请先重启当前应用。也可以在首页粘贴英文或截图，无需屏幕录制权限。`);
         return { success: false, cancelled: true };
       }
       if (controller.signal.aborted || disposed) return { success: false, cancelled: true };
@@ -1025,8 +1141,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (controller.signal.aborted || disposed) return { success: false, cancelled: true };
       if ((await fs.stat(file)).size > 32 * 1024 * 1024) throw new Error('reading-image-too-large');
       const image = `data:image/png;base64,${(await fs.readFile(file)).toString('base64')}`;
-      pin = createPin(image, false, paperId, source);
-      pin.paperChosen = true;
+      void loadReferences();
+      pin = createPin(image, false, paperForCapture(referenceData, source), source);
+      pin.fromScreen = true;
+      pin.paperChosen = referencesLoaded;
       if (!source) pin.referenceNotice = '未识别当前文档来源。这张截图先作为临时阅读，避免混入上一篇的局部定义。';
       pin.controller = controller;
       for (const window of hidden) {
@@ -1038,11 +1156,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       showPendingCards();
       const configuration = settingsForReading();
       if (configuration.settings.screenshotReadingMode === 'image' && readScreenshot && imageReadingAvailable(configuration.settings)) {
-        const edges = captureEdgeInk(file);
-        const names = { top: '上边', right: '右边', bottom: '下边', left: '左边' };
-        const touching = Object.keys(edges).filter(edge => edges[edge] === true);
-        await readImage(pin, { configuration, controller,
-          edgeNotice: touching.length ? `选区${touching.map(edge => names[edge]).join('、')}可能截断了文字。请再框完整这一段。` : '' });
+        await readImage(pin, { configuration, controller, edgeNotice: imageEdgeNotice(file) });
         return { success: true, pinned: true };
       }
       if (!localOcrSupported) throw new Error('image-reading-required');
@@ -1241,7 +1355,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const segment = { id: 0, start: 0, end: result.text.length, source: result.text,
         translation: result.translation, status: 'done', error: '', terms: result.terms || [],
         termsStatus: result.termsStatus || 'ready', referenceCandidates: pin.view.paperId === paperId ? result.references || [] : [] };
-      update(pin, { sourceText: result.text, translation: result.translation, segments: [segment], phase: 'done', notice: '' });
+      update(pin, { sourceText: result.text, translation: result.translation, segments: [segment], phase: 'done',
+        notice: edgeNotice || (result.uncertain?.length ? `有一处没看清：${result.uncertain.join('；')}。这里仅显示读清的内容，可重新框完整这一段。` : '') });
     };
     try {
       const result = await readScreenshot({ image: pin.view.image, settingsSnapshot: configuration.settings, transcribedText, transcribedUncertain,
@@ -1250,8 +1365,12 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
           // Edge warnings prevent automatic reuse, but readers may inspect and correct this draft.
           pin.imageTranscription = { text, image: pin.view.image, generation: requestGeneration };
           update(pin, { imageTextReady: pin.imageCorrection !== null || !edgeNotice, phase: 'translating' });
+        }, onPreview: result => {
+          if (!active() || edgeNotice || result.uncertain?.length || looksLikeOwnReadingUi(result.text)) return;
+          update(pin, { sourceText: result.text, phase: 'translating', segments: [{ id: 0, start: 0,
+            end: result.text.length, source: result.text, preview: result.translation, translation: '', status: 'translating', terms: [] }] });
         }, onTranslation: result => {
-          if (!edgeNotice && !result.uncertain?.length && !looksLikeOwnReadingUi(result.text)) publishResult(result);
+          if (!looksLikeOwnReadingUi(result.text)) publishResult(result);
         } });
       if (!active()) return false;
       if (looksLikeOwnReadingUi(result.text)) {
@@ -1281,7 +1400,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
             sourceVisible: true, terms: [], termsStatus: 'ready', referenceCandidates: [] }] });
         return false;
       }
-      update(pin, { phase: 'error', notice: error?.message === 'reading-image-math-mismatch'
+      update(pin, { phase: 'error', segments: pin.view.segments.filter(segment => segment.status === 'done'),
+        notice: error?.message === 'reading-image-math-mismatch'
         ? '这次译文的公式未通过核对，已停止显示。原图保留在“截图”中；请重试，或重新框选这一小段。'
         : error?.message === 'reading-symbol-role-mismatch'
           ? '这次结果中的数学含义未通过核对，已停止显示。原图保留在“截图”中，请重试。'
@@ -1326,6 +1446,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return recognizeFormulas(pin, payload.text);
     }
     if (action === 'save-term') {
+      if (pin.view.lookup?.kind === 'clarification') return false;
       if (!saveTermCard || pin.view.lookupStatus !== 'done' || !pin.view.lookup?.meaning || pin.view.saveStatus === 'saving') return false;
       const sequence = pin.lookupSequence;
       const lookup = { ...pin.view.lookup };
@@ -1363,7 +1484,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return { state: state(pin) };
     }
     if (action === 'fit') {
-      if (pin.fitted || pin.manuallyResized || pin.view.collapsed || pin.view.phase !== 'done'
+      if (pin.fitted || pin.manuallyResized || pin.view.collapsed || pin.view.lookup || pin.view.phase !== 'done'
         || !Number.isFinite(payload?.height)) return false;
       pin.fitted = true;
       const bounds = pin.window.getBounds();
@@ -1427,7 +1548,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     if (action === 'dismiss-lookup') {
       pin.lookupController?.abort();
       pin.lookupSequence += 1;
-      update(pin, { lookup: null, lookupStatus: '', lookupNotice: '' });
+      update(pin, { lookup: null, lookupPreview: null, lookupStatus: '', lookupNotice: '' });
       return true;
     }
     if (action === 'lookup') {
@@ -1468,7 +1589,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       pin.lookupSequence += 1;
       pin.lookupCache.clear();
       if (pin.view.imageReading) { pin.controller?.abort(); pin.controller = null; }
-      if (pin.view.lookupStatus === 'loading') update(pin, { lookupStatus: 'error', lookupNotice: '处理服务已改变，请重试这一处。' });
+      if (pin.view.lookupStatus === 'loading') update(pin, { lookupStatus: 'error', lookupPreview: null, lookupNotice: '处理服务已改变，请重试这一处。' });
       if (pin.view.phase === 'done' || pin.view.phase === 'partial') {
         // Settings are persisted synchronously after invalidation. Refresh the
         // visible destination then, but only an explicit lookup sends content.
@@ -1514,7 +1635,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     for (const task of captureTasks.values()) task.controller.abort();
     for (const pin of [...pins.values()]) close(pin);
   }
-  return { capture, cancelCapture, openText, openReferences, invalidateProcessing, clear,
+  return { capture, cancelCapture, openText, openImage, openReferences, invalidateProcessing, clear,
     dispose() { disposed = true; clear(); ipcMain.removeHandler('reading-pin:action'); },
   };
 }

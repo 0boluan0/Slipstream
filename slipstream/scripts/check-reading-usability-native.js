@@ -172,6 +172,11 @@ app.whenReady().then(async () => {
   const compact = BrowserWindow.getAllWindows().find((window) => window !== reading && window !== longPin && window !== reference);
   await until(async () => (await snapshot(compact)).phase === 'done' && compact.getBounds().height < 500, 'compact translation');
   const compactHeight = compact.getBounds().height;
+  await check('the last translated line fits above the footer', async () => {
+    const room = await js(compact, `document.querySelector('footer').getBoundingClientRect().top
+      - document.querySelector('.translation-paragraph').getBoundingClientRect().bottom`);
+    assert(room >= 12, 'keep space below the last line');
+  });
   const compactArea = screen.getDisplayMatching(compact.getBounds()).workArea;
   const compactY = compactArea.y + compactArea.height - compactHeight;
   compact.setPosition(compact.getBounds().x, compactY);

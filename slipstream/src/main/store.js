@@ -290,6 +290,10 @@ function backendIsConfigured(store) {
   if (backend === 'anthropic') return secretIsUsable('anthropicApiKey');
   if (backend === 'openai') return secretIsUsable('openaiApiKey');
   if (backend === 'deepseek') return secretIsUsable('deepseekApiKey');
+  if (backend === 'on_device') {
+    const { manifest, packPresent } = require('./local-reader/pack');
+    return model === manifest.model && packPresent();
+  }
   if (backend === 'ollama') return isHttpLoopbackEndpoint(store.get('ollamaBaseUrl'));
   if (backend === 'custom') return Boolean(normalizeRetainedText(store.get('customEndpointUrl')));
   return false;

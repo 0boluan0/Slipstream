@@ -22,6 +22,7 @@ const IPC_CHANNELS = {
   CLIPBOARD_READ: 'clipboard:read',
   LLM_PROCESS: 'llm:process',
   LLM_CANCEL: 'llm:cancel',
+  LOCAL_READER_PACK: 'reader:local-pack',
   PROVIDER_CONNECTION_TEST: 'provider:connection-test',
   PROVIDER_CONNECTION_CANCEL: 'provider:connection-cancel',
   VERIFICATION_RUN: 'verification:run',
@@ -37,6 +38,7 @@ const IPC_CHANNELS = {
   APP_CLIPBOARD_RESIDUE_RISK_ACK: 'app:clipboard-residue-risk-ack',
   CAPTURE_INGRESS_LISTENER_READY: 'capture:listener-ready',
   SCREENSHOT_CAPTURE: 'screenshot:capture',
+  READING_OPEN_IMAGE: 'reading:open-image',
   READING_OPEN_TEXT: 'reading:open-text',
   READING_LIBRARY_OPEN: 'reading:library-open',
   READING_REFERENCES_OPEN: 'reading:references-open',
@@ -48,7 +50,7 @@ const IPC_CHANNELS = {
 };
 
 // LLM backend identifiers
-const LLM_BACKENDS = { FREE_TRANSLATE: 'free_translate', ANTHROPIC: 'anthropic', OPENAI: 'openai', DEEPSEEK: 'deepseek', OLLAMA: 'ollama', CUSTOM: 'custom' };
+const LLM_BACKENDS = { ON_DEVICE: 'on_device', FREE_TRANSLATE: 'free_translate', ANTHROPIC: 'anthropic', OPENAI: 'openai', DEEPSEEK: 'deepseek', OLLAMA: 'ollama', CUSTOM: 'custom' };
 
 // Apple Vision confidence is normalized to 0...1. Results below this boundary
 // must be reviewed explicitly before any processing service receives the text.
@@ -56,6 +58,7 @@ const OCR_REVIEW_CONFIDENCE_THRESHOLD = 0.5;
 
 // Model IDs per backend
 const MODEL_IDS = {
+  on_device: ['Qwen3-VL-4B-Instruct'],
   free_translate: ['google-translate'],
   anthropic: ['claude-sonnet-4-6', 'claude-haiku-4-5-20251001'],
   openai: ['gpt-4o', 'gpt-4o-mini'],

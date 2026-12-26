@@ -7,30 +7,34 @@ const packageJson = require(path.join(projectRoot, 'package.json'));
 const packageLock = require(path.join(projectRoot, 'package-lock.json'));
 
 const MINIMATCH_3_BRACE_VERSION = '1.1.21';
-const MINIMATCH_4_TO_9_BRACE_VERSION = '2.1.7';
-const MINIMATCH_10_BRACE_VERSION = '5.0.12';
-const FAST_URI_PATCH_VERSION = '3.1.8';
+const MINIMATCH_4_TO_9_BRACE_VERSION = '2.1.8';
+const MINIMATCH_11_BRACE_VERSION = '5.1.6';
+const FAST_URI_PATCH_VERSION = '3.1.9';
 const JS_YAML_PATCH_VERSION = '4.3.2';
 const NANOID_PATCH_VERSION = '3.3.18';
-const UNDICI_PATCH_VERSION = '7.30.0';
+const UNDICI_PATCH_VERSION = '7.30.5';
 const MINIMATCH_3_BRACE_INTEGRITY = 'sha512-9zeA+KLZNNzglF2TPKRQEDyx6Yby7daAkuy8MiPzpXPsYDWi/DRM8jmwUDxokQjYqBpv5DgPiwD4h4ZZSy1Ujw==';
-const MINIMATCH_4_TO_9_BRACE_INTEGRITY = 'sha512-uZbew1NqdmPDTMJ8ah1y+b+9QEJrfkXFk3RcTQw3X0jW/xRUvFKsg1CfQdSYGdTbXZWExtU3J3ccxtnfw1Fi0g==';
-const MINIMATCH_10_BRACE_INTEGRITY = 'sha512-YovQ3rzhaLMIrDjNDMkNS01tea93qhEhG5xy8f6+R0l+dw3Ki+5sCoIoI942iuLZTHWogWktgwVDhU09iNEimQ==';
-const FAST_URI_PATCH_INTEGRITY = 'sha512-GZMtZUTNRpOVIECoXwLNZS5xUGE+mVNbTB8h/7Rwh2TFWcBQiPzTgyZi05BF9UMZKkLJv8XBRJTlU7zg8+ZfMg==';
+const MINIMATCH_4_TO_9_BRACE_INTEGRITY = 'sha512-BnlDzDYQoplTsZSvPi86CNzmbcb07X8ufR8fk1zivaiEJlXJkiq1MQyDCVmlWcsWbj6aWXqHnrwwevbrm/Saig==';
+const MINIMATCH_11_BRACE_INTEGRITY = 'sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==';
+const FAST_URI_PATCH_INTEGRITY = 'sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==';
 const JS_YAML_PATCH_INTEGRITY = 'sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==';
 const NANOID_PATCH_INTEGRITY = 'sha512-DTg4MJbGMWkfi6VZFdNt2/caMbQy4Ou+Op/hJQvGEWcnVfoA1QA+xzRKAzw9jD6+GVOOeYr/mIcuDSdug6F6+w==';
-const UNDICI_PATCH_INTEGRITY = 'sha512-dkrQXeHSaoamnItlYbmzG0wFYrM0ZwDxCIg0A7aKjTyyhh9svRzCNFEzV+Vm05/yehjCzjDZ31KXfGEjYSztDQ==';
+const UNDICI_PATCH_INTEGRITY = 'sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==';
 
 assert.deepEqual(packageJson.overrides, {
   'fast-uri': FAST_URI_PATCH_VERSION,
   'js-yaml': JS_YAML_PATCH_VERSION,
   nanoid: NANOID_PATCH_VERSION,
   'undici@>=7 <8': UNDICI_PATCH_VERSION,
+  'semver@>=7 <8': '7.8.6',
+  'semver@>=6 <7': '6.3.2',
+  'tar@>=7 <8': '8.2.1',
+  'minimatch@>=9 <11': '11.0.26',
 });
 
 execFileSync(
   process.platform === 'win32' ? 'npm.cmd' : 'npm',
-  ['ls', 'brace-expansion', 'undici', 'fast-uri', 'js-yaml', 'nanoid', '--all', '--json'],
+  ['ls', 'brace-expansion', 'undici', 'fast-uri', 'js-yaml', 'nanoid', 'tar', 'semver', '--all', '--json'],
   { cwd: projectRoot, stdio: 'pipe' },
 );
 
@@ -56,7 +60,8 @@ const braceExpansionPackages = Object.entries(packageLock.packages || {})
 assert.deepEqual(
   braceExpansionPackages.map(([packagePath, metadata]) => [packagePath, metadata.version]),
   [
-    ['node_modules/app-builder-lib/node_modules/brace-expansion', MINIMATCH_10_BRACE_VERSION],
+    ['node_modules/@electron/universal/node_modules/brace-expansion', MINIMATCH_11_BRACE_VERSION],
+    ['node_modules/app-builder-lib/node_modules/brace-expansion', MINIMATCH_11_BRACE_VERSION],
     ['node_modules/brace-expansion', MINIMATCH_4_TO_9_BRACE_VERSION],
     ['node_modules/minimatch/node_modules/brace-expansion', MINIMATCH_3_BRACE_VERSION],
   ],
@@ -66,7 +71,7 @@ for (const [, metadata] of braceExpansionPackages) {
   const expectedIntegrity = {
     [MINIMATCH_3_BRACE_VERSION]: MINIMATCH_3_BRACE_INTEGRITY,
     [MINIMATCH_4_TO_9_BRACE_VERSION]: MINIMATCH_4_TO_9_BRACE_INTEGRITY,
-    [MINIMATCH_10_BRACE_VERSION]: MINIMATCH_10_BRACE_INTEGRITY,
+    [MINIMATCH_11_BRACE_VERSION]: MINIMATCH_11_BRACE_INTEGRITY,
   }[metadata.version];
   assert.ok(expectedIntegrity, `unexpected brace-expansion version: ${metadata.version}`);
   assert.equal(metadata.integrity, expectedIntegrity);
@@ -74,12 +79,21 @@ for (const [, metadata] of braceExpansionPackages) {
 
 const minimatch3 = require(path.join(projectRoot, 'node_modules', 'minimatch'));
 const minimatch5 = require(path.join(projectRoot, 'node_modules', 'filelist', 'node_modules', 'minimatch'));
-const minimatch9 = require(path.join(projectRoot, 'node_modules', '@electron', 'universal', 'node_modules', 'minimatch'));
+// Check the matcher each packaging tool actually resolves, even on npm 10,
+// whose ls command misreports one of the two identical overrides as invalid.
+for (const owner of ['@electron/universal', 'app-builder-lib']) {
+  const matcherPath = require.resolve('minimatch', { paths: [path.dirname(require.resolve(owner))] });
+  const entry = Object.entries(packageLock.packages).find(([key]) =>
+    key.endsWith('node_modules/minimatch') && matcherPath.startsWith(path.join(projectRoot, key) + path.sep));
+  assert.equal(entry?.[1].version, '11.0.26');
+  const matcher = require(matcherPath);
+  assert.equal(matcher.minimatch('src/App.jsx', 'src/*.{js,jsx}'), true);
+  assert.equal(new matcher.Minimatch('**/*.map').match('src/App.jsx'), false);
+}
 
 assert.equal(typeof minimatch3, 'function');
 assert.equal(minimatch3('src/App.jsx', 'src/*.{js,jsx}'), true);
 assert.equal(minimatch5('src/App.jsx', 'src/*.{js,jsx}'), true);
-assert.equal(minimatch9.minimatch('src/App.jsx', 'src/*.{js,jsx}'), true);
 assert.deepEqual(minimatch3.braceExpand('a{b,c}d'), ['abd', 'acd']);
 
 const legacyExpand = require(path.join(

@@ -39,6 +39,7 @@ let providerCalls = 0;
 let screenRequests = 0;
 let rejectTextHandoff = false;
 let rejectSetupTrial = false;
+let shortcutConflict = false;
 const invocations = [];
 const quitDecisions = [];
 let lastQuitRisk = true;
@@ -86,7 +87,7 @@ app.whenReady().then(async () => {
   const channels = ['settings:get', 'shortcut:status-get', 'app:renderer-recovery-status-get', 'window:set-mode',
     'app:session-risk-update', 'terms:get', 'clipboard:pending-status', 'app:quit-listener-ready',
     'app:settings-listener-ready', 'capture:listener-ready', 'app:settings-request-handled',
-    'reading:open-text', 'reading:library-open', 'reading:references-open', 'screenshot:capture', 'llm:process',
+    'reading:open-text', 'reading:open-image', 'reading:library-open', 'reading:references-open', 'screenshot:capture', 'llm:process',
     'settings:set', 'provider:connection-test', 'app:quit-decision'];
   for (const channel of channels) ipcMain.handle(channel, (_event, value, settingValue) => {
     invocations.push(channel);
@@ -112,10 +113,20 @@ app.whenReady().then(async () => {
       processReadingText: rejectSetupTrial
         ? async () => { throw new Error('reading-invalid-output'); } : provider,
     });
+    if (channel === 'shortcut:status-get' && shortcutConflict) return {
+      screenshot: { accelerator: 'Alt+Shift+S', registered: false, reason: 'conflict' },
+      clipboard: { accelerator: 'Alt+C', registered: false, reason: 'conflict' },
+    };
     if (channel === 'shortcut:status-get') return { allRegistered: true,
       screenshot: { accelerator: 'Alt+Shift+S', registered: true }, clipboard: { accelerator: 'Alt+C', registered: true } };
     if (channel === 'app:renderer-recovery-status-get') return { recovered: false, clipboardResidueRisk: null };
     if (channel === 'terms:get') return [];
+    if (channel === 'reading:open-image') {
+      assert.equal(value.destination.backend, settings.activeBackend);
+      assert.equal(value.destination.model, settings.activeModel);
+      assert.ok(value.image.startsWith('data:image/png;base64,'));
+      return { success: true, pinned: true };
+    }
     if (channel === 'reading:open-text') return rejectTextHandoff
       ? { success: false, errorCode: 'reading-busy' } : pins.openText(value);
     if (channel === 'reading:library-open') { library.open(); return true; }
@@ -152,6 +163,9 @@ app.whenReady().then(async () => {
   await shot(main, '02-reading-home.png');
   await js('document.querySelector(".capture-sample > button").click()');
   assert.match(await js('document.querySelector("textarea").value'), /eigenvector/);
+  const loadedNotice = await js('document.querySelector(".capture-sample-loaded[role=status]").innerText');
+  assert.match(loadedNotice, /载入.*示例|示例.*载入/u);
+  assert(loadedNotice.includes('开始阅读'), 'state the separate action that will send the sample');
   assert.equal(providerCalls, 0, 'loading an example must not request a model');
   assert.equal(pins.openText('').success, false);
   assert.equal(pins.openText('x'.repeat(10001)).success, false);
@@ -204,11 +218,35 @@ app.whenReady().then(async () => {
   await until(() => js('Boolean(document.querySelector("#setup-title"))'), 'first use');
   await shot(main, '06-reading-setup.png');
   assert(await js('document.body.textContent.includes("专业阅读")'));
+  const verifyChoices = async installed => {
+    const choice = await js('document.querySelector(".setup-choice--recommended").innerText');
+    assert(choice.includes('API Key') && choice.includes('按用量收费'), 'online costs must be disclosed before selecting');
+    assert(choice.includes(installed ? '已装好本机阅读包' : 'Ollama'), 'state local prerequisites');
+    const privacy = await js('document.querySelector(".setup-privacy").innerText');
+    assert(privacy.includes('Google') && privacy.includes('MyMemory'), 'name both possible translation services');
+  };
+  await verifyChoices(false);
   if (windowsUi) {
     assert(await js('document.body.textContent.includes("支持图片的服务")'));
   }
   await js(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('配置阅读服务')).click()`);
   await until(() => js('Boolean(document.querySelector(".settings-panel"))'), 'reading setup settings');
+  if (!windowsUi) {
+    settings.localReaderSupported = true;
+    settings.hasLocalReader = true;
+    await main.loadFile(entry);
+    await until(() => js('Boolean(document.querySelector(".setup-primary:not(:disabled)"))'), 'installed reader');
+    await verifyChoices(true);
+    await js('document.querySelector(".setup-primary").click()');
+    await until(() => js('Boolean(document.querySelector(".analysis-location-options"))'), 'reading setup on this Mac');
+    await js(`Array.from(document.querySelectorAll('[role="radio"]')).find(b => b.textContent.includes('使用这台 Mac 上的模型')).click()`);
+    await until(() => js('Boolean(document.querySelector(".provider-connection-test-button:not(:disabled)"))'), 'local trial ready');
+    assert.equal(settings.activeBackend, 'on_device');
+    const testBottom = await js('document.querySelector(".provider-connection-test-button").getBoundingClientRect().bottom');
+    assert(testBottom <= await js('innerHeight'), 'installed local reader trial is visible without scrolling');
+    assert.equal(await js('Boolean(document.querySelector("#provider-connection-input"))'), false);
+    assert.equal(settings.setupMode, 'unconfigured');
+  }
   await js(`Array.from(document.querySelectorAll('[role="radio"]')).find(b => b.textContent.includes('使用在线服务')).click()`);
   await until(() => js(`Boolean(Array.from(document.querySelectorAll('[role="radio"]')).find(b => b.textContent.includes('DeepSeek')))`), 'provider choices');
   await js(`Array.from(document.querySelectorAll('[role="radio"]')).find(b => b.textContent.includes('DeepSeek')).click()`);
@@ -246,7 +284,62 @@ app.whenReady().then(async () => {
   assert.equal(settings.screenshotReadingMode, 'image',
     'only the image-tested macOS trial enables image reading');
   assert.equal(providerCalls, callsBeforeActivation, 'activation must not submit a user excerpt or start another trial');
+  // A saved, image-enabled profile must reopen a usable home, even before
+  // any new capture. Pasting opens a local preview and has no side effects.
+  shortcutConflict = true;
+  await main.loadFile(entry);
+  await until(() => js('Boolean(document.querySelector(".choose-reading-image"))'), 'image-enabled home re-entry');
+  await until(() => js('document.body.innerText.includes("快捷键")'), 'shortcut notice');
+  assert.equal(await js('Boolean(document.querySelector(".reading-capture-primary kbd"))'), false,
+    'do not advertise an unregistered screenshot shortcut');
+  assert(!await js('document.querySelector(".capture-methods").innerText.includes("+C")'),
+    'do not advertise an unregistered clipboard shortcut');
+  await showHome();
+  const pasteImage = () => js(`(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 300; canvas.height = 90;
+    canvas.getContext('2d').fillText('A short example', 20, 45);
+    const file = new File([await new Promise(r => canvas.toBlob(r))], 'cropped.png', { type: 'image/png' });
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(file);
+    document.querySelector('textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  })()`);
+  await pasteImage();
+  await until(() => js('Boolean(document.querySelector(".image-review[open] .image-confirm:not(:disabled)"))'), 'paste preview');
+  assert(!invocations.includes('reading:open-image'));
+  const point = await js(`(() => { const r = document.querySelector('.image-surface canvas').getBoundingClientRect();
+    return { x: Math.round(r.left + 20), y: Math.round(r.top + 20) }; })()`);
+  main.focus();
+  for (const type of ['mouseDown', 'mouseUp']) {
+    main.webContents.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 });
+  }
+  await until(() => js('Boolean(document.querySelector(".image-review [role=alert]"))'), 'tiny crop warning');
+  assert(await js('document.querySelector(".image-confirm").disabled'), 'a missed drag cannot silently send all pixels');
+  await js('document.querySelector(".image-confirm").click()');
+  assert(!invocations.includes('reading:open-image'));
+  await js('document.querySelector(".image-region button").click()');
+  assert.equal(await js('document.querySelector(".image-confirm").disabled'), false);
+  await js('document.querySelector(".image-dismiss").click()');
+  assert(!invocations.includes('reading:open-image'));
+  await pasteImage();
+  await until(() => js('Boolean(document.querySelector(".image-confirm:not(:disabled)"))'), 'paste again');
+  await js('document.querySelector(".image-confirm").click()');
+  await until(() => js('!document.querySelector(".image-review")'), 'submit image');
+  assert.equal(invocations.filter(x => x === 'reading:open-image').length, 1);
+  assert.equal(screenRequests, 0, 'pasted images do not need screen permission');
   await until(() => lastQuitRisk === false, 'settled reading home');
+  await showHome();
+  main.hide();
+  await until(() => js('document.visibilityState === "hidden"'), 'no animated frames');
+  // A reader can invoke the button just as another window covers the home.
+  // The fake IPC handler never requests a system permission or reads pixels.
+  const began = Date.now();
+  await js('document.querySelector(".reading-capture-primary").click()');
+  while (screenRequests === 0 && Date.now() - began < 2200) await pause(25);
+  assert.equal(screenRequests, 1, 'a hidden window must not wait for a paint to start the selector');
+  await until(() => js('Boolean(document.querySelector(".reading-capture-primary"))'), 'return after capture cancelled');
+  assert.equal(main.isVisible(), false, 'cancel must not unhide an already hidden window');
+  console.log('Hidden capture reached the native handler in', Date.now() - began, 'ms');
   await showHome();
   assert.equal(pins.openText('Correlation does not imply causation.').success, true);
   assert.equal(main.isVisible(), false, 'reading hides the home window');

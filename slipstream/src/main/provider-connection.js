@@ -391,6 +391,10 @@ function inspectProviderPayload(requestSpec, payload) {
 }
 
 async function testProviderConnection(settings, dependencies = {}) {
+  if (settings?.activeBackend === LLM_BACKENDS.ON_DEVICE) {
+    const { packPresent, manifest } = require('./local-reader/pack');
+    return packPresent() && settings.activeModel === manifest.model ? connected() : failed(CONNECTION_CODES.MODEL_NOT_FOUND);
+  }
   let requestSpec;
   try {
     requestSpec = createProviderRequest(settings);

@@ -437,9 +437,8 @@ async function main() {
   );
   assert.match(gateSource, /先用基础翻译/);
   assert.match(gateSource, /专业概念解释需要配置模型；基础模式中的选词查询提供翻译/);
-  assert.match(gateSource, /在线服务的 API Key（没有也可以在下一步申请），或本机的 Ollama；在线服务按用量收费/,
-    'the recommended choice must disclose its prerequisites and possible cost before selection');
-  assert.match(gateSource, /Google \/ MyMemory/, 'the first choice must disclose where basic translation sends text');
+  // check-reading-home-native.js checks the visible prerequisites, cost and
+  // destinations before selection, with and without the on-device reader.
   assert.match(gateSource, /retryFailedSettings/);
   assert.match(gateSource, /重试保存/,
     'a failed translation-only choice must offer a real retry action');

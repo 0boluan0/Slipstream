@@ -58,6 +58,9 @@
   scroll-padding: 8px;
 }
 
+.settings-mode-summary[hidden], .local-model-options > summary[hidden] { display: none; }
+.local-model-options > summary { color: var(--accent-ink); cursor: pointer; font-size: 13px; padding-block: 8px; }
+.local-model-options > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .settings-mode-summary {
   display: flex;
   align-items: center;

@@ -1,6 +1,8 @@
 'use strict';
 
 const { validatedSelectionRange } = require('./reading-selection');
+const { clarification } = require('./reading-clarification');
+const { stringFieldPrefix, readablePrefix } = require('./reading-stream');
 
 const { DEFAULTS } = require('../shared/constants.cjs');
 const { mathRanges, firstInvalidMathDelimiter } = require('../shared/reading-math.cjs');
@@ -258,7 +260,14 @@ function protectedTranslationMath(text) {
   }));
   let excerpt = text;
   for (const part of [...parts].reverse()) excerpt = excerpt.slice(0, part.start) + part.token + excerpt.slice(part.end);
-  return { excerpt, restore(translation) {
+  return { excerpt, restorePrefix(translation) {
+    const tokens = translation.match(/\[\[SLIPSTREAM_MATH_[^\]]+\]\]/gu) || [];
+    if (new Set(tokens).size !== tokens.length || tokens.some(token => !parts.some(part => part.token === token))
+      || mathRanges(translation).length) return null;
+    let restored = translation;
+    for (const part of parts) restored = restored.replaceAll(part.token, () => part.original);
+    return restored;
+  }, restore(translation) {
     if (!parts.length) return translation;
     if (!translation.includes(prefix)) {
       // Accept a provider that copied the original equations verbatim instead
@@ -278,9 +287,9 @@ function protectedTranslationMath(text) {
 }
 
 function createReadingProcessor(processBackend) {
-  return async function processReadingText({ text, kind = 'translate', selection, selectionRange, withTerms = false, withReferences = false, preserveMath = false, settingsSnapshot, signal, onTranslation }) {
+  return async function processReadingText({ text, kind = 'translate', selection, selectionRange, focus, question, withTerms = false, withReferences = false, preserveMath = false, settingsSnapshot, signal, onTranslation, onPreview, deferTermReview = false }) {
     if (typeof text !== 'string' || !text.trim() || text.length > DEFAULTS.MAX_TEXT_LENGTH
-      || !['translate', 'explain', 'lookup', 'references'].includes(kind)) throw new Error('reading-invalid-input');
+      || !['translate', 'explain', 'lookup', 'references', 'clarify'].includes(kind)) throw new Error('reading-invalid-input');
     if (kind === 'lookup' && (typeof selection !== 'string' || !selection.trim()
       || selection.length > 1500 || !text.includes(selection))) throw new Error('reading-invalid-input');
     if (kind === 'lookup' && selectionRange !== undefined) {
@@ -289,20 +298,53 @@ function createReadingProcessor(processBackend) {
     }
     const settings = { ...settingsSnapshot };
     const backend = settings.activeBackend;
-    if (['explain', 'references'].includes(kind) && backend === 'free_translate') throw new Error('reading-model-required');
+    if (['explain', 'references', 'clarify'].includes(kind) && backend === 'free_translate') throw new Error('reading-model-required');
     if (signal?.aborted) throw new Error('reading-cancelled');
+    if (kind === 'clarify') {
+      const task = clarification(text, focus, question, backend);
+      const onText = onPreview ? raw => {
+        if (signal?.aborted || typeof raw !== 'string' || raw.length > 8000) return;
+        const preview = task.preview(raw);
+        if (preview) onPreview(preview);
+      } : undefined;
+      const raw = await processBackend(settings, backend, settings.activeModel, task.systemPrompt,
+        task.userMessage, 'en', text, signal, true, { maxTokens: 1200, onText, task: 'clarify' });
+      if (signal?.aborted) throw new Error('reading-cancelled');
+      if (typeof raw !== 'string' || raw.length > 8000) throw new Error('reading-invalid-output');
+      return task.finish(parseReadingJson(raw));
+    }
     const structuredTranslation = (withTerms || withReferences) && kind === 'translate' && backend !== 'free_translate';
     const messages = readingMessages(text, kind, selection, structuredTranslation, selectionRange);
-    const protectedMath = preserveMath && structuredTranslation ? protectedTranslationMath(text) : null;
-    if (protectedMath) {
+    const protectedMath = (preserveMath || backend === 'on_device') && structuredTranslation ? protectedTranslationMath(text) : null;
+    if (protectedMath && (backend !== 'on_device' || protectedMath.excerpt !== text)) {
       messages.userMessage = JSON.stringify({ excerpt: text, translationExcerpt: protectedMath.excerpt });
       messages.systemPrompt += ' Translate translationExcerpt, copying each [[SLIPSTREAM_MATH_...]] token exactly once, without changing it or adding formulas. The application restores the original mathematics verbatim, including English labels. Use excerpt only to understand context and to quote terms or definition evidence. Do not translate or regenerate formulas in translation.';
     }
     if (structuredTranslation && withReferences) messages.systemPrompt += ` Also add a "references" array to that same JSON response. ${REFERENCE_RULES} ${COLLECTION_CARDINALITY_RULES} ${ALGORITHM_ASSIGNMENT_RULES} ${ALGORITHM_OUTPUT_RULES}`;
+    let lastPreview = '';
+    const onText = onPreview && (structuredTranslation || kind === 'lookup') ? raw => {
+      if (signal?.aborted) return;
+      if (kind === 'lookup') {
+        const quote = stringFieldPrefix(raw, 'quote');
+        if (!quote?.complete || quote.text !== selection) return;
+      }
+      const field = stringFieldPrefix(raw, kind === 'lookup' ? 'meaning' : 'translation');
+      if (!field) return;
+      if (protectedMath) {
+        field.text = protectedMath.restorePrefix(field.text);
+        if (field.text === null) return;
+      }
+      const preview = readablePrefix(field);
+      if (!preview || preview === lastPreview || preview.length > (kind === 'lookup' ? 1500 : 40000)) return;
+      lastPreview = preview;
+      onPreview(kind === 'lookup' ? { lookup: { quote: selection, meaning: preview, note: '', kind: 'concept' } }
+        : { translation: preview });
+    } : undefined;
     const raw = await processBackend(settings, backend, settings.activeModel,
       messages.systemPrompt, messages.userMessage, 'en', kind === 'lookup' ? selection : text,
       signal, structuredTranslation || ['explain', 'references'].includes(kind) || (kind === 'lookup' && backend !== 'free_translate'),
-      { maxTokens: ['translate', 'references'].includes(kind) ? 8192 : 2400 });
+      { maxTokens: ['translate', 'references'].includes(kind) ? 8192 : 2400, ...(onText ? { onText } : {}),
+        ...(backend === 'on_device' && (structuredTranslation || kind !== 'translate') ? { task: kind, withReferences } : {}) });
     if (signal?.aborted) throw new Error('reading-cancelled');
     if (typeof raw === 'string' && raw.endsWith('⚠️ 注意：回复可能被截断，内容可能不完整。')) {
       throw new Error('reading-invalid-output');
@@ -409,7 +451,7 @@ function createReadingProcessor(processBackend) {
       // Translation is usable immediately. This bounded review can only remove
       // suggestions; it cannot change text, add quotes, or block manual lookup.
       onTranslation?.({ ...result, terms: [], termsStatus: 'reviewing' });
-      try {
+      const reviewTerms = async () => { try {
         const reviewed = await processBackend(settings, backend, settings.activeModel,
           TERM_REVIEW_PROMPT,
           JSON.stringify({ excerpt: text, candidates: terms.map(({ quote }) => quote) }),
@@ -424,7 +466,8 @@ function createReadingProcessor(processBackend) {
       } catch {
         if (signal?.aborted) throw new Error('reading-cancelled');
         return { ...result, terms: [], termsStatus: 'unavailable' };
-      }
+      } };
+      return deferTermReview ? { ...result, terms: [], termsStatus: 'reviewing', reviewTerms } : reviewTerms();
     }
     if (kind === 'lookup' && backend !== 'free_translate') return { lookup: parseLookup(raw, selection, text, selectionRange) };
     let translation = typeof raw === 'string'

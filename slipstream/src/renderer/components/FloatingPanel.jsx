@@ -406,6 +406,9 @@ export default function FloatingPanel({
   const [ocrReview, setOcrReview] = useState(null);
   const [isConfirmingOcrReview, setIsConfirmingOcrReview] = useState(false);
   const [isOpeningReading, setIsOpeningReading] = useState(false);
+  const imagePicker = useRef(null);
+  const [imageReview, setImageReview] = useState(null);
+  const imageLoad = useRef(0);
   const readingOpenRef = useRef(false);
   const [sourceMeta, setSourceMeta] = useState({ truncated: false, originalLength: null });
   const [isVerifying, setIsVerifying] = useState(false);
@@ -2254,10 +2257,21 @@ export default function FloatingPanel({
       setProcessingPhase(PROCESSING_PHASE.CAPTURE);
       statusRef.current = STATUS.PROCESSING;
       setStatus(STATUS.PROCESSING);
-      await new Promise((resolve) => {
-        window.requestAnimationFrame(() => window.requestAnimationFrame(resolve));
+      // Let a visible renderer announce capture. A covered or hidden window
+      // may stop receiving frames as soon as another app gains focus.
+      if (!document.hidden) await new Promise(resolve => {
+        let frame;
+        const finish = () => {
+          window.clearTimeout(limit);
+          window.cancelAnimationFrame(frame);
+          document.removeEventListener('visibilitychange', finish);
+          resolve();
+        };
+        const limit = window.setTimeout(finish, 90);
+        document.addEventListener('visibilitychange', finish, { once: true });
+        frame = window.requestAnimationFrame(() => { frame = window.requestAnimationFrame(finish); });
       });
-      if (screenshotRunRef.current.token !== token) return;
+      if (screenshotRunRef.current.token !== token || processingCancelRunRef.current.pending) return;
       const screenshot = await invoke(IPC_CHANNELS.SCREENSHOT_CAPTURE);
       if (screenshotRunRef.current.token !== token) return;
       if (screenshot?.pinned) {
@@ -4100,10 +4114,30 @@ export default function FloatingPanel({
   const readingStart = !LEGACY_WORKSPACE_DEMO && !isEditingSource && !lastGoodRef.current;
   const readingImageEnabled = settings.setupMode === 'full'
     && settings.screenshotReadingMode === 'image' && !isFreeTranslate;
+  const allowImage = readingStart && readingImageEnabled && !READING_DEMO && !setupIncomplete
+    && !ocrReview && !isOpeningReading && !manualClipboardReadPending && !imageReview;
+  const reviewImage = async file => {
+    if (!file || !allowImage) return;
+    const request = ++imageLoad.current;
+    revokeDelayedCaptureDispatch({ sourceReplaced: true });
+    try {
+      const { default: Review } = await import('./ReadingImageReview');
+      if (imageLoad.current !== request) return;
+      setImageReview({ file, Review, destination: { backend: settings.activeBackend, model: settings.activeModel,
+        endpoint: settings.activeBackend === 'custom' ? settings.customEndpointUrl
+          : settings.activeBackend === 'ollama' ? settings.ollamaBaseUrl : '' } });
+    } catch { setError('图片预览没能打开。请重试或重新打开应用。'); }
+  };
+  const pastedImage = event => {
+    const data = event.clipboardData || event.dataTransfer;
+    if (!data?.files?.length) return;
+    event.preventDefault();
+    if (allowImage) void reviewImage(data.files[0]);
+  };
   const readingPrivacyDisclosure = READING_DEMO ? { ...privacyDisclosure,
     title: '固定回复 · 不发送内容', detail: '只演示内置数学选段，不连接模型、不读取屏幕或剪贴板。',
   } : { ...privacyDisclosure,
-    detail: readingImageEnabled
+    detail: privacyProvider === 'on_device' ? privacyDisclosure.detail : readingImageEnabled
       ? '框选的图片与文字交给当前服务翻译；点击术语时再请求解释。只发送你框内的内容。'
       : privacyProvider === 'free_translate'
       ? '原文发送至 Google Translate，必要时使用 MyMemory。截图留在本机。'
@@ -4210,7 +4244,7 @@ export default function FloatingPanel({
         : '';
   const capturePlaceholder = settings.clipboardMonitoring
     ? '粘贴英文，或复制后等待自动检测…'
-    : readingStart ? '粘贴不懂的词句或短段落；公式请带上必要说明…'
+    : readingStart ? '粘贴卡住的词句或短段落。看公式时，带上前后几行…'
       : '也可以粘贴教材、论文或专业文章中的一段英文…';
   const sourceDescriptionIds = [
     ocrReviewCopy ? 'ocr-review-detail' : null,
@@ -4383,6 +4417,10 @@ export default function FloatingPanel({
 
   return (
     <div className={`slipstream-shell${isDone ? ' is-result' : ' is-capture'}${hasForegroundStatus ? ' has-foreground-status' : ''}`}>
+      {imageReview && <imageReview.Review file={imageReview.file}
+        description={readingPrivacyDisclosure.title + '。' + readingPrivacyDisclosure.detail}
+        open={image => invoke(IPC_CHANNELS.READING_OPEN_IMAGE, { image, destination: imageReview.destination })}
+        close={() => setImageReview(null)} />}
       {pendingSessionRecovery && (
         <SessionRecoveryDialog
           record={pendingSessionRecovery}
@@ -4760,10 +4798,10 @@ export default function FloatingPanel({
         </LazyWorkspaceBoundary>
       ) : (
         <main className="capture-view">
-          {!settings.privacyNoticeSeen && (
+          {!settings.privacyNoticeSeen && !(readingStart && privacyProvider === 'on_device') && (
             <div className="privacy-notice" role="note">
               <ShieldCheck size={21} weight="fill" />
-              <span>只有你主动处理的文字才会发送到所选后端；剪贴板自动检测默认关闭。</span>
+              <span>{privacyProvider === 'on_device' ? '内容只在这台 Mac 上处理。' : '只处理你主动提交的内容。'}剪贴板自动检测默认关闭。</span>
               <button type="button" onClick={() => updateSettings('privacyNoticeSeen', true).catch(() => {})}>知道了</button>
             </div>
           )}
@@ -4784,7 +4822,10 @@ export default function FloatingPanel({
               phase={processingPhase}
             />
           ) : (
-            <section className={`capture-card${readingStart ? ' reading-start' : ''}`}>
+            <section className={`capture-card${readingStart ? ' reading-start' : ''}`}
+              onPaste={pastedImage}
+              onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+              onDrop={pastedImage}>
               <div className="capture-heading">
                 <span className="capture-heading__icon">
                   {isEditingSource
@@ -4792,18 +4833,20 @@ export default function FloatingPanel({
                     : <FileText size={24} weight="fill" />}
                 </span>
                 <div>
-                  <p className="eyebrow">{isEditingSource ? '修正原文' : readingStart ? '数学论文 · 教材阅读' : '英文教材 · 论文 · 专业阅读'}</p>
+                  <p className="eyebrow">{isEditingSource ? '修正原文' : readingStart ? '英文随手查' : '英文教材 · 论文 · 专业阅读'}</p>
                   <h1>{isEditingSource
                     ? '核对并修正识别文本'
                     : readingStart ? '卡住哪一块，就划哪一块'
                       : isFreeTranslate ? '让英文阅读继续下去' : '读懂原文，留下概念'}</h1>
-                  {React.createElement(readingStart ? HelpTip : 'p', readingStart ? { label: '局部阅读说明' } : {}, isEditingSource
+                  {readingStart && !isFreeTranslate && screenshotSupported ? (
+                    <p className="reading-start-tip">点「讲解这段」看思路，也可以划中文追问、划英文查词。</p>
+                  ) : React.createElement(readingStart ? HelpTip : 'p', readingStart ? { label: '局部阅读说明' } : {}, isEditingSource
                     ? '上一份结果仍在内存保留；只有修正后的原文生成成功，才会替换它。'
                     : !screenshotSupported
                       ? '复制或粘贴英文，看中文译文；按需解释概念。'
                       : isFreeTranslate
                       ? '框选一段英文，把中文译文贴在阅读位置旁。'
-                      : '遇到不懂的词句、公式或小块图文，框选后看中文；查懂就关掉浮窗，继续读。')}
+                      : '框选英文词句、公式或小块图文。点“讲解这段”看思路，划中文追问，划英文查词。按 Esc 返回原文。')}
 
                 </div>
               </div>
@@ -4814,12 +4857,14 @@ export default function FloatingPanel({
                 <div className="reading-capture-entry">
                   <button type="button" className="reading-capture-primary" onClick={handleScreenshot}>
                     <Camera size={24} aria-hidden="true" />
-                    <span><strong>截图阅读</strong></span>
-                    <kbd>{displayShortcutAccelerator(settings.screenshotShortcut || DEFAULTS.SCREENSHOT_SHORTCUT, platform)}</kbd>
+                    <span><strong>截图阅读</strong><small>拖框选中，松开看中文</small></span>
+                    {shortcutStatus?.screenshot?.registered === false ? <small>点击截图</small>
+                      : <kbd>{displayShortcutAccelerator(settings.screenshotShortcut || DEFAULTS.SCREENSHOT_SHORTCUT, platform)}</kbd>}
                   </button>
                   <HelpTip label="截图阅读的操作步骤">
-                    按快捷键后屏幕变暗；拖出亮框，松开鼠标，在原文旁读中文。按 Esc 取消。
+                    按快捷键后，在变暗的屏幕上拖出亮框。松开鼠标，在原文旁看中文。按 Esc 取消。
                     {platform === 'darwin' && '首次截图需要屏幕录制权限。'}
+                    {allowImage && '也可以直接粘贴截图或选择图片，无需屏幕录制权限。'}
                     {!readingImageEnabled && (platform === 'win32'
                       ? '在设置中配置支持图片的服务，并完成试读后启用。'
                       : '截图先在本机识字。')}
@@ -4930,7 +4975,7 @@ export default function FloatingPanel({
 
               <label className="capture-input">
                 <span className="capture-input__label-row">
-                  <span>{readingStart ? (screenshotSupported ? '或粘贴一段英文' : '粘贴一段英文') : '原文'}</span>
+                  <span>{readingStart ? (allowImage || imageReview ? '或粘贴英文、截图' : '粘贴一段英文') : '原文'}</span>
                   {inputText && (
                     <small className={sourceLimitState.blocked ? 'is-over-limit' : ''} aria-hidden="true">
                       {sourceLimitState.countLabel}
@@ -5053,12 +5098,13 @@ export default function FloatingPanel({
                 <div className="capture-sample" role="note">
                   <span className="capture-sample__icon"><FileText size={19} /></span>
                   <span>
-                    <strong>{LEGACY_WORKSPACE_DEMO ? '先用安全示例体验' : '数学试读'}</strong>
-                    {readingStart ? <HelpTip label="阅读示例说明">
-                      自拟特征向量短文。{READING_DEMO ? '点击“开始阅读”查看固定回复。' : '点击“开始阅读”才会发送。'}
-                    </HelpTip> : <small>{LEGACY_WORKSPACE_DEMO ? '载入一封虚构英文邮件先看看效果；不会读取剪贴板，也不会自动处理。' : '特征向量与特征值 · 带公式的自拟英文，载入后再开始阅读。'}</small>}
+                    <strong>{LEGACY_WORKSPACE_DEMO ? '先用安全示例体验' : '特征向量与特征值'}</strong>
+                    {readingStart ? privacyProvider === 'on_device' ? <small>· 含公式的示例</small>
+                      : <HelpTip label="阅读示例说明">
+                        自拟特征向量短文。{READING_DEMO ? '点击“开始阅读”查看固定回复。' : '点击“开始阅读”才会处理。'}
+                      </HelpTip> : <small>{LEGACY_WORKSPACE_DEMO ? '载入一封虚构英文邮件先看看效果；不会读取剪贴板，也不会自动处理。' : '特征向量与特征值 · 带公式的自拟英文，载入后再开始阅读。'}</small>}
                   </span>
-                  <button type="button" onClick={handleLoadExample}>{LEGACY_WORKSPACE_DEMO ? '载入安全示例（不会生成）' : '载入数学试读'}</button>
+                  <button type="button" onClick={handleLoadExample}>{LEGACY_WORKSPACE_DEMO ? '载入安全示例（不会生成）' : '载入示例'}</button>
                 </div>
               )}
 
@@ -5068,7 +5114,7 @@ export default function FloatingPanel({
                   {LEGACY_WORKSPACE_DEMO
                     ? '虚构示例已载入，不包含你的数据。只有点击生成才会开始处理。'
                     : READING_DEMO ? '数学试读已载入。点击“开始阅读”查看固定回复，不发送内容。'
-                    : '自拟阅读示例已载入。可先阅读或修改，点击“开始阅读”后才会交给所选服务。'}
+                    : '已载入示例。可以直接修改，点“开始阅读”再处理。'}
                 </p>
               )}
 
@@ -5098,7 +5144,7 @@ export default function FloatingPanel({
               )}
 
               {!ocrReviewCopy && (
-                <div className="capture-methods">
+                <div className={`capture-methods${allowImage || imageReview ? ' with-images' : ''}`}>
                   {!readingStart && screenshotSupported && <button type="button" onClick={handleScreenshot}>
                     <span><Camera size={23} /></span>
                     <strong>框选截图</strong>
@@ -5120,9 +5166,19 @@ export default function FloatingPanel({
                     <small>
                       {manualClipboardReadPending
                         ? '先选择替换或保留当前原文'
-                        : `复制后按 ${displayShortcutAccelerator(settings.clipboardShortcut || DEFAULTS.CLIPBOARD_SHORTCUT, platform)}`}
+                        : shortcutStatus?.clipboard?.registered === false ? '复制后点击这里'
+                          : `复制后按 ${displayShortcutAccelerator(settings.clipboardShortcut || DEFAULTS.CLIPBOARD_SHORTCUT, platform)}`}
                     </small>
                   </button>
+                  {(allowImage || imageReview) && <>
+                    <input type="file" ref={imagePicker} accept="image/png,image/jpeg,image/webp" hidden
+                      onChange={event => { void reviewImage(event.target.files[0]); event.target.value = ''; }} />
+                    <button type="button" className="choose-reading-image" onClick={() => imagePicker.current.click()}>
+                      <span><Camera size={22} aria-hidden="true" /></span>
+                      <strong>选择图片</strong>
+                      <small>可框选局部</small>
+                    </button>
+                  </>}
                 </div>
               )}
 
@@ -5148,7 +5204,9 @@ export default function FloatingPanel({
                     : <CloudArrowUp size={20} weight="fill" />}
                 <span>
                   <strong>{capturePrivacyDisclosure.title}</strong>
-                  {readingStart ? <small>{READING_DEMO ? '仅演示内置数学选段。' : readingImageEnabled ? '仅发送你框选的图片与文字。' : '仅处理你主动提交的文字。'} <HelpTip label="提交内容与隐私说明">{capturePrivacyDisclosure.detail}</HelpTip></small>
+                  {readingStart && privacyProvider === 'on_device'
+                    ? <small>{settings.clipboardMonitoring ? '剪贴板自动检测已开启' : '只读你提交的内容，剪贴板自动检测已关闭。'}</small>
+                    : readingStart ? <small>{READING_DEMO ? '仅演示内置数学选段。' : readingImageEnabled ? '仅发送你框选的图片与文字。' : '仅处理你主动提交的文字。'} <HelpTip label="提交内容与隐私说明">{capturePrivacyDisclosure.detail}</HelpTip></small>
                     : <small>{capturePrivacyDisclosure.detail}</small>}
                 </span>
                 <button type="button" onClick={handleOpenSettingsRequest}>更改处理方式</button>

@@ -516,8 +516,18 @@ export function useSettings() {
     return true;
   }, [advanceProcessingConfigGeneration, invoke]);
 
+  const manageLocalReader = useCallback(async action => {
+    const result = await invoke(IPC_CHANNELS.LOCAL_READER_PACK, action);
+    if (result?.status === 'installed' || result?.status === 'missing') {
+      const hasLocalReader = result.status === 'installed';
+      setSettings(current => current.hasLocalReader === hasLocalReader ? current : { ...current, hasLocalReader });
+    }
+    return result;
+  }, [invoke]);
+
   return {
     settings,
+    manageLocalReader,
     updateSettings,
     updateMultipleSettings,
     retryFailedSettings,

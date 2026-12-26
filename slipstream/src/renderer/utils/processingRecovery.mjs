@@ -4,6 +4,7 @@ const PROVIDER_LABELS = Object.freeze({
   deepseek: 'DeepSeek',
   free_translate: '基础翻译服务',
   ollama: 'Ollama',
+  on_device: '本机阅读',
   openai: 'OpenAI',
 });
 

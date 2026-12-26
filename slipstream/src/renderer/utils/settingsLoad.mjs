@@ -6,6 +6,7 @@ const VALID_BACKENDS = new Set([
   'openai',
   'deepseek',
   'ollama',
+  'on_device',
   'custom',
   'free_translate',
 ]);

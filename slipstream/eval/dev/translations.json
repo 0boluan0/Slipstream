@@ -41,6 +41,36 @@
         "url": "https://aclanthology.org/Q18-1041/"
       },
       "removedRule": "TRANSLATION_QUALIFICATION_RULES curator sentence"
+    },
+    {
+      "id": "offline-visibility",
+      "source": "Your changes are stored on this device. They will not be visible to the rest of the team until the connection is restored.",
+      "criteria": "Changes are stored locally. The team cannot see them before connectivity returns. No recovery date is given.",
+      "origin": "original short reading example"
+    },
+    {
+      "id": "after-removal",
+      "source": "Removing the shortcut does not remove the file. If you delete the file itself, the shortcut stops working.",
+      "criteria": "Distinguish deleting the shortcut from deleting its target.",
+      "origin": "original short reading example"
+    },
+    {
+      "id": "timed-hold",
+      "source": "You can still change your order before 8 pm, unless it has already been dispatched.",
+      "criteria": "The deadline and the dispatch exception both constrain changes.",
+      "origin": "original short reading example"
+    },
+    {
+      "id": "evidence-gap",
+      "source": "We found no evidence that increasing the batch size improved recall. This does not rule out a small benefit.",
+      "criteria": "No evidence of a benefit does not establish its absence.",
+      "origin": "original short reading example"
+    },
+    {
+      "id": "eligibility-limit",
+      "source": "Only guests who have registered can enter. Registration does not guarantee a seat.",
+      "criteria": "Registration is necessary for entry. A seat is not promised.",
+      "origin": "original short reading example"
     }
   ]
 }

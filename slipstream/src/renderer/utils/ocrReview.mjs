@@ -15,6 +15,7 @@ const PROVIDER_LABELS = Object.freeze({
   deepseek: 'DeepSeek',
   free_translate: 'Google Translate / MyMemory',
   ollama: 'Ollama',
+  on_device: '本机阅读',
   openai: 'OpenAI',
 });
 

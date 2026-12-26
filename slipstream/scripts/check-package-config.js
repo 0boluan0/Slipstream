@@ -46,7 +46,7 @@ if (missing.length) {
   process.exit(1);
 }
 
-if (pkg.dependencies?.['electron-updater'] !== '6.8.9') {
+if (pkg.dependencies?.['electron-updater'] !== '6.8.11') {
   console.error('electron-updater must remain a pinned production dependency');
   process.exit(1);
 }

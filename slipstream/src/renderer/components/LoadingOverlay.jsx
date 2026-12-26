@@ -35,6 +35,12 @@ const IMAGE_CAPTURE_STAGES = [
   { label: '在原文旁显示中文', detail: '关闭阅读卡片可取消请求', Icon: TextAa },
 ];
 
+const DEVICE_CAPTURE_STAGES = [
+  IMAGE_CAPTURE_STAGES[0],
+  { label: '本机识别和翻译', detail: '选区图片和文字留在这台 Mac 上', Icon: HardDrives },
+  IMAGE_CAPTURE_STAGES[2],
+];
+
 export default function LoadingOverlay({
   visible,
   contextRef,
@@ -53,7 +59,7 @@ export default function LoadingOverlay({
   const [announcedStatus, setAnnouncedStatus] = useState('');
   const isCapturePhase = phase === 'capture';
   const stages = isCapturePhase
-    ? imageReading ? IMAGE_CAPTURE_STAGES : CAPTURE_STAGES
+    ? imageReading ? privacyDisclosure?.location === 'local' ? DEVICE_CAPTURE_STAGES : IMAGE_CAPTURE_STAGES : CAPTURE_STAGES
     : translationOnly ? TRANSLATION_STAGES : STAGES;
   const cancelLabel = returnsToPreviousResult
     ? '取消并返回上一份结果'

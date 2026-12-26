@@ -517,7 +517,7 @@ function createLocalFormulaOcr(modelDir) {
       cancelled(signal, deadline);
       const model = await load();
       cancelled(signal, deadline);
-      const image = nativeImage.createFromPath(imagePath);
+      const image = Buffer.isBuffer(imagePath) ? nativeImage.createFromBuffer(imagePath) : nativeImage.createFromPath(imagePath);
       const size = image.getSize();
       if (image.isEmpty() || size.width * size.height > 20_000_000) throw new Error('formula-image-size');
       const detected = await model.detector.run(detectorInput(image, model.ort));
