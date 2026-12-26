@@ -9,9 +9,12 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
   const option = get('include-turn');
   const details = get('previous-turn');
   const drafts = new Map();
-  const keyFor = request => request && ['translation', 'paragraph'].includes(request.target)
-    ? JSON.stringify([request.target, request.segmentId, request.start, request.end]) : null;
-  let lastRequest, status, replyId;
+  const keyFor = request => {
+    if (!request || request.referenceSymbol !== undefined) return null;
+    const target = !request.target || request.target === 'source' ? 'original' : request.target;
+    return JSON.stringify([target, request.segmentId, request.start, request.end]);
+  };
+  let lastRequest, status, replyId, termQuestion;
 
   function begin(selection) {
     if (selection.compose && !form.hidden && keyFor(selection) === keyFor(lastRequest)
@@ -32,7 +35,11 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
   function submit(question) {
     if (!lastRequest || status === 'loading') return;
     const attach = question && replyId && !get('turn-option').hidden && option.checked;
-    return requestLookup({ ...lastRequest, ...(question ? { question } : {}), ...(attach ? { replyTo: replyId } : {}) });
+    // A question after looking up a term uses only its position. Do not forward
+    // generated definitions, personal cards, or local-reference metadata.
+    const target = termQuestion ? { target: 'original', segmentId: lastRequest.segmentId,
+      start: lastRequest.start, end: lastRequest.end } : lastRequest;
+    return requestLookup({ ...target, ...(question ? { question } : {}), ...(attach ? { replyTo: replyId } : {}) });
   }
 
   input.oninput = () => {
@@ -65,15 +72,19 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
     if (clarification && retry && status !== 'error' && lookup.question) input.value = lookup.question;
     status = lookupStatus;
     get('lookup-retry').hidden = !retry || !lastRequest;
-    form.hidden = !clarification || !state.explainSupported || !lastRequest || status === 'loading';
-    input.placeholder = composing ? (lookup.quote ? '这里想问什么？' : '想弄清这一段的哪一点？')
+    termQuestion = !clarification && lookup?.kind === 'concept' && !lookup.reference && status === 'done'
+      && state.segments.some(s => s.status === 'done' && s.id === lastRequest?.segmentId
+        && s.source.slice(lastRequest.start, lastRequest.end) === lookup.quote);
+    form.hidden = !(clarification || termQuestion) || !state.explainSupported || !lastRequest || status === 'loading';
+    input.placeholder = termQuestion ? '问这处原文，不附带释义' : composing ? (lookup.quote ? '这里想问什么？' : '想弄清这一段的哪一点？')
       : lookup?.question && lookup.quote ? '换个对象问时，写出它的名称' : '还有哪里没懂？';
-    input.setAttribute('aria-label', composing ? '结合本段原文提问' : '结合本段原文追问');
-    form.querySelector('button').textContent = composing ? '提问' : '追问';
+    input.setAttribute('aria-label', termQuestion ? '只就这处英文提问' : composing ? '结合本段原文提问' : '结合本段原文追问');
+    form.querySelector('button').textContent = composing || termQuestion ? '提问' : '追问';
 
     const focus = clarification && lookup.question && lookup.quote;
     get('clarify-focus').hidden = !focus;
-    get('clarify-focus').textContent = focus ? `选中的译文「${focus}」` : '';
+    const label = lookup?.originalRange ? '英文' : '译文';
+    get('clarify-focus').textContent = focus ? `选中的${label}「${focus}」` : '';
     const prior = lookup?.previousTurn;
     details.hidden = !prior;
     if (details.dataset.turn !== (prior?.id || '')) {
@@ -97,5 +108,27 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
     input.focus({ preventScroll: true });
     input.scrollIntoView({ block: 'nearest' });
   }
-  return { begin, render, focus };
+  // Direct children represent the source in order. Each KaTeX fragment
+  // stands for one original formula, irrespective of its generated HTML.
+  function markOriginal(container, { start, end }) {
+    let offset = 0;
+    for (const node of [...container.childNodes]) {
+      const limit = Number(node.dataset?.sourceEnd) || offset + node.textContent.length;
+      if (start < limit && end > offset && !node.hidden) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          const range = new Range();
+          range.setStart(node, Math.max(0, start - offset));
+          range.setEnd(node, Math.min(limit, end) - offset);
+          range.surroundContents(document.createElement('mark'));
+        } else node.classList.add('original-math');
+      }
+      offset = limit;
+      if (limit >= end) break;
+    }
+    const mark = container.querySelector('mark, .original-math');
+    if (mark) container.scrollTop += mark.getBoundingClientRect().top - container.getBoundingClientRect().top
+      - Math.max(0, (container.clientHeight - mark.offsetHeight) / 2);
+  }
+
+  return { begin, render, focus, markOriginal };
 };

@@ -37,6 +37,7 @@ app.whenReady().then(async () => {
     context: '', source, kind: 'concept' });
   const correction = '这里的 evidence 是观测数据的边缘密度，不是连续观测恰好取该值的概率。';
   let saved = await store.edit(initial.card.id, { ...initial.card, meaning: correction, notes: '已核对原文，保留我的笔记。' }, initial.card.revision);
+  let sentQuestion;
   let lookupCalls = 0, opened, failRead = false, holdRead = false, releaseRead, lookupProcessor;
   manager = createReadingPins({ BrowserWindow: OffscreenWindow, ipcMain, screen,
     getMainWindow: () => null, captureSupported: false,
@@ -49,6 +50,10 @@ app.whenReady().then(async () => {
     saveTermCard: (input) => store.save(input), onOpenLibrary: (id) => { opened = id; },
     processReadingText: async options => {
       const { text, kind, selection } = options;
+      if (kind === 'clarify') {
+        sentQuestion = options;
+        return { lookup: { meaning: '它在这里指边缘密度。' } };
+      }
       if (kind === 'lookup') {
         lookupCalls++;
         return lookupProcessor ? lookupProcessor(options)
@@ -80,6 +85,16 @@ app.whenReady().then(async () => {
   saved = await store.edit(saved.id, { ...saved, meaning: '再次修正后的本地解释。' }, saved.revision);
   await js(window, 'document.getElementById("lookup-close").click()');
   assert.equal((await lookup(window)).lookup.meaning, saved.meaning, 'an edit after lookup must supersede the in-memory explanation');
+  assert(!sentQuestion);
+  assert(await js(window, '!document.getElementById("clarify-form").hidden'));
+  await js(window, 'document.getElementById("clarify-question").value="在文中指什么？"; document.getElementById("clarify-form").requestSubmit()');
+  await until(() => Boolean(sentQuestion));
+  assert.equal(sentQuestion.text, source);
+  assert.equal(sentQuestion.previous, undefined);
+  assert.deepEqual(sentQuestion.focus, { original: true, start: 4, end: 12 });
+  assert(!JSON.stringify(sentQuestion).includes(saved.meaning));
+  assert(!JSON.stringify(sentQuestion).includes(saved.notes));
+  assert.equal((await store.findMatching({ term: 'evidence', source, kind: 'concept' })).revision, saved.revision);
   window = await open('The evidence in this second context has another meaning.');
   current = await lookup(window);
   assert.equal(current.lookup.meaning, '本次模型生成的解释。', 'the same term in another source must not inherit an old context');

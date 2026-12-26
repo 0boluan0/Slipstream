@@ -154,7 +154,7 @@ async function checkImageRecovery() {
   console.log('Card image recovery passed: immutable pixels, destination, cancellation, scope and independent windows.');
 }
 async function checkDirectQuestions() {
-  const excerpt = 'The first room opens at nine. The other room opens at ten.';
+  const excerpt = 'The first room opens at nine. The other room opens at 10:00 am.';
   const first = '第一间几点开？', follow = '那另一间呢？';
   const settings = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' };
   const requests = [];
@@ -175,6 +175,8 @@ async function checkDirectQuestions() {
   const ready = status => until(async () => (await state(card)).lookupStatus === status, 'direct question ' + status);
   const ask = q => run(`document.getElementById('clarify-question').value=${JSON.stringify(q)};document.getElementById('clarify-form').requestSubmit()`);
   await until(async () => (await state(card)).phase === 'done', 'translated paragraph');
+  assert.equal(await run('document.querySelector(".source-times span").textContent'), '10:00 am → 10:00');
+  assert.equal((await state(card)).translation, '第一间九点开。另一间十点开。', 'time hints never enter translation or copy data');
   await click('.ask-paragraph');
   await ready('composing');
   await until(() => run('document.activeElement.id === "clarify-question"'), 'keyboard focus');
@@ -286,6 +288,59 @@ async function checkDirectQuestions() {
   assert.equal(requests[7].question, selectionQuestion);
   assert.equal(requests[7].previous, undefined);
   assert.match(await run('document.getElementById("clarify-focus").innerText'), /十点/);
+  await click('#lookup-close');
+  await until(async () => !(await state(card)).lookup, 'clear translated phrase');
+  await click('.source-toggle');
+  const selectRoom = () => run(`(() => {
+    const node = document.querySelector('.source-paragraph').firstChild;
+    const start = node.textContent.lastIndexOf('room');
+    window.getSelection().setBaseAndExtent(node, start + 4, node, start);
+    document.dispatchEvent(new Event('selectionchange'));
+  })()`);
+  await selectRoom();
+  assert(await run('!document.getElementById("ask-selection").hidden'), 'a question can start directly on English');
+  await click('#ask-selection');
+  await ready('composing');
+  assert.equal(requests.length, 8);
+  assert.equal(await run('document.getElementById("lookup-title").textContent'), '问选中的英文');
+  await click('#clarify-compare');
+  assert.equal(await run('document.getElementById("clarify-source").innerText'), excerpt);
+  assert.equal(await run('document.querySelector("#clarify-source mark").previousSibling.textContent'), excerpt.slice(0, excerpt.lastIndexOf('room')));
+  await ask(selectionQuestion);
+  await ready('done');
+  assert.deepEqual(requests[8].focus, { original: true, start: excerpt.lastIndexOf('room'), end: excerpt.lastIndexOf('room') + 4 });
+  assert(!await enabled('include-turn'));
+  assert.equal(await run('document.getElementById("clarify-focus").textContent'), '选中的英文「room」');
+  await click('#include-turn');
+  await ask(follow);
+  await ready('done');
+  assert.equal(requests[9].previous.question, selectionQuestion);
+  await click('#lookup-close');
+  await until(async () => !(await state(card)).lookup, 'clear English selection');
+  await selectRoom();
+  await click('#lookup-selection');
+  await ready('done');
+  assert.equal(requests[10].kind, 'lookup');
+  assert(await run('!document.getElementById("clarify-form").hidden'), 'a term can be questioned without selecting it again');
+  await ask(first);
+  await ready('done');
+  assert.deepEqual(requests[11].focus, requests[8].focus);
+  assert.equal(requests[11].previous, undefined, 'never attach a saved or generated definition');
+  assert.equal(requests.length, 12);
+  card.emit('will-resize', {}, card.getBounds());
+  card.setContentSize(320, 407);
+  await until(() => run('Math.abs(innerWidth - 320) <= 3 && Math.abs(innerHeight - 407) <= 3'), 'manually shortened window');
+  await click('#clarify-compare');
+  assert(await run(`(() => {
+    const body = document.getElementById('lookup-body');
+    body.scrollTop = body.scrollHeight;
+    const isVisible = el => {
+      const b = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(b.left + b.width / 2, b.bottom - 5));
+    };
+    return [document.getElementById('lookup-meaning'), document.getElementById('clarify-question'),
+      document.querySelector('#clarify-form button')].every(isVisible);
+  })()`), 'the answer and composer must not cover each other');
   console.log('Direct questions passed: no speculative calls, previous answer, retry, recovery, scope and per-request consent.');
 }
 

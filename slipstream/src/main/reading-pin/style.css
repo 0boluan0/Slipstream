@@ -39,6 +39,8 @@ p { margin: 0; }
 .segment[data-code="true"] .source-paragraph, .segment[data-code="true"] .translation-paragraph { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(var(--reading-size) - 2px); line-height: 1.65; white-space: pre; overflow-x: auto; overflow-wrap: normal; }
 .source-paragraph::selection, .translation-paragraph::selection { background: #5eaa7e45; }
 .translation-paragraph { font-size: var(--reading-size); line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
+.source-times { display: flex; flex-wrap: wrap; gap: 3px 13px; margin-top: 7px; font-size: max(12px, var(--reading-size) - 4px); line-height: 1.6; color: var(--english); font-variant-numeric: tabular-nums; }
+.source-times span { max-width: 100%; overflow-wrap: anywhere; }
 .scope-notice { margin-top: 8px; padding: 7px 10px; border-left: 2px solid var(--accent); background: var(--soft); color: var(--muted); font-size: 11px; line-height: 1.6; }
 .math-scroll-hint { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .math-scroll-hint button { min-height: 25px; padding: 2px 7px; font-size: 11px; }
@@ -123,6 +125,7 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
 @media (max-height: 260px) {
   .toolbar:has(#selection-bar:not([hidden])) { position: sticky; top: 0; z-index: 4; background: var(--paper); }
 }
+#clarify-source :is(mark, .original-math) { color: inherit; background: color-mix(in srgb, var(--accent) 18%, transparent); text-decoration: underline var(--accent); text-underline-offset: 3px; }
 #clarify-focus { overflow-wrap: anywhere; max-height: 3.3em; overflow: auto; margin-bottom: 4px; }
 #lookup-panel { border-top: 1px solid var(--line); background: var(--soft); padding: 10px 22px 17px; max-height: 48vh; overflow: auto; flex-shrink: 0; }
 .lookup-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; position: sticky; top: -10px; z-index: 1; background: var(--soft); }
@@ -171,6 +174,26 @@ body.collapsed > :not(.titlebar) { display: none !important; }
 @keyframes breathe { to { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 @media (prefers-color-scheme: dark) { :root { color: #e3eae2; background: #232b26; --muted: #a5b5a9; --line: #3c4b41; --accent: #a2d4b6; --soft: #2c3a30; --paper: #232b26; --english: #bbc9bd; } button img { filter: brightness(0) invert(.78); } .primary img { filter: brightness(.25); } }
+/* Keep a short answer and its next action visible as one unit. In a
+   manually shortened window prioritise an unobstructed reading area. */
+@media (min-height: 261px) {
+  #lookup-panel { max-height: clamp(48vh, 100vh - 238px, 66vh); scroll-padding: 48px 0 95px; }
+}
+@media (min-height: 261px) and (max-height: 460px) {
+  #lookup-panel { padding-block: 5px 9px; max-height: min(65vh, 100vh - 158px); }
+  .lookup-heading { top: -5px; }
+  .term-save-row { position: static; }
+}
+@media (min-height: 392px) {
+  #lookup-panel[data-question]:not(:has(#previous-turn[open])) {
+    display: flex; flex-direction: column;
+  }
+  #lookup-panel[data-question] .lookup-heading, .questions { flex-shrink: 0; }
+  #lookup-panel[data-question] #lookup-body { overflow: auto; min-height: 0; overscroll-behavior: contain; }
+  #lookup-body::-webkit-scrollbar { width: 5px; }
+  #lookup-body::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 55%, transparent); border-radius: 3px; }
+  #lookup-panel[data-question] .questions { background: var(--soft); padding: 2px 0; }
+}
 @media (max-width: 350px) { main { padding: 16px; } .tabs button { padding: 4px 10px; } #card-label { display: none; } #lookup-panel { padding-inline: 16px; } }
 @media (max-width: 240px) { .titlebar { padding-left: 7px; } .brand { font-size: 10px; } .toolbar { flex-wrap: wrap; padding-inline: 7px; } .icon-button { width: 26px; } .tabs button { padding: 4px 9px; } footer { flex-wrap: wrap; } #selection-bar { flex-wrap: wrap; } }
 @media (max-width: 180px) { .brand { display: none; } .titlebar { justify-content: flex-end; } .tabs { width: 100%; gap: 0; } .tabs button { min-width: 0; flex: 1; padding-inline: 3px; } .toolbar { padding-inline: 4px; } .footer-actions, .term-save-row { flex-wrap: wrap; } main, #lookup-panel { padding-inline: 10px; } .term-chip { flex-wrap: wrap; min-width: 0; } .term-chip > span { max-width: 100%; overflow-wrap: anywhere; } }

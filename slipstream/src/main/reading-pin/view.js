@@ -197,6 +197,9 @@ function createSegment(segment) {
   const translation = document.createElement('p');
   translation.className = 'translation-paragraph';
   translation.dataset.segmentId = segment.id;
+  const times = document.createElement('p');
+  times.className = 'source-times';
+  times.title = '原文中的时刻，按 24 小时制显示，不换算时区';
   const scopeNotice = document.createElement('p');
   scopeNotice.className = 'scope-notice';
   scopeNotice.setAttribute('role', 'note');
@@ -218,9 +221,9 @@ function createSegment(segment) {
   termsNotice.className = 'muted terms-notice';
   const referenceHits = document.createElement('div');
   referenceHits.className = 'reference-hit-list';
-  section.append(tools, source, translation, scopeNotice, mathCue, terms, termsNotice, referenceHits);
+  section.append(tools, source, translation, times, scopeNotice, mathCue, terms, termsNotice, referenceHits);
   byId('translation').append(section);
-  const node = { section, tools, number, source, translation, scopeNotice, mathCue, mathLeft, mathRight, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
+  const node = { section, tools, number, source, translation, times, scopeNotice, mathCue, mathLeft, mathRight, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
   mathLeft.onclick = () => moveMath(node, -1);
   mathRight.onclick = () => moveMath(node, 1);
   section.addEventListener('scroll', refreshMathCues, true);
@@ -239,7 +242,8 @@ function compareClarification(open) {
   source.hidden = !segment;
   if (segment) {
     window.renderReadingMath(source, segment.source, { imageMath: imageMath(segment) });
-    source.scrollTop = byId('lookup-panel').scrollTop = 0;
+    source.scrollTop = byId('lookup-body').scrollTop = byId('lookup-panel').scrollTop = 0;
+    if (state.lookup.originalRange) questions.markOriginal(source, state.lookup.originalRange);
   } else window.renderReadingMath(source, '');
 }
 
@@ -258,7 +262,7 @@ function requestLookup(selection) {
   const source = selection.target === 'translation' ? segment.translation : segment.source;
   const quote = selection.target === 'paragraph' ? '' : selection.referenceSymbol ?? source.slice(selection.start, selection.end);
   lookupReveal = { request: lookupRequest, quote, scheduled: false };
-  byId('lookup-panel').scrollTop = 0;
+  byId('lookup-body').scrollTop = byId('lookup-panel').scrollTop = 0;
   byId('lookup-evidence').open = false;
   compareClarification(false);
   byId('selection-bar').hidden = true;
@@ -320,6 +324,16 @@ function renderSegments(segments) {
         : segment.status === 'translating' ? segment.preview || '正在翻译这一段…' : '等待翻译…';
     node.translation.setAttribute('aria-busy', String(segment.status === 'translating'));
     window.renderReadingMath(node.translation, value, { append: Boolean(segment.preview), imageMath: imageMath(segment) });
+    node.times.hidden = segment.status !== 'done' || !segment.times?.length;
+    if (!node.times.hidden && node.timesFor !== segment.translation) {
+      node.timesFor = segment.translation;
+      node.times.replaceChildren('原文时间');
+      for (const { source, clock } of segment.times) {
+        const pair = document.createElement('span');
+        pair.textContent = source + (clock ? ' → ' + clock : ' · 请核实正午或午夜');
+        node.times.append(pair);
+      }
+    }
     node.scopeNotice.hidden = !segment.scopeNotice || segment.status !== 'done';
     node.scopeNotice.textContent = segment.scopeNotice || '';
     const visibleTerms = segment.terms || [];
@@ -557,7 +571,7 @@ function render(next) {
     if (!previousLookup || previousLookup.quote !== lookup?.quote || previousLookup.segmentId !== lookup?.segmentId
       || previousLookup.question !== lookup?.question || (previousLookup.kind === 'clarification' && lookup?.kind !== 'clarification')) {
       compareClarification(false);
-      byId('lookup-panel').scrollTop = 0;
+      byId('lookup-body').scrollTop = byId('lookup-panel').scrollTop = 0;
       byId('lookup-evidence').open = false;
     }
     const clarification = lookup?.kind === 'clarification';
@@ -565,16 +579,17 @@ function render(next) {
       && (lookup?.reference || lookup?.localCard || ['defined', 'contextual', 'general', 'unverified'].includes(lookup?.basis)
         || (lookup?.contextual ?? (!lookup?.meaning && state.explainSupported))));
     byId('clarify-compare').hidden = !clarification;
+    byId('lookup-panel').toggleAttribute('data-question', clarification && state.lookupStatus !== 'error');
     const basis = state.captionOnly ? ' · 仅依据图注' : state.image ? ' · 依据识别文字' : '';
     const composing = state.lookupStatus === 'composing';
-    const scope = lookup?.quote ? '问选中的中文' : state.captionOnly ? '问这段图注' : single ? '问这一段' : `问第 ${lookup?.segmentId + 1} 段`;
+    const scope = lookup?.originalRange ? '问选中的英文' : lookup?.quote ? '问选中的中文' : state.captionOnly ? '问这段图注' : single ? '问这一段' : `问第 ${lookup?.segmentId + 1} 段`;
     byId('lookup-title').textContent = composing ? scope
       : clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解') + basis
       : lookup?.reference ? '本文定义 · 本地速查' : lookup?.localCard ? '已存卡片 · 本地解释'
       : concept ? '术语与词句解释' : '词句翻译';
     const quote = lookup?.reference ? window.readingReferences.symbolText(lookup.quote) : lookup?.question || lookup?.quote || '';
     const quoteNode = byId('lookup-quote');
-    quoteNode.lang = clarification ? 'zh-CN' : 'en';
+    quoteNode.lang = clarification && (!lookup.originalRange || lookup.question) ? 'zh-CN' : 'en';
     quoteNode.hidden = !quote;
     window.renderReadingMath(quoteNode, quote);
     const showBasis = Boolean(concept && !lookup?.reference && !lookup?.localCard && state.lookupStatus === 'done');
@@ -654,7 +669,7 @@ function captureSelection() {
   byId('selection-preview').lang = translated ? 'zh-CN' : 'en';
   byId('selection-preview').textContent = text;
   byId('lookup-selection').lastChild.textContent = translated ? '讲讲这里' : state.explainSupported ? '解释所选' : '翻译所选';
-  byId('ask-selection').hidden = !translated;
+  byId('ask-selection').hidden = !state.explainSupported || paragraph.closest('.segment').dataset.status !== 'done';
   byId('selection-bar').hidden = false;
 }
 
@@ -715,7 +730,7 @@ byId('lookup-selection').onmousedown = (event) => event.preventDefault();
 byId('lookup-selection').onclick = () => selected && requestLookup(selected);
 byId('ask-selection').onmousedown = event => event.preventDefault();
 byId('ask-selection').onclick = () => {
-  if (selected?.target === 'translation') requestLookup({ ...selected, compose: true });
+  if (selected) requestLookup({ target: 'original', ...selected, compose: true });
 };
 byId('copy').onclick = async () => {
   if (await act('copy')) {

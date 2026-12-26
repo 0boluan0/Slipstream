@@ -24,7 +24,7 @@ function resolveTurn(lookup, status, request, generation) {
   if (request.replyTo === undefined) return null;
   const link = status === 'done' ? lookup?.reply : status === 'error' ? lookup?.previousTurn : null;
   if (!link || lookup.kind !== 'clarification' || link.id !== request.replyTo
-    || !['paragraph', 'translation'].includes(request.target) || !normalizeQuestion(request.question)
+    || !['paragraph', 'translation', 'original'].includes(request.target) || !normalizeQuestion(request.question)
     || Object.entries(scope(request, generation)).some(([key, value]) => value !== link.scope[key])) {
     throw new Error('reading-invalid-input');
   }

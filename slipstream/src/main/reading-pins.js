@@ -18,6 +18,7 @@ const { referenceKey, referenceCandidateKey, referenceCandidateCovered, preferEx
 const { captureSource, paperForCapture, titleForCapture } = require('./reading-capture-source');
 const { createTaskSettlement } = require('./task-cancellation');
 const { selectionRangeForSegments } = require('./reading-selection');
+const { clockReadings } = require('./reading-times');
 const { resolveCardQuestion } = require('./reading-clarification');
 const { resolveTurn, withReplyOption } = require('./reading-turn');
 
@@ -912,11 +913,13 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
                 onTranslation: (early) => {
                   if (!active()) return;
                   Object.assign(segment, { translation: early.translation, scopeNotice: early.scopeNotice || '',
+                    times: clockReadings(segment.source, early.translation),
                     terms: [], termsStatus: 'reviewing', status: 'done', error: '' });
                   report();
                 } });
               if (!active()) return;
               segment.translation = result.translation;
+              segment.times = clockReadings(segment.source, result.translation);
               segment.preview = '';
               segment.scopeNotice = result.scopeNotice || '';
               segment.terms = result.terms || [];
@@ -1010,14 +1013,16 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const english = clarify ? null : resolveEnglishSelection(pin, segment, payload);
     if (!clarify && !english) return;
     const { focus, question } = task || {};
-    const quote = english?.quote ?? (focus ? focus.translation.slice(focus.start, focus.end) : '');
+    const focusText = focus?.original ? segment.source : focus?.translation;
+    const quote = english?.quote ?? (focus ? focusText.slice(focus.start, focus.end) : '');
     const selectionRange = english?.selectionRange;
     const target = { segmentId: segment.id, quote, ...(clarify ? { kind: 'clarification', question } : {}) };
+    if (focus?.original) target.originalRange = { start: focus.start, end: focus.end };
     if (previousTurn) target.previousTurn = previousTurn;
     pin.lookupEvidence = english ? segment.source : '';
     // Retain only validated coordinates for a possible renderer replacement.
     pin.resumeLookup = { segmentId: segment.id, start: payload.start, end: payload.end,
-      ...(clarify ? { target: focus ? 'translation' : 'paragraph', question } : {}) };
+      ...(clarify ? { target: payload.target, question } : {}) };
     if (english) {
       const local = referenceLookup(pin, english.symbol);
       if (paperFor(pin) && (local.definitions.length || isNotation(english.symbol))) {
@@ -1516,6 +1521,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       pin.imageUncertain = [...(result.uncertain || [])];
       const segment = { id: 0, start: 0, end: result.text.length, source: result.text,
         translation: result.translation, status: 'done', error: '', terms: result.terms || [],
+        times: clockReadings(result.text, result.translation),
         termsStatus: result.termsStatus || 'ready', referenceCandidates: pin.view.paperId === paperId ? result.references || [] : [] };
       // Keep long technical findings accessible without burying the passage.
       const detail = pin.imageUncertain.join('\n');
