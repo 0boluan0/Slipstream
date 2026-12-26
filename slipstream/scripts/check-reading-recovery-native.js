@@ -276,6 +276,7 @@ async function checkDirectQuestions() {
   })()`);
   assert(box.hit && (box.actionTop >= box.bottom || box.actionBottom <= box.top)
     && Math.abs(box.top - beforeSelection) < 2, 'selection must not hide the words or move them: ' + JSON.stringify({ beforeSelection, ...box }));
+  assert.equal(await run('document.getElementById("ask-selection").getAttribute("aria-label")'), '问这一处，直接问选中的中文');
   await click('#ask-selection');
   await ready('composing');
   assert.equal((await state(card)).lookup.quote, '十点');
@@ -299,6 +300,7 @@ async function checkDirectQuestions() {
   })()`);
   await selectRoom();
   assert(await run('!document.getElementById("ask-selection").hidden'), 'a question can start directly on English');
+  assert.equal(await run('document.getElementById("ask-selection").getAttribute("aria-label")'), '问这一处，直接问选中的英文');
   await click('#ask-selection');
   await ready('composing');
   assert.equal(requests.length, 8);

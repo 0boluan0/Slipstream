@@ -290,7 +290,7 @@ export default function SetupGate({
             <div className="setup-choice-icon" aria-hidden="true"><Check size={22} weight="bold" /></div>
             <div>
               <h2>专业阅读 <HelpTip label="专业阅读功能说明">
-                对照原文与公式，选中英文查词，选中中文继续问。
+                对照原文与公式。划英文可查词，中英文都能提问。
               </HelpTip></h2>
               <p>翻译、查词和整段讲解</p>
             </div>

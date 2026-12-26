@@ -455,7 +455,7 @@ function render(next) {
   const labels = { ocr: '正在本机识别…', waiting: '准备翻译…', translating: state.imageReading && !segments.length ? '正在翻译已识别文字…' : single ? '正在翻译…' : `已完成 ${completed} / ${segments.length} 段`, explaining: '正在解释…', review: '等待核对', done: single ? '已完成' : `${segments.length} 段 · 已完成`, partial: single ? '译文未完成，可重试' : '部分段落待重试', error: '需要处理' };
   if (state.explainSupported && segments.length && !state.lookup && mode !== 'image') {
     labels.done = mode === 'translation' && !sourceOpen.size
-      ? '选中中文追问 · 展开原文查词' : '选中英文查词 · 选中中文追问';
+      ? '选中中文追问 · 展开原文查词' : '划英文查词 · 中英文都能问';
   }
   if (state.imageReading && state.formulaStatus === 'uncertain') labels.done = '请对照截图核对';
   if (state.captionOnly) {
@@ -669,6 +669,8 @@ function captureSelection() {
   byId('selection-preview').lang = translated ? 'zh-CN' : 'en';
   byId('selection-preview').textContent = text;
   byId('lookup-selection').lastChild.textContent = translated ? '讲讲这里' : state.explainSupported ? '解释所选' : '翻译所选';
+  byId('ask-selection').setAttribute('aria-label', translated
+    ? '问这一处，直接问选中的中文' : '问这一处，直接问选中的英文');
   byId('ask-selection').hidden = !state.explainSupported || paragraph.closest('.segment').dataset.status !== 'done';
   byId('selection-bar').hidden = false;
 }
