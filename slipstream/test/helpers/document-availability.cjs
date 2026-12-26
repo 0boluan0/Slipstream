@@ -176,12 +176,21 @@ async function lookupCheck() {
   assert.match(await text('lookup-notice'), /下载/);
   assert.equal(calls, 1);
   assert(await visible('pending-library'), 'show recovery before a failed save');
-  win.setContentSize(310, 405);
-  await run("document.getElementById('save-term').scrollIntoView({block:'nearest'})");
+  win.setContentSize(280, 335);
+  await until(() => run('innerWidth <= 285 && innerHeight <= 340'), 'narrow lookup');
+  // Stop scrolling as soon as the button is visible. A longer error can
+  // otherwise push both recovery actions out of the reader's viewport.
+  await run(`(() => {
+    const panel = document.getElementById('lookup-panel');
+    const save = document.getElementById('save-term');
+    panel.scrollTop += save.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom + 1;
+  })()`);
+  assert(await inView('save-term'), 'save can be clicked before the message changes');
   await click('save-term');
   await until(async () => (await text('save-term')) === '重试保存', 'hold the save until files arrive');
   assert(await visible('pending-library'));
   await until(() => inView('pending-library'), 'recovery button in view');
+  assert(await inView('save-term'), 'retry stays visible alongside the recovery action');
   assert.equal(await text('lookup-meaning'), '这次的解释');
   await click('pending-library');
   await until(() => opened === 1, 'open library');

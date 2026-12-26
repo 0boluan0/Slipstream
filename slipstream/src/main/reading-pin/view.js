@@ -500,6 +500,8 @@ function render(next) {
   if (next.rendererRestored) byId('restored').hidden = false;
   questions.render(next, state);
   const previousLookup = state?.lookup;
+  const saveFailed = state?.saveStatus === 'saving' && state.lookupSequence === next.lookupSequence
+    && ['deferred', 'inaccessible', 'error'].includes(next.saveStatus);
   if (state?.revision !== next.revision) {
     selected = null;
     byId('selection-bar').hidden = true;
@@ -694,6 +696,18 @@ function render(next) {
   previousPhase = state.phase;
   window.readingReferences.render(state);
   const reveal = lookupReveal, panel = byId('lookup-panel');
+  if (saveFailed) {
+    // The explanation may now need an extra line. Keep the two recovery
+    // actions together without moving the underlying reading or a new lookup.
+    requestAnimationFrame(() => {
+      if (panel.hidden || state.collapsed || state.lookupSequence !== next.lookupSequence
+          || state.saveStatus !== next.saveStatus) return;
+      const row = byId('save-term').parentElement;
+      if (row.getBoundingClientRect().bottom > panel.getBoundingClientRect().bottom) {
+        panel.scrollTop = panel.scrollHeight;
+      }
+    });
+  }
   if (reveal && !reveal.scheduled && !panel.hidden
     && (lookup?.quote === reveal.quote || state.lookupStatus === 'error')) {
     reveal.scheduled = true;
