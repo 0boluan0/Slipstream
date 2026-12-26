@@ -150,6 +150,21 @@
     for (const range of ranges) { prose += text.slice(offset, range.start); offset = range.end; }
     return /^[\s.,;:，。；：]*$/u.test(prose + text.slice(offset));
   }
+  // Display-only. Some short answers quote a symbol from the expression
+  // without delimiters. Require the whole token on both sides, including
+  // spacing and braces. Never rewrite the answer or infer missing symbols.
+  function quotedSymbolRanges(answer, source) {
+    if (!source || /[`$]|\\[[\]()]/u.test(answer) || !isMathOnly(source)) return [];
+    const parts = mathRanges(source);
+    if (parts.length !== 1 || !parts[0].display) return [];
+    const symbols = /(?<![\\\w^/:])(?:\\[A-Za-z]{2,16} [A-Za-z]{1,4}|[A-Za-z](?:[_^](?:[A-Za-z0-9]|\{[A-Za-z0-9]{1,5}\})){1,2})(?![\w^{\\])/gu;
+    const copies = new Set(Array.from(parts[0].tex.matchAll(symbols), match => match[0]));
+    const ranges = [];
+    for (const { 0: tex, index: start } of answer.matchAll(symbols)) {
+      if (copies.has(tex)) ranges.push({ start, end: start + tex.length, tex, display: false });
+    }
+    return ranges;
+  }
   function bareFontCommand(tex) {
     return /(?<![\\A-Za-z])(boldsymbol|mathbf|mathbb|mathcal|mathscr|mathsf|mathtt|mathit|mathrm)\b(?=\s*(?:\{|[A-Za-z\\]))/u.exec(tex)?.[1] || '';
   }
@@ -192,7 +207,7 @@
     return value.slice(0, range.start) + '$$' + range.tex + ' \\tag{' + annotation.text.slice(1, -1)
       + '}$$' + value.slice(range.end);
   }
-  const api = { mathRanges, imageMathRanges, bareDisplay, firstInvalidMathDelimiter, needsMathReview, isMathOnly, displayEquationParts,
+  const api = { mathRanges, imageMathRanges, quotedSymbolRanges, bareDisplay, firstInvalidMathDelimiter, needsMathReview, isMathOnly, displayEquationParts,
     numberedExpression, withEquationNumber,
     firstBareFontCommand, repairBareFontCommands };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

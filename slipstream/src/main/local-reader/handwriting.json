@@ -1,0 +1,15 @@
+{
+  "model": "PaddleOCR-VL-1.6",
+  "revision": "511b09642bb324401f15f97cc23bc67e8f0a291d",
+  "baseUrl": "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF/resolve/511b09642bb324401f15f97cc23bc67e8f0a291d/",
+  "weights": {
+    "PaddleOCR-VL-1.6-GGUF.gguf": {
+      "size": 935769056,
+      "sha256": "f3ae46ec885050acf4b3d31944431e1fd90d50664fb09126af4a3c050ba14ee8"
+    },
+    "PaddleOCR-VL-1.6-GGUF-mmproj.gguf": {
+      "size": 881770560,
+      "sha256": "204d757d7610d9b3faab10d506d69e5b244e32bf765e2bab2d0167e65e0a058a"
+    }
+  }
+}

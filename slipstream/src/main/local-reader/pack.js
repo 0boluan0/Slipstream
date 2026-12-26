@@ -6,7 +6,10 @@ const os = require('node:os');
 const path = require('node:path');
 const manifest = require('./pack.json');
 
-const packDir = path.join(os.homedir(), 'Library', 'Application Support', 'Slipstream Models', 'Qwen3-VL-4B-v1');
+const handwriting = require('./handwriting.json');
+const modelsDir = path.join(os.homedir(), 'Library', 'Application Support', 'Slipstream Models');
+const packDir = path.join(modelsDir, 'Qwen3-VL-4B-v1');
+const handwritingDir = path.join(modelsDir, 'PaddleOCR-VL-1.6-v1');
 const supported = process.platform === 'darwin' && process.arch === 'arm64' && Number.parseInt(os.release(), 10) >= 23;
 const failed = () => new Error('local-reader-integrity');
 
@@ -16,20 +19,34 @@ function packPresent() {
     && Object.keys(manifest.weights).every(name => existsSync(path.join(packDir, name)));
 }
 
-async function verifyPack(dir = packDir, options = {}) {
+function handwritingPresent() {
+  return packPresent() && Object.keys(handwriting.weights).every(name => existsSync(path.join(handwritingDir, name)));
+}
+
+function verifyPack(dir = packDir, options = {}) {
+  return verify(dir, manifest, dir, options.signal);
+}
+
+// Only the two weights are additional. Never execute anything from this
+// directory. Check the same pinned, exact runtime before either model starts.
+function verifyHandwriting(dir = handwritingDir, options = {}) {
+  return verify(dir, handwriting, packDir, options.signal);
+}
+
+async function verify(dir, pack, base, signal) {
   if (!supported) throw new Error('local-reader-unsupported');
-  const runtime = path.join(dir, 'runtime');
+  const runtime = path.join(base, 'runtime');
   try {
     await verifyGroups([
-      { dir, files: manifest.weights },
+      { dir, files: pack.weights },
       // The server loads adjacent libraries. Reject any extra files there.
       { dir: runtime, files: manifest.runtime, exact: true },
-    ], options.signal);
+    ], signal);
   } catch {
-    options.signal?.throwIfAborted();
+    signal?.throwIfAborted();
     throw failed();
   }
-  const [weights, vision] = Object.keys(manifest.weights);
+  const [weights, vision] = Object.keys(pack.weights);
   return {
     executable: path.join(runtime, 'llama-server'),
     weights: path.join(dir, weights),
@@ -37,4 +54,7 @@ async function verifyPack(dir = packDir, options = {}) {
   };
 }
 
-module.exports = { supported, packDir, packPresent, verifyFiles, verifyPack, manifest };
+module.exports = {
+  supported, packDir, packPresent, verifyFiles, verifyPack, manifest,
+  handwritingDir, handwritingPresent, verifyHandwriting, handwriting,
+};

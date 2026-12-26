@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { setImmediate as tick } from 'node:timers/promises';
+import { setupPins } from './helpers/detached-pins.cjs';
+
+const draft = String.raw`\[p = \sqrt{r}\]`;
+const correction = String.raw`\[p = -\sqrt{r}\]`;
+const plain = 'The following rule holds for each sample.';
+const result = text => ({ text, translation: text, terms: [], references: [], uncertain: [] });
+const destination = { backend: 'on_device', model: 'reader', endpoint: '' };
+
+function selection(width = 75, height = 25) {
+  const data = Buffer.alloc(33);
+  data.write('89504e470d0a1a0a0000000d49484452', 'hex');
+  data.writeUInt32BE(width, 16);
+  data.writeUInt32BE(height, 20);
+  return {
+    isEmpty: () => false,
+    getSize: () => ({ width, height }),
+    toDataURL: () => 'data:image/png;base64,' + data.toString('base64'),
+    crop: region => selection(region.width, region.height),
+  };
+}
+const input = { image: selection().toDataURL(), destination };
+const handwriting = { ...input, handwriting: 'formula' };
+
+test('stale retries cannot re-open a failed draft, a current retry reads the same pixels', async t => {
+  const captures = [];
+  const { open, translations } = setup(t, { readHandwriting: async ({ image }) => {
+    captures.push(image);
+    if (captures.length === 1) throw new Error('handwriting-incomplete');
+    return { source: draft };
+  } });
+  const card = open();
+  await tick();
+  assert.equal(card.state.phase, 'error');
+  const { revision } = card.state;
+  assert.equal(card.act('translate', { revision: revision - 1, retryFailed: true }), false);
+  assert.equal(card.act('translate', { revision, retryFailed: true }), true);
+  await tick();
+  assert.deepEqual(captures, [input.image, input.image]);
+  assert.equal(card.state.correctionText, draft);
+  assert.equal(translations.length, 0);
+});
+
+test('switching processing while a draft is arriving drops it and hides the local-only option', async t => {
+  const pending = Promise.withResolvers();
+  let submitted;
+  const { manager, open, translations, settings } = setup(t, { readHandwriting: async data => {
+    submitted = data;
+    return pending.promise;
+  } });
+  const card = open();
+  assert.equal(card.state.handwritingAvailable, true);
+  manager.invalidateProcessing();
+  settings.activeBackend = 'openai';
+  pending.resolve({ source: draft });
+  await tick();
+  assert.equal(submitted.signal.aborted, true);
+  assert.equal(card.state.phase, 'error');
+  assert.equal(card.state.handwritingAvailable, false);
+  assert.equal(card.state.sourceText, '');
+  assert.equal(translations.length, 0);
+  assert.equal(card.act('read-handwriting', { mode: 'note', revision: card.state.revision }).success, false);
+  manager.invalidateProcessing();
+  settings.activeBackend = 'on_device';
+  await tick();
+  assert.equal(card.state.handwritingAvailable, true);
+});
+
+test('closing while a draft is pending aborts and discards the result', async t => {
+  const pending = Promise.withResolvers();
+  let submitted;
+  const { open, translations } = setup(t, { readHandwriting: data => {
+    submitted = data;
+    return pending.promise;
+  } });
+  const card = open();
+  card.act('close');
+  pending.resolve({ source: draft });
+  await tick();
+  assert.equal(submitted.signal.aborted, true);
+  assert.equal(card.isDestroyed(), true);
+  assert.equal(translations.length, 0);
+});
+
+function setup(t, options = {}) {
+  const settings = { activeBackend: destination.backend, activeModel: destination.model,
+    setupMode: 'full', screenshotReadingMode: 'image' };
+  const photos = [], translations = [], lookups = [];
+  const { cards, manager } = setupPins({
+    getSettings: () => ({ ...settings }),
+    nativeImage: { createFromBuffer: () => selection() },
+    handwritingAvailable: () => true,
+    readHandwriting: async data => { photos.push(data); return { source: data.mode === 'formula' ? draft : plain }; },
+    readScreenshot: async data => { translations.push(data); return result(data.transcribedText || 'Printed.'); },
+    processReadingText: async data => { lookups.push(data); throw new Error('unexpected query'); },
+    ...options,
+  });
+  t.after(() => manager.dispose());
+  function open(payload = handwriting) {
+    assert.equal(manager.openImage(payload).pinned, true);
+    const card = cards.at(-1);
+    card.act('ready');
+    return card;
+  }
+  return { cards, manager, settings, photos, translations, lookups, open };
+}
+
+test('handwriting is a draft until the reader confirms, then only the correction is read', async t => {
+  const { photos, translations, lookups, open } = setup(t);
+  const card = open();
+  await tick();
+  assert.equal(card.state.phase, 'review');
+  assert.equal(card.state.correctionText, draft);
+  assert.equal(card.state.handwriting, 'formula');
+  assert.equal(card.state.handwritingDraft, true);
+  assert.equal(card.state.image, input.image);
+  assert.equal(card.state.translation, '');
+  assert.equal(card.state.explainSupported, false);
+  assert.equal(photos.length, 1);
+  const revision = card.state.revision;
+  assert.equal(card.act('translate', { revision, retryFailed: true }), false);
+  assert.equal(card.act('translate', { revision: revision - 1, text: correction }), false);
+  assert.equal(card.act('translate', { revision, text: draft.slice(0, -2) }), false);
+  assert.equal(card.act('translate', { revision, text: plain }), false);
+  assert.equal(card.act('cancel-review').state.correctionText, draft);
+  assert.equal(card.state.notice, '');
+  await card.act('lookup', { segmentId: 0, revision });
+  assert.equal(card.act('copy'), false);
+  assert.equal(card.act('recognize-formulas', { revision, sendImage: true }), false);
+  assert.equal(translations.length + lookups.length, 0);
+  assert.equal(card.act('translate', { revision, text: correction }), true);
+  await tick();
+  assert.equal(card.state.phase, 'done');
+  assert.equal(card.state.handwritingDraft, false);
+  assert.equal(card.state.sourceText, correction);
+  assert.equal(card.state.explainSupported, true);
+  assert.deepEqual(translations.map(x => x.transcribedText), [correction]);
+  assert.equal(photos.length, 1);
+  assert.equal(card.act('review').state.correctionText, correction);
+  assert.equal(card.act('cancel-review').state.phase, 'done');
+  assert.equal(card.state.translation, correction);
+});
+
+test('a draft, its retry, recrop and subsequent questions cannot be redirected by changing settings', async t => {
+  const { settings, translations, lookups, manager, open } = setup(t);
+  const card = open({ ...input, handwriting: 'note' });
+  await tick();
+  assert.equal(card.state.correctionText, plain);
+  manager.invalidateProcessing();
+  settings.activeBackend = 'openai';
+  await tick();
+  const revision = card.state.revision;
+  assert.equal(card.act('translate', { revision, text: plain }), false);
+  assert.equal(card.act('prepare-crop', { revision }).success, false);
+  assert.equal(card.state.correctionText, plain);
+  assert.equal(translations.length, 0);
+  settings.activeBackend = 'on_device';
+  manager.invalidateProcessing();
+  await tick();
+  assert.equal(card.act('translate', { revision: card.state.revision, text: plain }), true);
+  await tick();
+  assert.equal(translations.length, 1);
+  manager.invalidateProcessing();
+  settings.activeBackend = 'openai';
+  await tick();
+  assert.equal(card.state.explainSupported, false);
+  await card.act('lookup', { revision: card.state.revision, segmentId: 0, target: 'paragraph' });
+  card.act('translate', { revision: card.state.revision, retryFailed: true });
+  await tick();
+  assert.equal(translations.length, 1);
+  assert.equal(lookups.length, 0);
+});
+
+test('unsupported modes, missing weights and a nonlocal destination never fall back to ordinary OCR', t => {
+  const { cards, translations, photos, settings, manager } = setup(t, { handwritingAvailable: () => false });
+  for (const mode of ['formula', 'note', 'unknown', null, 0, {}, '']) {
+    assert.equal(manager.openImage({ ...input, handwriting: mode }).success, false);
+  }
+  settings.activeBackend = 'openai';
+  assert.equal(manager.openImage({ ...handwriting, destination: { ...destination, backend: 'openai' } }).success, false);
+  assert.equal(cards.length + photos.length + translations.length, 0);
+});
+
+test('re-reading a finished selection as handwriting keeps the printed result and uses trusted pixels', async t => {
+  const { open, cards, photos, translations } = setup(t);
+  const original = open(input);
+  await tick();
+  assert.equal(original.state.handwritingAvailable, true);
+  const revision = original.state.revision;
+  assert.equal(original.act('read-handwriting', { revision: revision - 1, mode: 'formula' }).success, false);
+  assert.equal(original.act('read-handwriting', { revision, mode: 'note', image: 'untrusted' }).success, true);
+  const next = cards.at(-1);
+  next.act('ready');
+  await tick();
+  assert.equal(next.state.handwriting, 'note');
+  assert.equal(next.state.correctionText, plain);
+  assert.equal(original.state.translation, 'Printed.');
+  assert.equal(photos[0].image, input.image);
+  assert.equal(cards.length, 2);
+  assert.equal(translations.length, 1);
+  next.act('close');
+  assert.equal(original.isDestroyed(), false);
+});
+
+test('switching during printed recognition cancels it without a second card or a late update', async t => {
+  const old = Promise.withResolvers();
+  let signal;
+  const { open, cards } = setup(t, { readScreenshot: data => { signal = data.signal; return old.promise; } });
+  const card = open(input);
+  const revision = card.state.revision;
+  assert.equal(card.act('read-handwriting', { revision, mode: 'formula' }).success, true);
+  assert.equal(signal.aborted, true);
+  old.resolve(result('stale'));
+  await tick();
+  assert.equal(card.state.correctionText, draft);
+  assert.equal(card.state.translation, '');
+  assert.equal(cards.length, 1);
+});
+
+test('a smaller crop reuses handwriting mode without changing the first draft or sharing its pixels', async t => {
+  const { open, photos, cards } = setup(t);
+  const original = open();
+  await tick();
+  const { ticket } = original.act('prepare-crop', { revision: original.state.revision });
+  assert(ticket);
+  const region = { x: 8, y: 3, width: 42, height: 18 };
+  assert.equal(original.act('apply-crop', { ticket, region }).success, true);
+  assert.equal(original.act('apply-crop', { ticket, region }).success, false);
+  await tick();
+  assert.equal(cards.length, 2);
+  assert.equal(photos[1].mode, 'formula');
+  assert.equal(photos[1].image, selection(42, 18).toDataURL());
+  assert.equal(original.state.correctionText, draft);
+});

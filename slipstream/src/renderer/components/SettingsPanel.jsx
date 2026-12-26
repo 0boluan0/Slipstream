@@ -2368,6 +2368,10 @@ export default function SettingsPanel({
                 )}
               </div>
 
+              {readerPreferences && builtInReader && (
+                <LocalReaderInstall handwriting installed={settings.hasHandwriting} manage={settingsController.manageLocalReader} />
+              )}
+
               {(!readerPreferences || !captureEnabled) && (!isGuidedSetup || hasCurrentSuccessfulConnectionTest || legacyWorkspace) && (
                 <div className="settings-step-heading settings-step-heading--compact settings-step-heading--follow">
                   <span>{enableStepNumber}</span>

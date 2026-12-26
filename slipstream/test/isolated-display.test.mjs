@@ -7,6 +7,23 @@ import { createImageReader } from '../src/main/reading-image.js';
 const settingsSnapshot = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' };
 const image = 'data:image/png;base64,iVBORw0KGgo=';
 
+test('typeset exact unmarked symbols quoted in an answer without losing source offsets', () => {
+  const source = String.raw`$$y=\frac{\rho pq}{\sigma r}+z_{i}$$`;
+  const answer = String.raw`上面是\rho pq，下面是\sigma r。还有z_{i}`;
+  const ranges = math.quotedSymbolRanges(answer, source);
+  assert.deepEqual(ranges.map(part => part.tex), [String.raw`\rho pq`, String.raw`\sigma r`, 'z_{i}']);
+  for (const { start, end, tex, display } of ranges) {
+    assert.equal(display, false);
+    assert.equal(tex, answer.slice(start, end));
+  }
+  for (const text of [String.raw`是\rho p`, String.raw`是\rho pq2`, String.raw`\sigma r_s`,
+    String.raw`C:\sigma r`, String.raw`\\rho pq`, '`z_{i}`', '$z_{i}$', 'z_{i}ble', 'z_i', 'my_z_{i}']) {
+    assert.deepEqual(math.quotedSymbolRanges(text, source), []);
+  }
+  assert.deepEqual(math.quotedSymbolRanges(answer, 'Example ' + source), []);
+  assert.deepEqual(math.quotedSymbolRanges(answer, source + source), []);
+});
+
 test('show an unmarked TeX expression from an image without rewriting its selection offsets', () => {
   for (const text of [String.raw`Rate(t) = \frac{t}{1+|t|}`, String.raw`2^{-3} \mathrm{km}`,
     String.raw`V_{t}=\log\left(\frac{1}{1+x}\right)`, String.raw`\mathrm { L e v e l }(a) = \sqrt{a}`]) {

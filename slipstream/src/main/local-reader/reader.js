@@ -126,4 +126,10 @@ async function readOnDevice({ systemPrompt, userMessage, structuredOutput, signa
   }, parent, prepare);
 }
 
-module.exports = { readOnDevice, stop: engine.close, setMemoryPressure: engine.setMemoryPressure };
+// Handwriting stops at a draft. It shares process ownership, never the
+// text translation protocol or a fallback to another provider.
+function readHandwriting(input) {
+  return require('./handwriting').transcribe(engine, input);
+}
+
+module.exports = { readOnDevice, readHandwriting, stop: engine.close, setMemoryPressure: engine.setMemoryPressure };

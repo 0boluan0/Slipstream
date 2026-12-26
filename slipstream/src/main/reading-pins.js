@@ -10,6 +10,7 @@ const { mathRanges, firstInvalidMathDelimiter, needsMathReview, isMathOnly, firs
   withEquationNumber } = require('../shared/reading-math.cjs');
 const { formulaRecognitionAvailable } = require('./formula-recognition');
 const { imageReadingAvailable } = require('./reading-image');
+const ink = require('./handwriting-card');
 const { imageDestination, imageForReading, cropForReading } = require('./reading-image-input');
 const { canRenderMath } = require('./formula-document');
 const { formulaMessage } = require('./formula-errors');
@@ -300,10 +301,12 @@ async function captureStep(operation, signal, timeoutMs, fallback) {
 
 function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMainWindow, readerTheme,
   confirmReferenceDiscard = () => false,
-  captureRegion, getCaptureWindow = async () => null, performOCR, processReadingText, readScreenshot, recognizeReadingFormulas, requestCapturePermission, canCapture = () => true,
+  captureRegion, getCaptureWindow = async () => null, performOCR, processReadingText, readScreenshot,
+  readHandwriting, handwritingAvailable, nativeImage, recognizeReadingFormulas, requestCapturePermission, canCapture = () => true,
   captureAppName = 'Slipstream', onCaptureBlocked, captureSupported = true, localOcrSupported = true,
   onOpenHome, onReadingCount = () => {}, copyText = () => {}, saveTermCard, findTermCard, referenceStore, onOpenLibrary = () => {}, onOpenSettings = () => {}, onError = () => {}, classifyError = () => '处理没有完成，请重试或检查设置。' }) {
   const pins = new Map();
+  const handwritingCards = ink.createHandwritingCards({ readHandwriting, handwritingAvailable });
   const levels = createReadingLevels({ pins, getFocusedWindow: () => BrowserWindow.getFocusedWindow?.() });
   const recent = new Set();
   function remember(pin) {
@@ -445,10 +448,13 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (height !== bounds.height || y !== bounds.y) pin.window.setBounds({ ...bounds, height, y });
       if (!hasLookup) pin.compactLookupBounds = null;
     }
-    if (patch.phase === 'review' && patch.formulaStatus === 'local' && !pin.manuallyResized && !pin.reviewFitted) {
+    const longerNotes = patch.handwritingDraft && pin.view.handwriting === 'note'
+      && (pin.view.sourceText.length > 85 || pin.view.sourceText.split('\n').length > 2);
+    if (patch.phase === 'review' && (patch.formulaStatus === 'local' || longerNotes)
+      && !pin.manuallyResized && !pin.reviewFitted) {
       pin.reviewFitted = true;
       const bounds = pin.window.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
-      const height = Math.min(720, area.height);
+      const height = Math.min(longerNotes ? 674 : 720, area.height);
       pin.window.setBounds({ ...bounds, height, y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) });
     }
     publish(pin);
@@ -582,7 +588,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const allowedFiles = ['index.html', '../../shared/reader-theme.css', '../../shared/folder-state.js', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'references-view.js', 'references.css',
         'math-controls.js', 'comparison-view.js', 'limit-view.js', '../../shared/reading-limits.cjs',
         'piecewise-view.js', 'piecewise.css', '../../shared/piecewise.cjs',
-        'sentence-cues.js', 'sentence-view.js', 'progress.js', 'progress.css', 'expression-check.js', 'expression-check.css',
+        'sentence-cues.js', 'sentence-view.js', 'progress.js', 'progress.css', 'expression-check.js', 'expression-check.css', 'handwriting.css',
         'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', '../../shared/image-preview.css', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
@@ -774,7 +780,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
           pin.referenceNotice = '已复制定义，公式保留 LaTeX 源格式。';
         } else if (action === 'reference-extract') {
           if (!pin.view.sourceText || !['done', 'partial'].includes(pin.view.phase) || pin.referenceStatus === 'loading') return false;
-          const configuration = settingsForReading();
+          const configuration = settingsForReading(pin);
           if (configuration.settings.activeBackend === 'free_translate') { yieldToUtility(pin); onOpenSettings(); return false; }
           const controller = new AbortController();
           pin.referenceController = controller;
@@ -839,8 +845,11 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
   }
 
-  function settingsForReading() {
+  function settingsForReading(pin) {
     const settings = getSettings();
+    // Recheck at the point of use, including later edits, queries, retries
+    // and reference extraction. A provider change cannot export handwriting.
+    if (pin?.view.handwriting && !ink.localDestination(settings)) throw new Error('reading-destination-changed');
     if (!settings || !['full', 'translation-only'].includes(settings.setupMode)) {
       throw new Error('reading-setup-required');
     }
@@ -877,10 +886,12 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const notice = !source || source.length > DEFAULTS.MAX_TEXT_LENGTH
       ? `请保留 1–${DEFAULTS.MAX_TEXT_LENGTH} 个字符后继续。`
       : /[\b\f\r\t\v]/u.test(source) ? '文字中含有无法显示的控制字符，请校正后继续。' : sourceMathNotice(source);
-    if (notice) { update(pin, { notice: imageCorrectionNotice(pin, notice) }); return false; }
+    const issue = notice || ink.correctionNotice(pin.view.handwriting, source);
+    if (issue) { update(pin, { notice: imageCorrectionNotice(pin, issue) }); return false; }
     let configuration;
-    try { configuration = settingsForReading(); } catch {
-      update(pin, { notice: imageCorrectionNotice(pin, '校正内容已保留，请在设置中完成专业阅读配置后继续。') }); return false;
+    try { configuration = settingsForReading(pin); } catch {
+      update(pin, { notice: imageCorrectionNotice(pin, pin.view.handwriting ? ink.switchNotice
+        : '校正内容已保留，请在设置中完成专业阅读配置后继续。') }); return false;
     }
     if (!imageReadingAvailable(configuration.settings)) {
       update(pin, { notice: imageCorrectionNotice(pin, '校正内容已保留；请在设置中启用专业阅读，再翻译这段含原图信息的文字。') }); return false;
@@ -899,12 +910,12 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       pin.generation = generation;
       pin.revision += 1;
       let destination = '';
-      try { destination = settingsForReading().destination; } catch { /* settings can be repaired from this card */ }
+      try { destination = settingsForReading(pin).destination; } catch { /* settings can be repaired from this card */ }
       update(pin, { phase: 'review', destination, notice: '处理服务已经改变。请核对新的处理位置后继续。' });
       return;
     }
     let configuration;
-    try { configuration = settingsForReading(); } catch {
+    try { configuration = settingsForReading(pin); } catch {
       update(pin, { phase: 'error', notice: '请先在设置中选择并配置处理方式。' });
       return;
     }
@@ -1130,7 +1141,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       }
     }
     let configuration;
-    try { configuration = settingsForReading(); } catch {
+    try { configuration = settingsForReading(pin); } catch {
       pin.lookupController?.abort();
       pin.lookupSequence += 1;
       update(pin, { lookup: target, lookupPreview: null, lookupStatus: 'error', lookupNotice: '请先在设置中完成处理方式配置，再重试这一处。' });
@@ -1226,12 +1237,13 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return true;
     }
     const stop = action === 'prepare-crop' && payload?.stop === true && canStopForCrop(pin);
+    const draft = pin.view.handwritingDraft && pin.view.phase === 'review';
     if (!pin.view.imageReading || !pin.view.image || disposed
-      || (!stop && !['done', 'error', 'partial', 'stopped'].includes(pin.view.phase))) return stale;
+      || (!stop && !draft && !['done', 'error', 'partial', 'stopped'].includes(pin.view.phase))) return stale;
     if (action === 'prepare-crop') {
       if (payload?.revision !== pin.revision) return stale;
       try {
-        const { settings, destination } = settingsForReading();
+        const { settings, destination } = settingsForReading(pin);
         if (payload.stop && (pin.generation !== generation || settings.activeBackend !== 'on_device')) return stale;
         const ticket = require('node:crypto').randomUUID(), target = imageDestination(settings);
         if (stop) {
@@ -1260,17 +1272,26 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     if (selecting) return { success: false, errorCode: 'reading-capture-pending' };
     if (pins.size >= MAX_PINS) return { success: false, errorCode: 'reading-card-limit' };
     let configuration, image, decoded;
+    const handwriting = parent ? parent.view.handwriting : payload?.handwriting;
     try {
-      configuration = settingsForReading();
-      ({ image, decoded } = parent ? cropForReading(payload, region, configuration.settings)
-        : imageForReading(payload, configuration.settings));
+      configuration = settingsForReading(parent);
+      if (handwriting !== undefined && !handwritingCards.accepts(handwriting, configuration.settings)) {
+        return { success: false, errorCode: 'handwriting-unavailable' };
+      }
+      ({ image, decoded } = parent ? cropForReading(payload, region, configuration.settings, nativeImage)
+        : imageForReading(payload, configuration.settings, nativeImage));
     } catch (error) {
       const errorCode = ['reading-image-too-large', 'reading-invalid-image', 'reading-invalid-crop'].includes(error.message)
         ? error.message : 'reading-destination-changed';
       return { success: false, errorCode };
     }
+    return openImageCard({ image, configuration, parent, edgeNotice: imageEdgeNotice(decoded), handwriting });
+  }
+
+  function openImageCard({ image, configuration, parent, edgeNotice, handwriting }) {
     preloadReferences();
     const pin = createPin(image, false, parent?.view.paperId, parent?.captureSource);
+    if (handwriting) pin.view.handwriting = handwriting;
     if (parent) {
       pin.view.importedImage = parent.view.importedImage;
       pin.fromScreen = parent.fromScreen;
@@ -1284,8 +1305,30 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         main.hide();
       }
     }
-    void readImage(pin, { configuration, edgeNotice: imageEdgeNotice(decoded) });
+    void readImage(pin, { configuration, edgeNotice });
     return { success: true, pinned: true };
+  }
+
+  // This action selects a mode, never an image or a model path. Keep the
+  // printed reading when it has already returned something useful.
+  function asHandwriting(pin, payload) {
+    const stale = { success: false, errorCode: 'handwriting-unavailable' };
+    if (disposed || !canCapture() || selecting || !pin.view.imageReading || !pin.view.image
+      || !pin.view.handwritingAvailable || payload?.revision !== pin.revision) return stale;
+    let configuration;
+    try { configuration = settingsForReading(pin); } catch { return stale; }
+    const mode = payload.mode;
+    if (!handwritingCards.accepts(mode, configuration.settings)) return stale;
+    if (canStopForCrop(pin) && !pin.imageTranscription && !pin.imageCorrection) {
+      pin.controller.abort();
+      pin.crop = null;
+      pin.view.handwriting = mode;
+      void readImage(pin, { configuration });
+      return { success: true, replaced: true };
+    }
+    if (!['done', 'partial', 'error', 'stopped', 'review'].includes(pin.view.phase)) return stale;
+    if (pins.size >= MAX_PINS) return { success: false, errorCode: 'reading-card-limit' };
+    return openImageCard({ parent: pin, image: pin.view.image, configuration, edgeNotice: pin.imageEdgeNotice, handwriting: mode });
   }
 
   function openText(text, serviceText = false) {
@@ -1360,7 +1403,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
   }
 
-  async function capture({ owner } = {}) {
+  async function capture({ owner, handwriting } = {}) {
     if (disposed || !canCapture()) return { success: false, cancelled: true };
     if (!captureSupported) {
       const error = '当前系统暂不支持截图。请复制或粘贴英文开始阅读。';
@@ -1374,6 +1417,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
     try {
       const { settings } = settingsForReading();
+      if (handwriting !== undefined && !handwritingCards.accepts(handwriting, settings)) {
+        onError(ink.switchNotice);
+        return { success: false, cancelled: true };
+      }
       if (!localOcrSupported && !(settings.screenshotReadingMode === 'image' && readScreenshot && imageReadingAvailable(settings))) {
         onError('先在设置中配置支持图片的阅读服务，完成图片试读并启用截图阅读。也可以直接粘贴英文。');
         onOpenSettings();
@@ -1420,6 +1467,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const image = `data:image/png;base64,${(await fs.readFile(file)).toString('base64')}`;
       preloadReferences();
       pin = createPin(image, false, paperForCapture(referenceData, source), source);
+      if (handwriting) pin.view.handwriting = handwriting;
       pin.fromScreen = true;
       pin.paperChosen = referencesLoaded;
       if (!source) pin.referenceNotice = '未识别当前文档来源。这张截图先作为临时阅读，避免混入上一篇的局部定义。';
@@ -1431,7 +1479,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       // The selection mutex can be released while this card performs OCR.
       if (selecting === controller) selecting = null;
       showPendingCards();
-      const configuration = settingsForReading();
+      const configuration = settingsForReading(pin);
       if (configuration.settings.screenshotReadingMode === 'image' && readScreenshot && imageReadingAvailable(configuration.settings)) {
         await readImage(pin, { configuration, controller, edgeNotice: imageEdgeNotice(file) });
         return { success: true, pinned: true };
@@ -1507,7 +1555,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
           ? ` 原文符号“${proseGlyphConflict.source}”与“${proseGlyphConflict.alternative}”的本地读数有分歧；${proseGlyphConflict.verified ? '独立局部复读支持后者，已作为待核对原文。' : '局部复读未能确认，请手动核对。'}确认前不会发送文字。` : '';
         pin.controller = null;
         let destination = '';
-        try { destination = settingsForReading().destination; } catch { /* continue through explicit review */ }
+        try { destination = settingsForReading(pin).destination; } catch { /* continue through explicit review */ }
         const changed = pin.generation !== generation;
         const mathReview = needsMathReview(document.text);
         const localFormula = ocr.formulaOcr;
@@ -1598,9 +1646,12 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
 
   async function readImage(pin, { configuration, controller = new AbortController(), edgeNotice = pin.imageEdgeNotice } = {}) {
     if (!alive(pin) || disposed || !readScreenshot) return false;
-    try { configuration ||= settingsForReading(); } catch {
-      update(pin, { phase: 'error', notice: '请先在设置中完成图片试读，再重新框选。' }); return false;
+    const { handwriting } = pin.view;
+    try { configuration ||= settingsForReading(pin); } catch {
+      update(pin, { phase: 'error', notice: handwriting ? ink.switchNotice : '请先在设置中完成图片试读，再重新框选。' });
+      return false;
     }
+    if (handwriting && !ink.localDestination(configuration.settings)) return false;
     if (!imageReadingAvailable(configuration.settings)) {
       update(pin, { phase: 'error', notice: '原图与文字已保留，请在设置中启用专业阅读后重试。' }); return false;
     }
@@ -1626,16 +1677,19 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const { width, height, boxes } = formulaAreas;
       formulaAreas = { width, height, boxes };
     }
+    const draft = Boolean(handwriting && transcribedText === undefined);
     update(pin, { ...clearFallbackSource, phase: transcribedText === undefined ? 'recognizing' : 'translating', imageReading: true, imageSent: true,
+      handwritingDraft: draft, handwritingAvailable: handwritingCards.available(configuration.settings),
       formulaAreas,
       imageTextReady: transcribedText !== undefined,
       captionOnly: transcribedText !== undefined && pin.view.captionOnly === true,
-      destination: transcribedText === undefined ? configuration.destination : pin.imageCorrection === null
+      destination: handwriting ? '手写内容与提问只在这台 Mac 上处理。'
+        : transcribedText === undefined ? configuration.destination : pin.imageCorrection === null
         ? `此前：${configuration.destination}本次只发送已识别文字。`
         : `本次只发送校正文字。${readingDestination({ ...configuration.settings, screenshotReadingMode: undefined })}`,
       lookupDestination: '', correctionText: null,
       notice: transcribedText === undefined ? '' : pin.imageCorrection === null ? '已保留识别文字，本次只重试翻译。' : '本次只翻译已确认的校正文字。', lookup: null, lookupStatus: '', lookupNotice: '',
-      translation: '', segments: [], formulaNotice: '', formulaStatus: '', explainSupported: true });
+      translation: '', segments: [], formulaNotice: '', formulaStatus: '', explainSupported: !draft });
     const publishResult = result => {
       if (!active()) return;
       pin.imageUncertain = [...(result.uncertain || [])];
@@ -1653,6 +1707,14 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         notice: edgeNotice || (detail ? hint : '') });
     };
     try {
+      if (draft) {
+        const source = await handwritingCards.draft({ mode: handwriting, image: pin.view.image,
+          settings: configuration.settings, signal: controller.signal });
+        if (!active()) return false;
+        if (looksLikeOwnReadingUi(source)) throw new Error('handwriting-incomplete');
+        update(pin, ink.review(source, edgeNotice, sourceMathNotice(source) || ink.correctionNotice(handwriting, source)));
+        return true;
+      }
       const result = await readScreenshot({ image: pin.view.image, settingsSnapshot: configuration.settings, transcribedText, transcribedUncertain,
         transcribedCaption: pin.view.captionOnly, transcribedSingleFormula: formulaAreas?.boxes.length === 1,
         withReferences: Boolean(referenceStore && paperId), signal: controller.signal,
@@ -1684,6 +1746,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       publishResult(result); return true;
     } catch (error) {
       if (!active()) return false;
+      if (draft) {
+        update(pin, { phase: 'error', notice: ink.failure(error) });
+        return false;
+      }
       // The image was read cleanly and only its translation failed: keep the
       // English readable and selectable instead of leaving an empty card.
       const recognized = !edgeNotice && pin.imageTranscription?.generation === requestGeneration
@@ -1777,10 +1843,12 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
     if (action === 'show-home') return !selecting && !pin.view.referenceOnly && Boolean(onOpenHome?.());
     if (action === 'next-reader' || action === 'previous-reader') return switchReader(pin, action === 'next-reader' ? 1 : -1);
+    if (action === 'read-handwriting') return asHandwriting(pin, payload);
     if (['prepare-crop', 'apply-crop', 'cancel-crop'].includes(action)) return cropAction(pin, action, payload);
     if (action.startsWith('reference-') || action.startsWith('paper-')) return referenceAction(pin, action, payload);
     if (action === 'library') { yieldToUtility(pin); onOpenLibrary(pin.view.savedCardId); return true; }
     if (action === 'recognize-formulas') {
+      if (pin.view.handwriting) return false;
       if (!payload || payload.revision !== pin.revision || payload.sendImage !== true) return false;
       if (payload.text !== undefined && (typeof payload.text !== 'string' || payload.text.length > DEFAULTS.MAX_TEXT_LENGTH)) return false;
       return recognizeFormulas(pin, payload.text);
@@ -1861,6 +1929,11 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return { state: state(pin) };
     }
     if (action === 'cancel-review') {
+      if (pin.view.phase === 'review' && pin.view.handwritingDraft && !pin.reviewReturn) {
+        const source = pin.view.sourceText;
+        update(pin, ink.review(source, pin.imageEdgeNotice, sourceMathNotice(source) || ink.correctionNotice(pin.view.handwriting, source)));
+        return { state: state(pin) };
+      }
       if (pin.view.phase !== 'review' || !pin.reviewReturn) return false;
       const previous = pin.reviewReturn; pin.reviewReturn = null;
       const changed = previous.generation !== generation;
@@ -1869,7 +1942,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (changed) {
         const hasResult = ['done', 'partial'].includes(previous.phase);
         try {
-          const configuration = settingsForReading();
+          const configuration = settingsForReading(pin);
           explainSupported = configuration.settings.activeBackend !== 'free_translate';
           if (hasResult) lookupDestination = lookupDestinationFor(configuration.settings);
           else {
@@ -1912,6 +1985,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return true;
     }
     if (action === 'lookup') {
+      if (pin.view.handwriting && (pin.view.handwritingDraft || !ink.localDestination(getSettings()))) return false;
       if (!payload || typeof payload !== 'object') throw new Error('Invalid reading selection');
       return lookup(pin, payload);
     }
@@ -1928,6 +2002,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         throw new Error('Invalid reading request');
       }
       if (action === 'translate' && pin.view.imageReading && payload.text !== undefined) return confirmImageCorrection(pin, payload);
+      if (pin.view.handwriting && (action !== 'translate' || payload.revision !== pin.revision || !payload.retryFailed
+        || !['stopped', 'error', 'partial'].includes(pin.view.phase))) return false;
       if (action === 'translate' && payload.retryFailed && pin.view.imageReading
         && payload.revision === pin.revision) void readImage(pin);
       else void processCard(pin, action, payload);
@@ -1946,7 +2022,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         home.focus();
         return true;
       }
-      void capture().then((result) => { if (result.pinned && alive(pin)) close(pin); });
+      void capture({ handwriting: pin.view.handwriting }).then((result) => { if (result.pinned && alive(pin)) close(pin); });
       return true;
     }
     if (action === 'settings') { yieldToUtility(pin); onOpenSettings(); return true; }
@@ -1963,13 +2039,22 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         delete pin.view.lookup.reply;
         delete pin.view.lookup.previousTurn;
       }
-      update(pin, { imageTextReady: false, formulaSupported: Boolean(recognizeReadingFormulas && formulaRecognitionAvailable(getSettings())) });
+      update(pin, { imageTextReady: false, handwritingAvailable: false, formulaSupported: Boolean(!pin.view.handwriting
+        && recognizeReadingFormulas && formulaRecognitionAvailable(getSettings())) });
       pin.lookupController?.abort();
       pin.referenceController?.abort();
       pin.referenceStatus = '';
       pin.lookupSequence += 1;
       pin.lookupCache.clear();
-      if (pin.view.imageReading) { pin.controller?.abort(); pin.controller = null; }
+      if (pin.view.imageReading) {
+        pin.controller?.abort();
+        pin.controller = null;
+        // Settings are saved synchronously after invalidation. Do not expose a
+        // local-only action until we know the newly selected destination.
+        setImmediate(() => {
+          if (alive(pin)) update(pin, { handwritingAvailable: handwritingCards.available(getSettings()) });
+        });
+      }
       if (pin.view.lookupStatus === 'loading') update(pin, { lookupStatus: 'error', lookupPreview: null, lookupNotice: '处理服务已改变，请重试这一处。' });
       if (pin.view.phase === 'done' || pin.view.phase === 'partial') {
         // Settings are persisted synchronously after invalidation. Refresh the
@@ -1978,10 +2063,11 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         setImmediate(() => {
           if (!alive(pin) || (pin.revision !== sourceRevision && !pin.view.lookupDestination)) return;
           try {
-            const configuration = settingsForReading();
+            const configuration = settingsForReading(pin);
             update(pin, { lookupDestination: lookupDestinationFor(configuration.settings),
               explainSupported: configuration.settings.activeBackend !== 'free_translate' });
-          } catch { update(pin, { lookupDestination: '后续词句查询：请先在设置中完成处理方式配置。', explainSupported: false }); }
+          } catch { update(pin, { lookupDestination: pin.view.handwriting ? ink.switchNotice
+            : '后续词句查询：请先在设置中完成处理方式配置。', explainSupported: false }); }
         });
       }
       if (pin.view.phase === 'ocr' || pin.view.phase === 'done' || pin.view.phase === 'partial') continue;
@@ -1997,13 +2083,13 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         if (!alive(pin) || pin.view.phase !== phase) return;
         let destination = '';
         try {
-          const configuration = settingsForReading();
+          const configuration = settingsForReading(pin);
           destination = pin.reviewReturn && pin.view.imageReading
             ? imageReadingAvailable(configuration.settings)
               ? `确认后只发送校正文字。${readingDestination({ ...configuration.settings, screenshotReadingMode: undefined })}`
               : '当前尚未启用专业阅读；校正文字已保留，暂不发送。'
             : pin.view.serviceText ? textDestination(configuration.settings) : configuration.destination;
-        } catch { destination = '请先在设置中完成处理方式配置；校正文字已保留，暂不发送。'; }
+        } catch { destination = pin.view.handwriting ? ink.switchNotice : '请先在设置中完成处理方式配置；校正文字已保留，暂不发送。'; }
         pin.generation = generation;
         update(pin, { destination });
       });

@@ -6,6 +6,7 @@ const submit = element('submit'), cancel = element('cancel'), zoom = element('zo
 const fit = element('fit'), shrink = element('shrink');
 const box = element('box'), fields = [...element('exact').querySelectorAll('input')];
 const errors = {
+  'handwriting-unavailable': '手写识别包不可用。请先检查本机阅读设置。',
   'reading-destination-changed': '处理方式或原图有变化。请取消后重新打开，确认处理位置。',
   'reading-card-limit': '请先关闭几张不用的阅读卡片，再试一次。',
   'reading-capture-pending': '请先结束屏幕框选。',

@@ -519,8 +519,9 @@ export function useSettings() {
   const manageLocalReader = useCallback(async action => {
     const result = await invoke(IPC_CHANNELS.LOCAL_READER_PACK, action);
     if (result?.status === 'installed' || result?.status === 'missing') {
-      const hasLocalReader = result.status === 'installed';
-      setSettings(current => current.hasLocalReader === hasLocalReader ? current : { ...current, hasLocalReader });
+      const field = action.startsWith('handwriting-') ? 'hasHandwriting' : 'hasLocalReader';
+      const installed = result.status === 'installed';
+      setSettings(current => current[field] === installed ? current : { ...current, [field]: installed });
     }
     return result;
   }, [invoke]);

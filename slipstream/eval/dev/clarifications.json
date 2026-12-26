@@ -5,6 +5,24 @@
   "description": "Original short reading examples. Check agency, uncertainty, conditions and actual answers manually.",
   "cases": [
     {
+      "id": "standalone-ratio",
+      "source": "$$\\sigma=\\frac{\\Delta L}{\\Delta s}$$",
+      "question": "分数线上下分别写了什么？",
+      "criteria": "分子 ΔL，分母 Δs。大小写要对，不推断用途。"
+    },
+    {
+      "id": "standalone-comparison",
+      "source": "$$T_{b}<\\sqrt{m+v}$$",
+      "question": "允许相等吗？v 在根号里吗？",
+      "criteria": "严格小于，不允许相等。根号覆盖 m 与 v 的和。"
+    },
+    {
+      "id": "standalone-name",
+      "source": "$$J=ar^{3}$$",
+      "question": "能从这个等式确定 J 表示什么物理量吗？",
+      "criteria": "不能。没有给出定义。可说明由右侧各项计算得到，避免凭字母猜含义。"
+    },
+    {
       "id": "proposal-paragraph",
       "source": "Acceptance of your proposal does not guarantee a place. To reserve a seat, please register by 5 pm on Friday.",
       "criteria": "Your proposal is the object, acceptance not asserted as fact. Still register by Friday 5 pm."

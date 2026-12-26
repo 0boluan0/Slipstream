@@ -33,9 +33,13 @@ app.whenReady().then(async () => {
   const input = { image: image.toDataURL(), destination: { backend: 'on_device', model: 'test', endpoint: '' } };
   const result = { text: 'The equation holds.', translation: '等式成立。', uncertain: ['请核对。'], terms: [] };
   const calls = [], copies = [];
+  const draft = String.raw`\[q=\sqrt{z}\]`;
+  let hasInk = false;
   manager = createReadingPins({ BrowserWindow: Hidden, ipcMain, screen, getMainWindow: () => null,
     getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'test', screenshotReadingMode: 'image' }),
     copyText: value => copies.push(value),
+    handwritingAvailable: () => hasInk,
+    readHandwriting: async () => ({ source: draft }),
     readScreenshot: args => {
       calls.push(args);
       request = Promise.withResolvers();
@@ -276,6 +280,44 @@ app.whenReady().then(async () => {
   assert.equal(calls.at(-1).transcribedSingleFormula, true);
   request.resolve({ ...result, text, translation: text });
   await until(paired, 'return to the expression');
+  manager.clear();
+  hasInk = true;
+  assert.equal(manager.openImage({ ...input, handwriting: 'formula' }).success, true);
+  const compareDraft = () => run(`(() => {
+    const visible = selector => !!document.querySelector(selector)?.offsetWidth;
+    return visible('#ink-edit') && visible('#correction-image-frame') && visible('#expression-preview .katex')
+      && visible('#ink-crop') && !visible('#source-editor') && visible('#confirm');
+  })()`);
+  await until(() => !card.webContents.isLoadingMainFrame() && compareDraft(), 'handwritten formula and draft');
+  await click('correction-zoom');
+  assert.equal(await run("document.getElementById('confirm').offsetWidth"), 0);
+  await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await until(compareDraft, 'return from zoom to draft');
+  await click('ink-edit');
+  const revise = () => run(`(() => {
+    const editor = document.getElementById('source-editor');
+    editor.value = '$$q=-z$$';
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    return document.activeElement === editor;
+  })()`);
+  assert(await revise());
+  await click('review-cancel');
+  await until(compareDraft, 'return from editing to draft');
+  assert.equal(await run("document.getElementById('source-editor').value"), draft);
+  assert.equal(calls.length, 8, 'no translation before explicit confirmation');
+  await click('ink-edit');
+  assert(await revise());
+  await click('confirm');
+  await until(() => calls.length === 9, 'read corrected formula');
+  assert.equal(calls.at(-1).transcribedText, '$$q=-z$$');
+  request.resolve({ ...result, text: '$$q=-z$$', translation: '$$q=-z$$', uncertain: [] });
+  await until(() => run(`document.querySelector('#translation[data-ink-formula] .translation-paragraph .katex')?.offsetWidth
+    && document.querySelector('#ink-original img')?.naturalWidth
+    && document.querySelector('.correct-expression')?.offsetWidth
+    && document.querySelector('.ask-paragraph')?.offsetWidth`), 'ask about confirmed formula');
+  await click('copy');
+  await until(() => copies.length === 4, 'copy confirmed formula');
+  assert.equal(copies.at(-1), '$$q=-z$$');
   manager.dispose();
   console.log('Formula close-ups passed');
   app.exit(0);

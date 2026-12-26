@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { centerImage, imageFocus, startCrop, trackCrop, zoomFactors } from '../../shared/image-selection.mjs';
-import { X } from '../phosphorIcons';
+import { PencilSimpleLine, TextAa, X } from '../phosphorIcons';
 // Keep the optional dialog and its styles in the same on-demand resource.
 import imageReviewCss from './ReadingImageReview.css?inline';
 
@@ -11,7 +11,29 @@ const failures = {
   'reading-busy': '还有其他操作正在进行，请稍后重试。',
   'reading-capture-pending': '请先完成屏幕框选或按 Esc 取消。',
   'reading-invalid-image': '图片没有读出。请换一张 PNG、JPEG 或 WebP 图片。',
+  'handwriting-unavailable': '手写包不可用。请检查本机阅读设置，或选择常规阅读。',
 };
+
+const modes = [
+  { id: '', label: '常规', Icon: TextAa },
+  { id: 'formula', label: '手写公式' },
+  { id: 'note', label: '手写图文', Icon: PencilSimpleLine },
+];
+
+function OriginalType({ selected, choose, disabled }) {
+  return (
+    <div className="original-type" role="radiogroup" aria-label="原稿类型">
+      {modes.map(({ id, label, Icon }) => (
+        <label key={id}>
+          <input type="radio" name="original-type" disabled={disabled} value={id}
+            checked={id === selected} onChange={() => choose(id)} />
+          {Icon ? <Icon size={16} aria-hidden="true" /> : <i aria-hidden="true">ƒ</i>}
+          {label}
+        </label>
+      ))}
+    </div>
+  );
+}
 
 function destinationText({ location, providerLabel }, selected) {
   const subject = selected ? '选区' : '整张图片';
@@ -35,7 +57,7 @@ function paintImage(canvas, image, enlarged) {
   canvas.getContext('2d').drawImage(image, 0, 0, w, h);
 }
 
-export default function ReadingImageReview({ file, disclosure, open, close }) {
+export default function ReadingImageReview({ file, disclosure, open, close, handwriting }) {
   const dialog = useRef(null), preview = useRef(null), bitmap = useRef(null), drag = useRef(null);
   const viewport = useRef(null), focusPoint = useRef(null);
   const [zoom, setZoom] = useState(0);
@@ -45,6 +67,9 @@ export default function ReadingImageReview({ file, disclosure, open, close }) {
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [missed, setMissed] = useState(false);
+  const [kind, setKind] = useState('');
+  const canChoose = handwriting && disclosure.location === 'local';
+  const mode = canChoose ? kind : '';
   const hasDestination = ['local', 'local-loopback', 'online'].includes(disclosure.location);
 
   useLayoutEffect(() => {
@@ -138,7 +163,7 @@ export default function ReadingImageReview({ file, disclosure, open, close }) {
       canvas.width = width;
       canvas.height = height;
       canvas.getContext('2d').drawImage(bitmap.current, x, y, width, height, 0, 0, width, height);
-      const result = await open(canvas.toDataURL('image/png'));
+      const result = await open(canvas.toDataURL('image/png'), mode);
       if (result?.pinned) { close(); return; }
       throw new Error(result?.errorCode);
     } catch (e) {
@@ -155,7 +180,10 @@ export default function ReadingImageReview({ file, disclosure, open, close }) {
       <header>
         <div>
           <h2 id="image-review-title">框选要读的部分</h2>
-          <p id="image-review-intro">{zoom ? '滚动查看，拖动框选。放大只改变预览。' : '拖动框选几行，或直接读整张图。确认前仅在本机预览。'}</p>
+          <p id="image-review-intro">{zoom ? '滚动查看，拖动框选。放大只改变预览。'
+            : mode === 'formula' ? '只框一条公式，留全上下标、根号和分母。'
+              : mode === 'note' ? '框几行笔记，保留紧挨着公式的条件。'
+                : '框几行或保留整图。确认前只在本机预览。'}</p>
         </div>
         <button type="button" className="image-dismiss" aria-label="关闭图片预览" disabled={busy} onClick={close}><X size={18} /></button>
       </header>
@@ -175,7 +203,7 @@ export default function ReadingImageReview({ file, disclosure, open, close }) {
       {size && <div className="image-controls">
         <div className="image-region">
           <span role="status" aria-live={dragging ? 'off' : 'polite'}>{!region && (dragging || missed) ? '等待框选' : <>
-            {region ? '当前选区' : '整张图片'} · {(region || size).width} × {(region || size).height}
+            {region ? '当前选区' : '整张图片'}<span className="image-dimensions"> · {(region || size).width} × {(region || size).height}</span>
           </>}</span>
           <button disabled={busy || dragging || (!region && !missed)}
             style={{ visibility: region || missed ? 'visible' : 'hidden' }}
@@ -193,15 +221,22 @@ export default function ReadingImageReview({ file, disclosure, open, close }) {
             aria-label="放大预览" title="放大预览 (+)" onClick={() => magnify(zoom + 1)}>+</button>
         </div>
       </div>}
-      <p className="image-target" id="image-destination">
-        {destinationText(disclosure, Boolean(region || dragging || missed))}
+      {canChoose && <OriginalType selected={mode} disabled={busy || dragging} choose={value => {
+        setKind(value);
+        if (!missed && size) setError('');
+      }} />}
+      <p className="image-target" id="image-destination" aria-live="polite">
+        {mode ? '只在本机转写，核对笔迹后再读。'
+          : destinationText(disclosure, Boolean(region || dragging || missed))}
       </p>
       {error && <p role="alert">{error}</p>}
       <footer>
         <button disabled={busy} type="button" onClick={close}>取消</button>
         <button disabled={!size || !hasDestination || busy || dragging || missed} className="image-confirm" type="button"
           aria-describedby="image-destination" onClick={submit}>
-          {busy ? '正在打开…' : region || missed || dragging ? '只读选区' : '读整张图'}
+          {busy ? '正在打开…' : region || missed || dragging
+            ? mode ? '转写选区' : '只读选区'
+            : mode ? '转写整张图' : '读整张图'}
         </button>
       </footer>
     </dialog>

@@ -26,18 +26,23 @@ function touchesDisplayBoundary(range, previous) {
 
 // Model output enters as text. Only KaTeX may create mathematical markup;
 // external resources and HTML extensions stay disabled.
-window.renderReadingMath = (element, value = '', { append = false, imageMath = false, annotation } = {}) => {
+const answerSources = new WeakMap();
+window.renderReadingMath = (element, value = '', { append = false, imageMath = false, annotation, quotedFrom } = {}) => {
   // A verified number in the screenshot belongs only to the identical,
   // unique expression in this paragraph. Do not change text or offsets.
   const printedRange = window.readingMath.numberedExpression(value, annotation);
   const mark = printedRange ? printedRange.start + annotation.text : undefined;
-  const sameMode = element.hasAttribute('data-image-math') === imageMath && element.dataset.equationMark === mark;
+  const sameMode = element.hasAttribute('data-image-math') === imageMath && element.dataset.equationMark === mark
+    && answerSources.get(element) === quotedFrom;
   if (sameMode && element.dataset.mathSource === value) return;
+  if (quotedFrom) answerSources.set(element, quotedFrom);
+  else answerSources.delete(element);
   const previous = sameMode ? element.dataset.mathSource : undefined;
   if (mark) element.dataset.equationMark = mark;
   else delete element.dataset.equationMark;
   element.toggleAttribute('data-image-math', imageMath);
-  const ranges = imageMath ? window.readingMath.imageMathRanges(value) : window.readingMath.mathRanges(value);
+  let ranges = imageMath ? window.readingMath.imageMathRanges(value) : window.readingMath.mathRanges(value);
+  if (!ranges.length && quotedFrom) ranges = window.readingMath.quotedSymbolRanges(value, quotedFrom);
   // New prose can turn a provisional unmarked equation back into plain text.
   const continuing = append && previous && value.startsWith(previous)
     && (!imageMath || !element.querySelector('.math-inline, .math-block') || /[$\\]/u.test(previous))

@@ -4,7 +4,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { promisify } = require('node:util');
 const execute = promisify(require('node:child_process').execFile);
-const { manifest, packDir, supported, verifyFiles, verifyPack } = require('./pack');
+const { manifest, packDir, supported, verifyFiles, verifyPack,
+  handwriting, handwritingDir, verifyHandwriting } = require('./pack');
 
 const environment = { PATH: '/usr/bin:/bin', LANG: 'C' };
 
@@ -36,33 +37,41 @@ async function unpackRuntime(stage, destination, signal) {
   }
 }
 
-async function installPack({ signal, onProgress } = {}) {
+function installPack(options) {
+  return install({ target: packDir, pack: manifest, verify: verifyPack, reserve: 3_500_000_000 }, options);
+}
+
+function installInk(options) {
+  return install({ target: handwritingDir, pack: handwriting, verify: verifyHandwriting, reserve: 2_100_000_000 }, options);
+}
+
+async function install({ target, pack, verify, reserve }, { signal, onProgress } = {}) {
   if (!supported) throw new Error('local-reader-unsupported');
-  const parent = path.dirname(packDir);
+  const parent = path.dirname(target);
   await fs.mkdir(parent, { recursive: true, mode: 0o700 });
   if (!(await fs.lstat(parent)).isDirectory()) throw new Error('local-reader-integrity');
-  if (await fs.lstat(packDir).catch(e => { if (e.code !== 'ENOENT') throw e; return null; })) {
-    await verifyPack(packDir, { signal });
+  if (await fs.lstat(target).catch(e => { if (e.code !== 'ENOENT') throw e; return null; })) {
+    await verify(target, { signal });
     return;
   }
   const { bavail, bsize } = await fs.statfs(parent);
-  if (bavail * bsize < 3_500_000_000) throw new Error('local-reader-space');
+  if (bavail * bsize < reserve) throw new Error('local-reader-space');
   const stage = await fs.mkdtemp(path.join(parent, '.install-'));
   const next = path.join(stage, 'pack');
   try {
     signal?.throwIfAborted();
     await fs.mkdir(next, { mode: 0o700 });
     onProgress?.(0);
-    await unpackRuntime(stage, path.join(next, 'runtime'), signal);
-    const total = Object.values(manifest.weights).reduce((sum, item) => sum + item.size, 0);
+    if (pack.archive) await unpackRuntime(stage, path.join(next, 'runtime'), signal);
+    const total = Object.values(pack.weights).reduce((sum, item) => sum + item.size, 0);
     let done = 0;
-    for (const [name, entry] of Object.entries(manifest.weights)) {
+    for (const [name, entry] of Object.entries(pack.weights)) {
       const file = path.join(next, name);
       const timer = setInterval(() => {
         fs.stat(file).then(({ size }) => onProgress?.(Math.min(99, Math.floor((done + size) * 100 / total)))).catch(() => {});
       }, 500);
       try {
-        await download(manifest.baseUrl + name, file, entry.size, signal);
+        await download(pack.baseUrl + name, file, entry.size, signal);
         await fs.chmod(file, 0o600);
         done += entry.size;
       } finally {
@@ -70,13 +79,13 @@ async function installPack({ signal, onProgress } = {}) {
       }
     }
     onProgress?.(99);
-    await verifyPack(next, { signal });
+    await verify(next, { signal });
     signal?.throwIfAborted();
-    await fs.rename(next, packDir);
+    await fs.rename(next, target);
     onProgress?.(100);
   } finally {
     await fs.rm(stage, { recursive: true, force: true });
   }
 }
 
-module.exports = { installPack };
+module.exports = { installPack, installInk };

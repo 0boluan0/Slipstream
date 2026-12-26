@@ -4593,7 +4593,9 @@ export default function FloatingPanel({
     <div className={`slipstream-shell${readingStart ? ' reading-shell' : ''}${isDone ? ' is-result' : ' is-capture'}${hasForegroundStatus ? ' has-foreground-status' : ''}`}>
       {imageReview && <imageReview.Review file={imageReview.file}
         disclosure={imageReview.disclosure}
-        open={image => invoke(IPC_CHANNELS.READING_OPEN_IMAGE, { image, destination: imageReview.destination })}
+        handwriting={imageReview.destination.backend === 'on_device' && settings.hasHandwriting}
+        open={(image, handwriting) => invoke(IPC_CHANNELS.READING_OPEN_IMAGE,
+          { image, destination: imageReview.destination, ...(handwriting ? { handwriting } : {}) })}
         close={() => setImageReview(null)} />}
       {pendingSessionRecovery && (
         <SessionRecoveryDialog

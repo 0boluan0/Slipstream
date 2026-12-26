@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="./recrop.css">
   <link rel="stylesheet" href="./formula-viewer.css">
   <link rel="stylesheet" href="./expression-check.css">
+  <link rel="stylesheet" href="./handwriting.css">
   <link rel="stylesheet" href="./piecewise.css">
 <link rel="stylesheet" href="../../../node_modules/katex/dist/katex.min.css">
 <link rel="stylesheet" href="../reading-math/style.css">
@@ -170,26 +171,42 @@
     <section id="review" aria-labelledby="review-title" hidden>
       <h2 id="review-title" tabindex="-1">核对识别文字</h2>
       <p id="selection-destination" class="muted" hidden></p>
-      <div class="review-actions"><button id="review-retake" class="primary" hidden>重新框完整这一段</button><button id="confirm" class="primary">确认并翻译</button><button id="selection-cancel" hidden>取消</button><button id="review-image">查看截图</button><button id="review-cancel" hidden>放弃校正</button></div>
+      <div class="review-actions">
+        <button id="review-retake" class="primary" hidden>重新框完整这一段</button>
+        <button id="confirm" class="primary">确认并翻译</button>
+        <button id="selection-cancel" hidden>取消</button><button id="review-image">查看截图</button>
+        <button id="review-cancel" hidden>放弃校正</button>
+        <button id="ink-crop" data-crop-open hidden>重选</button>
+      </div>
       <details id="formula-preview"><summary>排版后的原文</summary><p id="formula-edit-hint" class="muted" role="status" hidden>点击有误的公式可定位校正；长公式可在公式上左右滚动，查看完整内容。</p><div id="source-preview"></div></details>
       <details id="source-correction"><summary>校正文字与公式</summary>
         <div id="correction-reference" hidden>
           <div class="source-caption">
             <span id="source-type">对照原始截图</span>
+            <strong id="ink-label" tabindex="-1" hidden>手写原稿</strong>
             <div id="expression-tabs" role="group" aria-label="核对公式" hidden>
               <button id="expression-paper" aria-pressed="true" aria-controls="correction-image-frame">原图</button>
               <button id="expression-typeset" aria-pressed="false" aria-controls="expression-preview">排版</button>
             </div>
-            <button id="correction-zoom" aria-pressed="false">放大</button>
+            <button id="correction-zoom" aria-pressed="false" aria-controls="correction-image-frame">放大</button>
+          </div>
+          <div id="correction-image-frame" tabindex="0" aria-label="原始截图，可滚动核对"><div id="correction-image-content"><img id="correction-image" alt="校正时对照的原始截图"><span id="formula-source-marker" aria-hidden="true" hidden></span></div></div>
+          <div id="ink-check" hidden>
+            <strong>转写草稿</strong>
+            <span id="ink-guide">请核对符号</span>
+            <button id="ink-more" aria-controls="expression-preview" hidden>继续向下 ↓</button>
+            <button id="ink-edit" aria-controls="source-editor">修改</button>
           </div>
           <div id="expression-preview" tabindex="0" aria-label="校正后的公式预览" hidden></div>
-          <div id="correction-image-frame" tabindex="0" aria-label="原始截图，可滚动核对"><div id="correction-image-content"><img id="correction-image" alt="校正时对照的原始截图"><span id="formula-source-marker" aria-hidden="true" hidden></span></div></div>
         </div>
         <p class="muted">行内用 $...$，独立公式用 $$...$$。修改后会更新排版预览。</p><label for="source-editor" class="sr-only">识别出的英文原文</label><textarea id="source-editor" lang="en" maxlength="10000" spellcheck="false"></textarea>
         <div class="review-actions"><button id="confirm-edits" class="primary">用校正内容翻译</button></div>
       </details>
     </section>
     <div id="reading-content" role="tabpanel" aria-labelledby="tab-translation" tabindex="0">
+      <button id="ink-original" aria-label="回看手写原图" aria-controls="original" hidden>
+        <span>手写原图</span><img alt="当前公式的手写原稿">
+      </button>
       <section id="figure-reading" aria-label="原图与图注" hidden>
         <button id="figure-preview" aria-label="查看完整截图"><img id="figure-image" alt="本次选区中的图与图注"></button>
         <div><strong>仅依据图注</strong><button class="text-button" id="figure-open">查看原图</button><button class="text-button" id="figure-crop" data-crop-open hidden>在原图重选</button></div>
@@ -199,6 +216,13 @@
       <div id="translation" lang="zh-CN"></div>
     </div>
     <section id="original" role="tabpanel" aria-labelledby="tab-image" tabindex="0" hidden>
+      <div id="ink-choices" hidden>
+        <div role="group" aria-label="在本机转写手写内容">
+          <span>按手写读</span>
+          <button data-ink="formula">手写公式</button><button data-ink="note">手写图文</button>
+        </div>
+        <p id="ink-result" role="status" hidden></p>
+      </div>
       <img id="source-image" alt="本次框选的原始截图">
       <div class="source-caption"><button id="formula-original" aria-controls="formula-viewer" aria-expanded="false" hidden>放大公式</button><button id="original-crop" data-crop-open hidden>在原图重选</button><span id="source-caption">原始截图</span><button id="image-zoom" aria-pressed="false">原始尺寸</button></div>
       <p id="source-text" lang="en" hidden></p>

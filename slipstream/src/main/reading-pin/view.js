@@ -519,6 +519,8 @@ function showReadingStatus() {
     labels.done = '划选原文可查词或提问';
   }
   if (state.imageReading && state.formulaStatus === 'uncertain') labels.done = '请对照截图核对';
+  if (state.handwritingDraft) labels.review = '手写识别 · 待核对';
+  if (handwrittenFormula() && !state.lookup) labels.done = '已确认手写公式';
   if (state.captionOnly) {
     labels.done = '仅依据图注 · 可对照截图';
     labels.translating = '正在翻译图注…';
@@ -527,9 +529,14 @@ function showReadingStatus() {
     ? state.formulaAreas ? '正在核对公式和文字…' : state.imageReading ? '正在读这张截图…' : '正在转写公式…' : labels[state.phase] || '';
 }
 
+function handwrittenFormula() {
+  return state?.handwriting === 'formula' && state.phase === 'done';
+}
+
 // While inspecting the pixels, use only the control attached to the image.
 function cropButton(uncertainImage) {
   if (mode === 'image') return 'original-crop';
+  if (state.handwritingDraft && state.phase === 'review') return 'ink-crop';
   if (state.canStopForCrop) return 'stop-crop';
   if (state.phase !== 'done') return 'retry-crop';
   if (state.captionOnly) return 'figure-crop';
@@ -567,7 +574,8 @@ function render(next) {
   const showOriginal = state.imageReading && state.image && mode !== 'image' && ['error', 'stopped'].includes(state.phase);
   byId('notice-image').hidden = compareFormula || mode === 'image' || (!uncertainImage && !showOriginal);
   byId('notice-crop').textContent = compareFormula ? '重选' : '在原图重选';
-  const canCrop = state.imageReading && state.image && ['done', 'partial', 'error', 'stopped'].includes(state.phase);
+  const canCrop = state.imageReading && state.image && (['done', 'partial', 'error', 'stopped'].includes(state.phase)
+    || (state.handwritingDraft && state.phase === 'review'));
   const cropAt = cropButton(uncertainImage);
   for (const action of document.querySelectorAll('[data-crop-open]')) {
     const stop = state.canStopForCrop && ['stop-crop', 'original-crop'].includes(action.id);
@@ -613,7 +621,15 @@ function render(next) {
   byId('review-title').textContent = serviceText ? '核对所选文字与处理方式'
     : state.correctionText !== null && state.correctionText !== undefined ? '校正识别文字' : state.imageReading ? '这一处没看清' : '核对识别文字';
   byId('review-cancel').hidden = state.correctionText === null || state.correctionText === undefined;
-  byId('tab-translation').textContent = state.phase === 'review' ? '核对' : '译文';
+  const asFormula = handwrittenFormula();
+  const inkPreview = byId('ink-original');
+  inkPreview.hidden = !asFormula || !state.image || Boolean(state.lookup || state.lookupNotice);
+  const inkImage = inkPreview.querySelector('img');
+  if (!asFormula) inkImage.removeAttribute('src');
+  else if (state.image && inkImage.getAttribute('src') !== state.image) inkImage.src = state.image;
+  byId('tab-translation').textContent = state.phase === 'review' ? '核对' : asFormula ? '公式' : '译文';
+  byId('tab-translation').setAttribute('aria-controls', state.phase === 'review' ? 'review' : 'reading-content');
+  byId('tab-parallel').hidden = Boolean(state.handwritingDraft || asFormula);
   byId('tab-image').hidden = !state.image;
   if (state.phase === 'review' && previousPhase !== 'review') {
     focusSourceRegion(null);
@@ -624,7 +640,8 @@ function render(next) {
     byId('source-correction').open = serviceText || expressionCheck.editing() || !byId('formula-preview').open;
     byId('source-correction').querySelector('p.muted').hidden = serviceText && !byId('formula-preview').open;
     byId('formula-preview').hidden = serviceText && !byId('formula-preview').open;
-    byId(expressionCheck.editing() ? 'source-editor' : 'review-title').focus({ preventScroll: true });
+    const target = expressionCheck.comparing() ? 'ink-label' : expressionCheck.editing() ? 'source-editor' : 'review-title';
+    if (mode !== 'image') byId(target).focus({ preventScroll: true });
   }
   byId('reading-content').hidden = state.phase === 'review' || mode === 'image';
   byId('reading-content').setAttribute('aria-labelledby', mode === 'parallel' ? 'tab-parallel' : 'tab-translation');
@@ -637,6 +654,11 @@ function render(next) {
   byId('retry').lastChild.textContent = !state.imageReading ? '重试未完成段落'
     : state.imageTextReady ? retryText : '重新读这张图';
   byId('original').hidden = mode !== 'image' || !state.image;
+  byId('ink-choices').hidden = !state.handwritingAvailable || !state.image
+    || (working && (!state.canStopForCrop || state.imageTextReady));
+  for (const option of byId('ink-choices').querySelectorAll('[data-ink]')) {
+    option.hidden = option.dataset.ink === state.handwriting;
+  }
   const figure = Boolean(state.captionOnly && state.image);
   byId('figure-reading').hidden = !figure || !byId('loading').hidden;
   if (!figure) byId('figure-image').removeAttribute('src');
@@ -650,6 +672,8 @@ function render(next) {
   byId('source-text').textContent = state.sourceText || '';
   byId('edit-source').hidden = !state.canEditSource;
   byId('edit-source').disabled = working;
+  byId('copy').title = asFormula ? '复制公式 LaTeX' : '复制完整译文';
+  byId('copy').setAttribute('aria-label', byId('copy').title);
   byId('copy').disabled = !['done', 'translating'].includes(state.phase) || !state.translation
     || !segments.length || segments.some((segment) => segment.status !== 'done');
   byId('formula-tools').hidden = !state.image || state.imageReading || (!['review', 'recognizing', 'error'].includes(state.phase) && mode !== 'image');
@@ -659,7 +683,8 @@ function render(next) {
   byId('formula-destination').hidden = !state.formulaSupported;
   byId('formula-notice').textContent = state.formulaNotice || '';
   if (state.formulaStatus) byId('formula-tools').open = true;
-  renderSegments(segments, { waitingForText, compareFormula });
+  byId('translation').toggleAttribute('data-ink-formula', asFormula);
+  renderSegments(segments, { waitingForText, compareFormula: compareFormula || asFormula });
   if (formulaViewer.linkNumbers() && !copyTimer && !state.lookup && state.phase === 'done') {
     byId('status').textContent = '点带下划线的编号核对原式';
   }
@@ -687,9 +712,10 @@ function render(next) {
     byId('clarify-compare').hidden = !clarification;
     byId('lookup-panel').toggleAttribute('data-question', clarification && state.lookupStatus !== 'error');
     byId('lookup-panel').toggleAttribute('data-asked', Boolean(clarification && lookup.question));
-    const basis = state.captionOnly ? ' · 仅依据图注' : state.image ? ' · 依据识别文字' : '';
+    const basis = state.captionOnly ? ' · 仅依据图注' : state.handwriting ? ' · 依据确认稿' : state.image ? ' · 依据识别文字' : '';
     const composing = state.lookupStatus === 'composing';
-    const scope = lookup?.originalRange ? '问选中的英文' : lookup?.quote ? '问选中的中文' : state.captionOnly ? '问这段图注' : single ? '问这一段' : `问第 ${lookup?.segmentId + 1} 段`;
+    const scope = lookup?.originalRange ? '问选中的英文' : lookup?.quote ? '问选中的中文'
+      : state.captionOnly ? '问这段图注' : asFormula ? '问这条公式' : single ? '问这一段' : `问第 ${lookup?.segmentId + 1} 段`;
     byId('lookup-title').textContent = composing ? scope
       : directed ? 'AI 回答 · 条件可能读反'
       : clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解') + basis
@@ -713,7 +739,10 @@ function render(next) {
     const lookupSegment = clarification && segments.find(segment => segment.id === lookup?.segmentId);
     limits.explanation(state, lookupSegment);
     window.renderReadingMath(byId('lookup-meaning'), state.lookupStatus === 'loading'
-      ? preview?.meaning || '正在结合这段原文解释…' : lookup?.meaning || '', { append: Boolean(preview), imageMath: imageMath(lookupSegment) });
+      ? preview?.meaning || '正在结合这段原文解释…' : lookup?.meaning || '', {
+      append: Boolean(preview), imageMath: imageMath(lookupSegment),
+      quotedFrom: state.lookupStatus === 'done' ? lookupSegment?.source : undefined,
+    });
     byId('lookup-meaning').setAttribute('aria-busy', String(state.lookupStatus === 'loading'));
     byId('meaning-label').hidden = lookup?.reference || !concept || state.lookupStatus !== 'done';
     byId('lookup-meaning').hidden = Boolean(lookup?.reference) || composing;
@@ -836,10 +865,11 @@ byId('source-editor').oninput = () => {
   renderSourcePreview();
 };
 byId('correction-zoom').onclick = () => {
+  if (expressionCheck.toggleZoom()) return;
   const zoomed = byId('correction-image-frame').classList.toggle('zoomed');
   byId('correction-zoom').setAttribute('aria-pressed', String(zoomed));
-  byId('correction-zoom').textContent = zoomed ? '适应宽度' : '放大';
-  requestAnimationFrame(expressionCheck.editing() ? expressionCheck.center : centerSourceRegion);
+  byId('correction-zoom').textContent = zoomed ? '看全' : '放大';
+  requestAnimationFrame(centerSourceRegion);
 };
 byId('recognize-formulas').onclick = async () => {
   await act('recognize-formulas', { revision: state?.revision, sendImage: true,
@@ -849,15 +879,33 @@ byId('recognize-formulas').onclick = async () => {
 byId('retry').onclick = () => act('translate', { revision: state?.revision, retryFailed: true });
 byId('review-retake').onclick = () => act('retake');
 byId('restored').querySelector('button').onclick = () => { byId('restored').hidden = true; };
-for (const id of ['figure-open', 'figure-preview', 'notice-image', 'waiting-preview']) {
+for (const id of ['figure-open', 'figure-preview', 'notice-image', 'waiting-preview', 'ink-original']) {
   byId(id).onclick = () => setMode('image', true);
 }
 byId('notice-retake').onclick = () => act('retake');
+for (const button of byId('ink-choices').querySelectorAll('[data-ink]')) {
+  button.onclick = async () => {
+    const message = byId('ink-result');
+    message.hidden = true;
+    button.disabled = true;
+    const result = await act('read-handwriting', { mode: button.dataset.ink, revision: state.revision });
+    button.disabled = false;
+    if (result?.replaced) {
+      setMode('translation', true);
+    } else {
+      message.textContent = result?.success ? '已另开一张手写卡片，原卡保留。'
+        : result?.errorCode === 'reading-card-limit' ? '请先关闭几张阅读卡片再试。'
+          : '未能转写，请检查本机手写包和阅读设置。';
+      message.hidden = false;
+    }
+  };
+}
 byId('retake').onclick = () => act('retake');
 for (const id of ['settings', 'footer-settings', 'lookup-settings']) byId(id).onclick = () => act('settings');
 byId('edit-source').onclick = async () => {
   if (state?.phase !== 'review' && !await act('review')) return;
   setMode('translation');
+  if (expressionCheck.comparing()) expressionCheck.editInk();
   byId('source-correction').open = true;
   byId('formula-preview').open = false;
   byId('source-editor').focus({ preventScroll: true });
@@ -872,6 +920,7 @@ byId('review-cancel').onclick = async () => {
   const correction = expressionCheck.editing();
   if (!await act('cancel-review')) return;
   setMode('translation');
+  if (expressionCheck.resetDraft()) return;
   if (correction) document.querySelector('.correct-expression:not([hidden])')?.focus({ preventScroll: true });
 };
 byId('lookup-close').onclick = dismissLookup;
@@ -903,7 +952,7 @@ byId('copy').onclick = async () => {
   if (await act('copy')) {
     clearTimeout(copyTimer);
     comparison.allowPaging(false);
-    byId('status').textContent = '已复制译文';
+    byId('status').textContent = handwrittenFormula() ? '已复制公式' : '已复制译文';
     copyTimer = setTimeout(() => { copyTimer = null; if (state) render(state); }, 1800);
   }
 };
@@ -926,7 +975,7 @@ byId('larger').onclick = () => changeFont(1);
 document.querySelectorAll('[role="tab"]').forEach((button) => {
   button.onclick = () => setMode(button.dataset.mode);
   button.onkeydown = (event) => {
-    const modes = state?.image ? ['translation', 'parallel', 'image'] : ['translation', 'parallel'];
+    const modes = Array.from(document.querySelectorAll('.tabs [role="tab"]:not([hidden])'), tab => tab.dataset.mode);
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     const index = event.key === 'Home' ? 0 : event.key === 'End' ? modes.length - 1
@@ -968,6 +1017,7 @@ document.addEventListener('keydown', (event) => {
   else if (event.key === 'Escape') {
     event.preventDefault();
     if (byId('processing-info').open) byId('processing-info').open = false;
+    else if (expressionCheck.exitZoom()) return;
     else if (!byId('selection-bar').hidden) clearSelection();
     else if (state?.lookup || state?.lookupNotice) dismissLookup();
     else if (!formulaViewer.escape()) act('close');

@@ -1143,6 +1143,7 @@ function getSafeSettings() {
     macSelectionAvailable: macSelection?.available === true,
     localReaderSupported: !uiFixtureMode.enabled && require('./local-reader/pack').supported,
     hasLocalReader: !uiFixtureMode.enabled && require('./local-reader/pack').packPresent(),
+    hasHandwriting: !uiFixtureMode.enabled && require('./local-reader/pack').handwritingPresent(),
     runtimeStatus: { ...persistentRuntimeStatus },
   };
 }
@@ -3050,6 +3051,8 @@ app.on('ready', () => {
     performOCR: OCRService.performReadingOCR,
     processReadingText: LLMService.processReadingText,
     readScreenshot: LLMService.readScreenshot,
+    readHandwriting: input => require('./local-reader/reader').readHandwriting(input),
+    handwritingAvailable: () => !uiFixtureMode.enabled && require('./local-reader/pack').handwritingPresent(),
     recognizeReadingFormulas: LLMService.recognizeReadingFormulas,
     requestCapturePermission: requestScreenRecordingAccessForCapture,
     canCapture: () => !app.isQuitting && !captureRequestInFlight

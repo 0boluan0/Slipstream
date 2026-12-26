@@ -43,7 +43,8 @@ window.createReadingProgress = function createReadingProgress() {
       timer = setInterval(tick, 1000);
     }
     const stage = state.phase === 'recognizing'
-      ? state.formulaAreas?.boxes.length ? '正在核对公式' : state.imageReading ? '正在读图' : '正在转写公式'
+      ? state.handwriting ? '正在转写手写稿'
+        : state.formulaAreas?.boxes.length ? '正在核对公式' : state.imageReading ? '正在读图' : '正在转写公式'
       : state.phase === 'ocr' ? '正在识别文字'
         : state.phase === 'explaining' ? '正在解释'
           : state.phase === 'waiting' ? '准备翻译' : state.captionOnly ? '正在翻译图注' : '正在翻译';
