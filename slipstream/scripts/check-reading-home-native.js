@@ -365,6 +365,10 @@ app.whenReady().then(async () => {
   assert.equal(main.isVisible(), false, 'cancel must not unhide an already hidden window');
   console.log('Hidden capture reached the native handler in', Date.now() - began, 'ms');
   await showHome();
+  await until(() => js('document.activeElement === document.querySelector("textarea")'), 'ready to paste after cancelled capture');
+  await js('document.querySelector(".reading-capture-primary").focus(); document.activeElement.click()');
+  await until(() => screenRequests === 2, 'keyboard capture request');
+  await until(() => js('document.activeElement === document.querySelector("textarea")'), 'return typing focus after permission recovery');
   assert.equal(pins.openText('Correlation does not imply causation.').success, true);
   assert.equal(main.isVisible(), false, 'reading hides the home window');
   await until(() => js('document.visibilityState === "hidden"'), 'hidden reading home visibility');

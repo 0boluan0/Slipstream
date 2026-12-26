@@ -16,7 +16,7 @@ pasted / copied English ──────────────────�
                                local Markdown card store ↔ card-box window
 ```
 
-`reading-pins.js` owns independent native windows, source revision, per-window cancellation and temporary state. The trusted main-window IPC exposes `reading:open-text` and `reading:library-open`; screenshot capture uses the same reading manager. Text capture bypasses screen permission and OCR. Window-specific sandboxed preloads accept only their bounded actions.
+`reading-pins.js` owns independent native windows, source revision, per-window cancellation and temporary state. The trusted main-window IPC exposes `reading:open-text`, `reading:open-image` and `reading:library-open`; screenshot capture uses the same reading manager. Text capture bypasses screen permission and OCR. Window-specific sandboxed preloads accept only their bounded actions.
 
 After the user completes the built-in image-and-text trial and enables professional screenshot reading, `reading-image.js` sends only the selected image to the configured service for transcription. Translation and optional explanations use the same service configuration. The home screen and reading card disclose the destination. On macOS, configurations that retain local OCR use Apple Vision plus bundled formula models before sending recognized text for translation; explicit cloud formula re-recognition separately discloses its image transfer. Windows screenshot reading requires enabled image reading and does not run the macOS OCR helpers. Local endpoint configuration does not establish that the compatible service itself stays offline.
 
@@ -31,6 +31,13 @@ After the user completes the built-in image-and-text trial and enables professio
 `reading-reference-store.js` persists explicitly retained definitions and reading associations. On macOS, the foreground document window can supply a hashed source key for a user-selected reading; its title can become the suggested name when the user creates a reading. Raw window titles and PDF paths are not persisted as association fields. Temporary selections and unsaved definitions remain in memory.
 
 The shared provider, credential, IPC, storage recovery, and endpoint checks remain in force. The provider readiness probe and restored historical results still use the compatibility pipeline below.
+
+## Next preview
+
+- `reading-clarification.js` resolves questions against one completed card segment. The main process reconstructs the actual source, translation and selected range. The renderer can submit coordinates and a bounded question. It displays the stored source on demand independently of the answer. The card owns cancellation, source revision, configuration generation and a bounded cache. Partial output cannot be saved as a finished explanation.
+- `ReadingImageReview.jsx` works with local pixels until confirmation. The main process validates the current destination, PNG and decoded dimensions in `reading-image-input.js`. Clipboard monitoring is text only. Explicit reads may preview an image when the clipboard has no text and image reading is enabled.
+- `local-reader/` owns a separate optional Apple silicon pack. The main process checks a fixed manifest, downloads into a temporary directory and verifies hashes before installation and server launch. It runs one offline inference process on a private Unix socket with a minimal environment. Individual requests own their abort signals. The worker shuts down after idle or when the parent pipe closes. Matching high-confidence native text readings may skip visual inference for plain prose. Formula disagreement still requires review.
+- `next-main.js` separates local application settings and session data from the stable Mac app. Documents remain shared. `build:next` creates a local ad hoc bundle. The GitHub source preview can publish a checked Git archive and checksum only. Public Mac installers require the existing Developer ID and notarization checks.
 
 ## Compatibility action workspace (frozen)
 

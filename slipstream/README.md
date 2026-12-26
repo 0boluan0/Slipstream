@@ -4,6 +4,12 @@
 
 [产品首页](../README.md) · [English](../README.en.md) · [产品规格](../SPEC.md) · [阅读功能说明](../docs/reading-pins.md)
 
+## Next 源码预览
+
+[本机安装、快捷键、隐私与限制](../docs/next.md) · Mac 本机包使用独立的 `com.slipstream.next` 身份，沿用文稿目录。完成下方依赖与公式模型安装后，在干净的 Git 检出中运行 `npm run build:next`。生成的临时签名 DMG 仅供本机使用，公开分发仍按签名、公证和双端配对流程进行。
+
+Apple 芯片和 macOS 14+ 可在设置中下载约 3 GB 的本机阅读包，或运行 `npm run setup:on-device`。通过内置试读后启用。开发集可运行 `npm run eval:on-device -- clarifications`，实际回答需单独评判。见[评测说明](eval/README.md)。
+
 ## 环境与启动
 
 - macOS 12+
@@ -24,7 +30,7 @@ npm run dev
 
 无需配置服务即可查看界面：运行 `npm run dev:ui-fixture`。默认打开数学阅读首页，载入试读后可查看中文、公式和概念解释；界面明确标注固定回复，不连接模型。该预览使用临时目录，不读取实际剪贴板或截图。
 
-安装包自带本地公式 OCR，无需用户安装 Python 或下载模型。源码构建需先下载固定摘要的模型；模型许可见 `licenses/`，实现说明见[公式识别说明](../docs/local-formula-ocr.md)。
+Mac 安装包自带本地公式 OCR，无需用户安装 Python 或单独下载公式模型。这些模型与可选的本机阅读包用途不同。源码构建需先下载固定摘要的模型；模型许可见 `licenses/`，实现说明见[公式识别说明](../docs/local-formula-ocr.md)。
 
 ## 核心模块
 

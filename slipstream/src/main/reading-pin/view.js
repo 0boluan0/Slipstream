@@ -221,6 +221,21 @@ function createSegment(segment) {
   return node;
 }
 
+function compareClarification(open) {
+  const button = byId('clarify-compare'), source = byId('clarify-source');
+  const segment = open && state.lookup?.kind === 'clarification'
+    && state.segments.find(item => item.id === state.lookup.segmentId);
+  // The passage is already on the card. This comparison never waits on,
+  // re-requests or quotes a provider's answer.
+  button.setAttribute('aria-expanded', String(Boolean(segment)));
+  button.textContent = segment ? '收起原文' : '对照原文';
+  source.hidden = !segment;
+  if (segment) {
+    window.renderReadingMath(source, segment.source);
+    source.scrollTop = byId('lookup-panel').scrollTop = 0;
+  } else window.renderReadingMath(source, '');
+}
+
 function requestLookup(selection) {
   lookupRequest += 1;
   if (!byId('lookup-panel').contains(document.activeElement)) {
@@ -234,6 +249,7 @@ function requestLookup(selection) {
   lookupReveal = { request: lookupRequest, quote, scheduled: false };
   byId('lookup-panel').scrollTop = 0;
   byId('lookup-evidence').open = false;
+  compareClarification(false);
   lastRequest = selection;
   byId('clarify-question').value = '';
   byId('selection-bar').hidden = true;
@@ -473,7 +489,9 @@ function render(next) {
   const lookup = state.lookup;
   byId('lookup-panel').hidden = !lookup && !state.lookupNotice;
   if (lookup || state.lookupNotice) {
-    if (!previousLookup || previousLookup.quote !== lookup?.quote) {
+    if (!previousLookup || previousLookup.quote !== lookup?.quote || previousLookup.segmentId !== lookup?.segmentId
+      || previousLookup.question !== lookup?.question || (previousLookup.kind === 'clarification' && lookup?.kind !== 'clarification')) {
+      compareClarification(false);
       byId('lookup-panel').scrollTop = 0;
       byId('lookup-evidence').open = false;
     }
@@ -481,7 +499,8 @@ function render(next) {
     const concept = lookup?.kind === 'concept' || (!clarification && lookup?.kind !== 'translation'
       && (lookup?.reference || lookup?.localCard || ['defined', 'contextual', 'general', 'unverified'].includes(lookup?.basis)
         || (lookup?.contextual ?? (!lookup?.meaning && state.explainSupported))));
-    byId('lookup-title').textContent = clarification ? (lookup.question ? '关于这段的追问' : lookup.quote ? '这句话在说什么' : '这一段在说什么')
+    byId('clarify-compare').hidden = !clarification;
+    byId('lookup-title').textContent = clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解')
       : lookup?.reference ? '本文定义 · 本地速查' : lookup?.localCard ? '已存卡片 · 本地解释'
       : concept ? '术语与词句解释' : '词句翻译';
     const quote = lookup?.reference ? window.readingReferences.symbolText(lookup.quote) : lookup?.question || lookup?.quote || '';
@@ -507,10 +526,9 @@ function render(next) {
     byId('lookup-note').hidden = Boolean(lookup?.reference);
     window.renderReadingMath(byId('lookup-note'), lookup?.note || '');
     byId('note-label').hidden = lookup?.reference || !lookup?.note;
-    const showEvidence = (showBasis || clarification) && Boolean(lookup?.sourceQuote);
+    const showEvidence = showBasis && Boolean(lookup?.sourceQuote);
     byId('lookup-evidence').hidden = !showEvidence;
-    byId('lookup-evidence').querySelector('summary').textContent = clarification ? '对照本段原文'
-      : lookup?.basis === 'defined' ? '查看原文定义句' : '查看相关原文';
+    byId('lookup-evidence').querySelector('summary').textContent = lookup?.basis === 'defined' ? '查看原文定义句' : '查看相关原文';
     window.renderReadingMath(byId('lookup-evidence-quote'), showEvidence ? lookup.sourceQuote : '');
     byId('lookup-notice').hidden = !state.lookupNotice && !preview;
     byId('lookup-notice').textContent = state.lookupNotice || (preview ? '正在继续生成…' : '');
@@ -610,6 +628,7 @@ byId('edit-source').onclick = async () => {
 byId('review-image').onclick = () => setMode('image');
 byId('review-cancel').onclick = async () => { if (await act('cancel-review')) setMode('translation'); };
 byId('lookup-close').onclick = dismissLookup;
+byId('clarify-compare').onclick = () => compareClarification(byId('clarify-source').hidden);
 byId('save-term').onclick = () => act(state?.saveStatus === 'saved' ? 'library' : 'save-term');
 byId('library').onclick = () => act('library');
 byId('lookup-retry').onclick = () => lastRequest && requestLookup(lastRequest);

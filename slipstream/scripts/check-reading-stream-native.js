@@ -139,8 +139,14 @@ app.whenReady().then(async () => {
   const paragraph = await jobAt('clarify', 0);
   assert.equal(paragraph.options.text, source.trim());
   assert.equal(paragraph.options.focus, undefined);
+  assert.equal(await dom(reader, "document.querySelector('#lookup-title').innerText"), 'AI 讲解');
+  await click(reader, 'clarify-compare');
+  assert.equal(await dom(reader, "document.querySelector('#clarify-source').innerText"), source.trim(),
+    'the local excerpt can be compared before the provider returns');
   paragraph.options.onPreview({ lookup: { kind: 'clarification', quote: '', meaning: '先看条件。' } });
   await until(async () => (await dom(reader, "document.querySelector('#lookup-meaning').textContent")) === '先看条件。', 'paragraph preview');
+  assert.equal(await dom(reader, "document.querySelector('#clarify-source').hidden"), false,
+    'preview does not close the reader’s comparison');
   await select(reader, '给定变量', '.translation-paragraph');
   assert.equal(await dom(reader, "document.querySelector('#selection-bar').hidden"), false);
   await click(reader, 'lookup-selection');
@@ -155,7 +161,10 @@ app.whenReady().then(async () => {
   assert.equal(await act(reader, 'save-term'), false);
   assert.equal(await act(reader, 'reference-draft'), false);
   assert.equal(saves.length, 0);
-  assert.equal(await dom(reader, "document.querySelector('#lookup-evidence-quote').textContent"), source.trim());
+  assert.equal(await dom(reader, "document.querySelector('#clarify-source').hidden"), true);
+  assert.equal(await dom(reader, "document.querySelector('#lookup-evidence').hidden"), true, 'no duplicate quote');
+  await click(reader, 'clarify-compare');
+  assert.equal(await dom(reader, "document.querySelector('#clarify-source').textContent"), source.trim());
   await dom(reader, `(() => {
     const input = document.getElementById('clarify-question');
     input.value = '是已知的吗？';
@@ -164,6 +173,8 @@ app.whenReady().then(async () => {
   const followup = await jobAt('clarify', 2);
   assert.equal(followup.options.question, '是已知的吗？');
   assert.deepEqual(followup.options.focus, phrase.options.focus);
+  assert.equal(await dom(reader, "document.getElementById('clarify-compare').getAttribute('aria-expanded')"), 'false',
+    'a new question on the same selection starts at the answer without carrying the old expanded detail');
   followup.reject(new Error('reading-invalid-output'));
   await until(async () => (await state(reader)).lookupStatus === 'error', 'failed follow-up');
   assert.equal(await dom(reader, "document.getElementById('clarify-question').value"), '是已知的吗？',

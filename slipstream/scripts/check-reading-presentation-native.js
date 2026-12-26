@@ -22,11 +22,41 @@ const js = code => win.webContents.executeJavaScript(code);
 async function until(code, label) {
   const end = Date.now() + 10000;
   while (Date.now() < end) { if (await js(code)) return; await pause(40); }
-  throw new Error(`Timed out: ${label}`);
+  const active = await js(`Array.from(document.querySelectorAll('.help-tip__trigger')).map(t => ({
+    name: t.getAttribute('aria-label'), focus: document.activeElement === t, hover: t.matches(':hover'),
+    open: t.hasAttribute('aria-describedby') }))`);
+  throw new Error(`Timed out: ${label} ${JSON.stringify(active)}`);
 }
 async function paint() {
   await js('document.fonts.ready');
   await js('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+}
+let pointer;
+function movePointer(point) {
+  pointer = point;
+  win.webContents.sendInputEvent({ type: 'mouseMove', ...point });
+}
+async function presentHome() {
+  win.show();
+  // macOS activation can deliver an initial focus followed by a blur on
+  // launch. element.focus() then sets activeElement without a focus event,
+  // and synthetic mouse movement is lost. Establish foreground ownership
+  // before any pointer or keyboard assertions, never retry a failed action.
+  const end = Date.now() + 6000;
+  while (Date.now() < end) {
+    if (!win.isFocused()) win.focus();
+    win.webContents.focus();
+    await paint();
+    if (win.isFocused() && await js('document.hasFocus()')) {
+      await pause(180);
+      if (win.isFocused() && await js('document.hasFocus()')) {
+        movePointer({ x: 10, y: 10 });
+        await paint();
+        return;
+      }
+    }
+  }
+  throw new Error('Could not focus the native presentation window');
 }
 async function shot(name) {
   if (!output) return;
@@ -62,6 +92,12 @@ app.whenReady().then(async () => {
   win = new BrowserWindow({ width: 520, height: 680, minWidth: 400, minHeight: 400, frame: false, show: false,
     webPreferences: { preload: path.join(__dirname, '../preload.js'), sandbox: true,
       contextIsolation: true, nodeIntegration: false } });
+  // Real OS cursor updates can arrive between sendInputEvent and the
+  // next frame, even without any user motion on macOS. Isolate the test
+  // pointer from the physical one. Inspection mode remains interactive.
+  if (!inspect) win.webContents.on('before-mouse-event', (event, mouse) => {
+    if (mouse.x !== pointer?.x || mouse.y !== pointer?.y) event.preventDefault();
+  });
   win.webContents.session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: /^https?:/u.test(details.url) }));
   const entry = path.join(__dirname, '../dist/renderer/index.html');
   const report = [];
@@ -70,7 +106,7 @@ app.whenReady().then(async () => {
     settings.setupMode = 'full';
     await win.loadFile(entry);
     await until('Boolean(document.querySelector(".reading-capture-primary"))', 'home');
-    win.show(); win.focus(); win.webContents.sendInputEvent({ type: 'mouseMove', x: 10, y: 10 }); await paint();
+    await presentHome();
     const home = await js(`(() => {
       const k = getComputedStyle(document.querySelector('.reading-capture-primary kbd'));
       const header = document.querySelector('.app-header');
@@ -96,12 +132,34 @@ app.whenReady().then(async () => {
         const r = document.querySelector('.help-tip__trigger').getBoundingClientRect();
         return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
       })()`);
-      win.webContents.sendInputEvent({ type: 'mouseMove', ...point });
+      movePointer(point);
       await until('document.querySelector(".help-tip__trigger").hasAttribute("aria-describedby")', 'pointer explanation');
       assert.equal(await js('document.querySelectorAll("[role=tooltip]:not([hidden])").length'), 1,
         'hovering another tip replaces the previous keyboard tip');
       await shot(`${theme}-home-help.png`);
-      win.webContents.sendInputEvent({ type: 'mouseMove', x: 70, y: 80 });
+      // The tip is a portal. Moving into it must preserve the explanation,
+      // leaving the trigger and the portal must close it. Use actual hit
+      // targets after layout instead of an arbitrary point in the title area.
+      for (const selector of ['[role=tooltip]:not([hidden])', '.reading-capture-primary']) {
+        await paint();
+        const target = await js(`(() => {
+          const e = document.querySelector('${selector}');
+          const r = e.getBoundingClientRect();
+          const x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2);
+          if (!e.contains(document.elementFromPoint(x, y))) return null;
+          window.pointerReached = false;
+          e.addEventListener('pointermove', () => { window.pointerReached = true; }, { once: true });
+          return { x, y };
+        })()`);
+        assert(target, `visible pointer destination: ${selector}`);
+        movePointer(target);
+        await until('window.pointerReached', `mouse reached ${selector}`);
+        if (selector.startsWith('[')) {
+          await paint();
+          assert(await js('document.querySelector(".help-tip__trigger").hasAttribute("aria-describedby")'),
+            'the explanation stays open while moving into it');
+        }
+      }
       await until('!document.querySelector("[role=tooltip]:not([hidden])")', 'mouseleave dismissal');
       await js('document.querySelector(".help-tip__trigger").focus()');
       await until('Boolean(document.querySelector("[role=tooltip]:not([hidden])"))', 'keyboard help');
@@ -148,7 +206,7 @@ app.whenReady().then(async () => {
     settings.setupMode = 'unconfigured';
     await win.loadFile(entry);
     await until('Boolean(document.querySelector("#setup-title"))', 'setup');
-    win.webContents.sendInputEvent({ type: 'mouseMove', x: 10, y: 10 }); await paint();
+    movePointer({ x: 10, y: 10 }); await paint();
     const setup = await js(`(() => { const e = document.querySelector('.setup-window-header'); return { dragRegion: e ? getComputedStyle(e).webkitAppRegion : null }; })()`);
     report.push({ theme, setup });
     await shot(`${theme}-setup${before ? '-before' : ''}.png`);

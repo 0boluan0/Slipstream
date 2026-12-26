@@ -2297,6 +2297,9 @@ export default function FloatingPanel({
       if (screenshot?.cancelled) {
         settleFailedScreenshotCancellation(token);
         if (!restoreLastGood()) {
+          // The capture button unmounted while waiting. Restore typing focus
+          // on the next visible idle frame, unless another control owns it.
+          initialCaptureFocusPendingRef.current = true;
           setError(null);
           setStatus(STATUS.IDLE);
           setWindowMode('capture');

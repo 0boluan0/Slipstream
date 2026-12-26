@@ -83,7 +83,10 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
 #selection-bar button { font-size: 12px; }
 #lookup-panel { border-top: 1px solid var(--line); background: var(--soft); padding: 10px 22px 17px; max-height: 48vh; overflow: auto; flex-shrink: 0; }
 .lookup-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; position: sticky; top: -10px; z-index: 1; background: var(--soft); }
-#lookup-title { color: var(--muted); font-size: 12px; }
+#lookup-title { color: var(--muted); font-size: 12px; margin-right: auto; }
+#clarify-compare { font-size: 12px; min-height: 30px; padding: 3px; }
+#clarify-source { font: calc(var(--reading-size) - 1px)/1.55 Georgia, serif; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--english); padding: 8px 10px; border-left: 2px solid var(--accent); background: var(--paper); margin: 0 0 10px; max-height: 18vh; overflow: auto; }
+@media (max-width: 214px) { .lookup-heading { flex-wrap: wrap; gap: 2px; position: static; } #clarify-source { max-height: 6em; } }
 #lookup-quote { margin: 0 0 8px; color: var(--accent); font: var(--reading-size)/1.6 Georgia, serif; overflow-wrap: anywhere; white-space: pre-wrap; }
 #lookup-basis { margin: 4px 0 6px; font-size: 11px; }
 .lookup-label { font-size: 10px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
