@@ -103,6 +103,12 @@ function createImageReader(processBackend, { nativeImage = require('electron').n
       || !Array.isArray(value.uncertain) || value.uncertain.length > 20
       || value.uncertain.some(item => typeof item !== 'string' || item.length > 300)) throw new Error('reading-image-invalid-output');
     const text = value.source.trim();
+    // A model can serialize an empty array/object into the source field.
+    // Do not translate or cache it as a real excerpt. Explicit corrections
+    // and delimited mathematical symbols are still valid.
+    if (transcribedText === undefined && /^(?:(?:\[\s*\]|\{\s*\}|"\s*")\s*)+$/u.test(text)) {
+      throw new Error('reading-image-no-text');
+    }
     if (firstInvalidMathDelimiter(text) || firstBareFontCommand(text)) throw new Error('reading-image-math-mismatch');
     if (!value.uncertain.length) onTranscription?.(text);
     if (isMathOnly(text)) return { text, translation: text, uncertain: value.uncertain, terms: [], references: [] };

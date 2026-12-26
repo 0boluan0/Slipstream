@@ -34,7 +34,10 @@
   </div>
   <main id="scroll-area">
     <p id="notice" role="alert" hidden></p>
-    <button id="notice-retake" class="primary" hidden>重新框完整这一段</button>
+    <div id="notice-tools" hidden>
+      <button id="notice-image">对照截图</button><button id="notice-retake" hidden>重新框选</button>
+      <details id="notice-detail" hidden><summary>查看疑点</summary><p id="notice-issues"></p></details>
+    </div>
     <section id="reference-content" aria-label="本文速查" hidden>
       <div class="reference-intro"><h2>本文速查</h2><p class="muted">记住本文的符号与约定，下次接着读。</p></div>
       <div id="reference-welcome"><p class="muted">为正在读的论文或章节开一份速查。同一文档的截图可以继续使用。</p><button id="paper-create" class="primary">新建阅读</button></div>

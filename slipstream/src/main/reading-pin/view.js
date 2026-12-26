@@ -421,6 +421,7 @@ function render(next) {
   if (state.explainSupported && segments.length && !state.lookup && mode !== 'image') {
     labels.done = mode === 'translation' ? '选中中文追问 · 展开原文查词' : '选中英文查词 · 选中中文追问';
   }
+  if (state.imageReading && state.formulaStatus === 'uncertain') labels.done = '请对照截图核对';
   if (!copyTimer) byId('status').textContent = state.phase === 'recognizing'
     ? state.imageReading ? '正在读这张截图…' : '正在转写公式…' : labels[state.phase] || '';
   byId('card-label').textContent = state.collapsed ? '双击展开' : '阅读';
@@ -431,8 +432,19 @@ function render(next) {
   byId('collapse').querySelector('img').src = state.collapsed ? './icons/ArrowsOutSimple.svg' : './icons/Minus.svg';
   byId('notice').hidden = !state.notice;
   byId('notice').textContent = state.notice || '';
-  byId('notice-retake').hidden = !state.imageReading || state.formulaStatus !== 'uncertain';
+  const uncertainImage = state.imageReading && state.formulaStatus === 'uncertain' && state.phase === 'done';
+  const showOriginal = state.imageReading && state.image && mode !== 'image' && state.phase === 'error';
+  byId('notice-tools').hidden = !uncertainImage && !showOriginal;
+  byId('notice-image').hidden = mode === 'image';
+  byId('notice-retake').hidden = !uncertainImage;
   byId('notice-retake').disabled = working;
+  byId('notice-detail').hidden = !uncertainImage || !state.formulaNotice || state.notice?.includes(state.formulaNotice);
+  if (byId('notice-issues').textContent !== (state.formulaNotice || '')) {
+    byId('notice-detail').open = false;
+    byId('notice-issues').textContent = state.formulaNotice || '';
+  }
+  byId('notice-retake').textContent = byId('retake').textContent = state.importedImage ? '回首页换图' : '重新框选';
+  byId('review-retake').textContent = state.importedImage ? '回首页换图' : '重新框完整这一段';
   const originalDestination = state.imageSent && !state.imageReading
     ? `${(state.destination || '').replace('截图留在本机。', '')}本次已请求将截图发送到 DeepSeek 识别公式。`
     : state.destination || '截图文字识别在本机完成';
@@ -614,6 +626,7 @@ byId('recognize-formulas').onclick = async () => {
 };
 byId('retry').onclick = () => act('translate', { revision: state?.revision, retryFailed: true });
 byId('review-retake').onclick = () => act('retake');
+byId('notice-image').onclick = () => setMode('image', true);
 byId('notice-retake').onclick = () => act('retake');
 byId('retake').onclick = () => act('retake');
 for (const id of ['settings', 'footer-settings', 'lookup-settings']) byId(id).onclick = () => act('settings');

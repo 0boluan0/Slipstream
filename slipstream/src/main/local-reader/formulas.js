@@ -12,7 +12,7 @@ function sameTokens(left, right) {
 
 // Only add a delimiter around the exact printed characters. Spacing between
 // tokens may differ, but a digit, font command, or subscript never may.
-function locate(text, wanted, items, existing) {
+function locate(text, wanted, items, existing, count) {
   if (wanted.length < 2 || wanted.length > 500) return null;
   const matches = [];
   for (let i = 0; i <= items.length - wanted.length; i++) {
@@ -24,10 +24,10 @@ function locate(text, wanted, items, existing) {
       || /[\\\p{L}\d_^$]/u.test(text[start - 1] || '')
       || /[\p{L}\d_^$]/u.test(text[end] || '')
       || /[$\n]/u.test(text.slice(start, end))) continue;
+    if (matches.length >= count || start < (matches.at(-1)?.end || 0)) return null;
     matches.push({ start, end });
-    if (matches.length > 1) return null;
   }
-  return matches[0];
+  return matches.length === count ? matches : null;
 }
 
 function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
@@ -40,6 +40,7 @@ function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
   const items = tokens(source);
   const additions = [];
   let mismatch = false;
+  const missing = new Map();
   for (const formula of formulas) {
     const wanted = tokens(formula.latex);
     const matched = available.findIndex(item => sameTokens(wanted, item));
@@ -49,9 +50,20 @@ function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
       available.splice(matched, 1);
       continue;
     }
-    const place = !risky && locate(source, wanted, items, [...ranges, ...additions]);
-    if (place) additions.push({ ...place, delimiter: formula.display ? '$$' : '$' });
-    else mismatch = true;
+    const key = JSON.stringify(wanted.map(token => token[0]));
+    const delimiter = formula.display ? '$$' : '$';
+    const group = missing.get(key) || { wanted, delimiter, count: 0 };
+    group.count++;
+    if (risky || group.delimiter !== delimiter) group.blocked = true;
+    missing.set(key, group);
+  }
+  // Count exact repeat occurrences after consuming existing delimited expressions.
+  // Resolve larger expressions first so a repeated sub-expression cannot mark
+  // the middle of a longer, independently recognized equation.
+  for (const group of [...missing.values()].sort((a, b) => b.wanted.length - a.wanted.length)) {
+    const positions = !group.blocked && locate(source, group.wanted, items, [...ranges, ...additions], group.count);
+    if (!positions) mismatch = true;
+    else for (const place of positions) additions.push({ ...place, delimiter: group.delimiter });
   }
   // Standalone TeX glyphs are otherwise displayed as literal backslashes.
   for (const hit of source.matchAll(/(?<![\\$\w])\\(?:var)?(?:alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega)(?![\w^{}$])/giu)) {

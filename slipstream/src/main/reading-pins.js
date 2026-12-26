@@ -1055,6 +1055,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     // Like pasted text, an image has no frontmost-window association.
     void loadReferences();
     const pin = createPin(image);
+    pin.view.importedImage = true;
     const main = getMainWindow();
     if (main && !main.isDestroyed()) {
       pin.focusOnOpen = main.isFocused?.();
@@ -1405,8 +1406,13 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const segment = { id: 0, start: 0, end: result.text.length, source: result.text,
         translation: result.translation, status: 'done', error: '', terms: result.terms || [],
         termsStatus: result.termsStatus || 'ready', referenceCandidates: pin.view.paperId === paperId ? result.references || [] : [] };
+      // Keep long technical findings accessible without burying the passage.
+      const detail = pin.imageUncertain.join('\n');
+      const short = detail.length <= 32 && !/[\\_$\n{}]/u.test(detail) && /[\u3400-\u9fff]/u.test(detail);
+      const hint = short ? '有地方没看清。' + detail : '有些文字或符号没看清，请对照原图核对。';
       update(pin, { sourceText: result.text, translation: result.translation, segments: [segment], phase: 'done',
-        notice: edgeNotice || (result.uncertain?.length ? `有一处没看清：${result.uncertain.join('；')}。这里仅显示读清的内容，可重新框完整这一段。` : '') });
+        formulaStatus: detail || edgeNotice ? 'uncertain' : '', formulaNotice: detail,
+        notice: edgeNotice || (detail ? hint : '') });
     };
     try {
       const result = await readScreenshot({ image: pin.view.image, settingsSnapshot: configuration.settings, transcribedText, transcribedUncertain,
@@ -1427,13 +1433,6 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         update(pin, { phase: 'error', notice: '这张图包含 Slipstream 自己的界面。请回到原文，再框选要读的英文。' });
         return false;
       }
-      if (edgeNotice || result.uncertain.length) {
-        publishResult(result);
-        update(pin, {
-          formulaStatus: 'uncertain', formulaNotice: result.uncertain.join('；'),
-          notice: edgeNotice || `有一处没看清：${result.uncertain.join('；')}。这里仅显示读清的内容，可重新框完整这一段。` });
-        return true;
-      }
       publishResult(result); return true;
     } catch (error) {
       if (!active()) return false;
@@ -1451,13 +1450,15 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         return false;
       }
       update(pin, { phase: 'error', segments: pin.view.segments.filter(segment => segment.status === 'done'),
-        notice: error?.message === 'reading-image-math-mismatch'
-        ? '这次译文的公式未通过核对，已停止显示。原图保留在“截图”中；请重试，或重新框选这一小段。'
-        : error?.message === 'reading-symbol-role-mismatch'
-          ? '这次结果中的数学含义未通过核对，已停止显示。原图保留在“截图”中，请重试。'
-          : error?.message === 'reading-image-invalid-output' || error instanceof SyntaxError
-            ? '这张图没有读完整，原图已保留。请重试，或重新框选清晰的一段英文。'
-            : classifyError(error, configuration.settings.activeBackend) });
+        notice: error?.message === 'reading-image-no-text'
+        ? '没有读出可靠的文字。请查看原图，或把图注和附近几行说明一起选进来。'
+          : error?.message === 'reading-image-math-mismatch'
+            ? '这次译文的公式未通过核对，已停止显示。原图保留在“截图”中，请重试或重新框选。'
+            : error?.message === 'reading-symbol-role-mismatch'
+              ? '这次结果中的数学含义未通过核对，已停止显示。原图保留在“截图”中，请重试。'
+              : error?.message === 'reading-image-invalid-output' || error instanceof SyntaxError
+                ? '这张图没有读完整，原图已保留。请重试，或重新框选清晰的一段英文。'
+                : classifyError(error, configuration.settings.activeBackend) });
       return false;
     } finally { if (pin.controller === controller) pin.controller = null; }
   }
@@ -1608,7 +1609,21 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       else void process(pin, action, payload);
       return true;
     }
-    if (action === 'retake') { void capture().then((result) => { if (result.pinned && alive(pin)) close(pin); }); return true; }
+    if (action === 'retake') {
+      if (pin.view.importedImage) {
+        // A pasted crop does not grant access to the desktop or to pixels
+        // outside the submitted image. Leave it open while choosing another.
+        const home = getMainWindow();
+        if (!home || home.isDestroyed()) return false;
+        yieldToUtility(pin);
+        if (home.isMinimized()) home.restore();
+        home.show();
+        home.focus();
+        return true;
+      }
+      void capture().then((result) => { if (result.pinned && alive(pin)) close(pin); });
+      return true;
+    }
     if (action === 'settings') { yieldToUtility(pin); onOpenSettings(); return true; }
     throw new Error('Unsupported reading action');
   });

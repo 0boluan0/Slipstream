@@ -7,6 +7,7 @@ const path = require('node:path');
 const { app, BrowserWindow, ipcMain, nativeTheme } = require('electron');
 const before = process.argv.includes('--before');
 const inspect = process.argv.includes('--inspect');
+const offscreen = !inspect && !process.argv.includes('--onscreen');
 const outputIndex = process.argv.indexOf('--output');
 const output = outputIndex < 0 ? null : path.resolve(process.argv[outputIndex + 1]);
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-presentation-'));
@@ -22,41 +23,26 @@ const js = code => win.webContents.executeJavaScript(code);
 async function until(code, label) {
   const end = Date.now() + 10000;
   while (Date.now() < end) { if (await js(code)) return; await pause(40); }
+  const focused = await js('document.hasFocus()');
   const active = await js(`Array.from(document.querySelectorAll('.help-tip__trigger')).map(t => ({
     name: t.getAttribute('aria-label'), focus: document.activeElement === t, hover: t.matches(':hover'),
     open: t.hasAttribute('aria-describedby') }))`);
-  throw new Error(`Timed out: ${label} ${JSON.stringify(active)}`);
+  throw new Error(`Timed out: ${label}, focused=${focused} ${JSON.stringify(active)}`);
 }
 async function paint() {
   await js('document.fonts.ready');
   await js('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
 }
-let pointer;
 function movePointer(point) {
-  pointer = point;
   win.webContents.sendInputEvent({ type: 'mouseMove', ...point });
 }
 async function presentHome() {
   win.show();
-  // macOS activation can deliver an initial focus followed by a blur on
-  // launch. element.focus() then sets activeElement without a focus event,
-  // and synthetic mouse movement is lost. Establish foreground ownership
-  // before any pointer or keyboard assertions, never retry a failed action.
-  const end = Date.now() + 6000;
-  while (Date.now() < end) {
-    if (!win.isFocused()) win.focus();
-    win.webContents.focus();
-    await paint();
-    if (win.isFocused() && await js('document.hasFocus()')) {
-      await pause(180);
-      if (win.isFocused() && await js('document.hasFocus()')) {
-        movePointer({ x: 10, y: 10 });
-        await paint();
-        return;
-      }
-    }
-  }
-  throw new Error('Could not focus the native presentation window');
+  win.focus();
+  win.webContents.focus();
+  await until('document.hasFocus()', 'foreground keyboard owner');
+  movePointer({ x: 10, y: 10 });
+  await paint();
 }
 async function shot(name) {
   if (!output) return;
@@ -89,15 +75,12 @@ app.whenReady().then(async () => {
       return { status: 'recorded' };
     });
   }
+  // Use Electron's offscreen compositor in automated runs. macOS may send
+  // physical cursor updates between synthetic pointer events, even without
+  // deliberate motion. --onscreen and --inspect keep the interactive surface.
   win = new BrowserWindow({ width: 520, height: 680, minWidth: 400, minHeight: 400, frame: false, show: false,
-    webPreferences: { preload: path.join(__dirname, '../preload.js'), sandbox: true,
+    webPreferences: { offscreen, backgroundThrottling: false, preload: path.join(__dirname, '../preload.js'), sandbox: true,
       contextIsolation: true, nodeIntegration: false } });
-  // Real OS cursor updates can arrive between sendInputEvent and the
-  // next frame, even without any user motion on macOS. Isolate the test
-  // pointer from the physical one. Inspection mode remains interactive.
-  if (!inspect) win.webContents.on('before-mouse-event', (event, mouse) => {
-    if (mouse.x !== pointer?.x || mouse.y !== pointer?.y) event.preventDefault();
-  });
   win.webContents.session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: /^https?:/u.test(details.url) }));
   const entry = path.join(__dirname, '../dist/renderer/index.html');
   const report = [];
