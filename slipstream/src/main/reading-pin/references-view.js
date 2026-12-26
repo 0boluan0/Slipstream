@@ -49,6 +49,10 @@ window.readingReferences = (() => {
     const waiting = status === 'requested';
     const box = $('pending-references');
     const anchor = editor ? $('reference-newer') : $('reference-welcome');
+    const section = $('reference-access');
+    if (section.parentElement !== anchor.parentElement) anchor.before(section);
+    const issue = state.referenceOnly && ['opening', 'denied', 'waiting', 'error'].includes(status);
+    window.renderFolderState(section, issue && status, '本文速查');
     if (box.nextElementSibling !== anchor) anchor.before(box);
     const wasHidden = box.hidden;
     box.hidden = !pending || !state.referenceOnly;
@@ -234,8 +238,9 @@ window.readingReferences = (() => {
     }
     if ($('paper-management').hidden) $('paper-title').value = paper?.title || '';
     $('reference-notice').textContent = references.notice || '';
-    $('reference-notice').hidden = !references.notice;
-    $('reference-refresh').hidden = !references.notice && (!only || !paper || Boolean(editor));
+    const showingAccess = !$('reference-access').hidden;
+    $('reference-notice').hidden = showingAccess || !references.notice;
+    $('reference-refresh').hidden = showingAccess || (!references.notice && (!only || !paper || Boolean(editor)));
     $('paper-undo').hidden = !references.undoAvailable;
     $('reference-extract').hidden = only || !paper || !['done', 'partial'].includes(state.phase) || !state.explainSupported;
     $('reference-extract').disabled = references.status === 'loading';
@@ -266,7 +271,7 @@ window.readingReferences = (() => {
     if (references.resumeEdit && only && !resumed && !editor) {
       resumed = true;
       openEditor(references.resumeEdit, true);
-    } else if (references.draft && references.draft.token !== draftToken && only) {
+    } else if (!showingAccess && references.draft && references.draft.token !== draftToken && only) {
       draftToken = references.draft.token;
       openEditor(references.draft);
     }
@@ -290,7 +295,7 @@ window.readingReferences = (() => {
     if (only) {
       for (const id of ['review', 'reading-content', 'original', 'recovery', 'formula-tools', 'selection-bar', 'lookup-panel']) $(id).hidden = true;
       $('card-label').textContent = state.collapsed ? '双击展开' : '本文速查';
-      $('status').textContent = pending ? '本文速查待下载' : paper ? `${paper.entries.length} 条 · 本机保存` : '按文章分开保存';
+      $('status').textContent = showingAccess ? '本机文稿' : pending ? '本文速查待下载' : paper ? `${paper.entries.length} 条 · 本机保存` : '按文章分开保存';
     }
   }
 
@@ -322,6 +327,7 @@ window.readingReferences = (() => {
     $('reference-from-lookup').onclick = () => action('reference-draft');
     $('reference-extract').onclick = () => action('reference-extract');
     $('reference-refresh').onclick = () => action('reference-refresh');
+    $('reference-retry').onclick = () => action('reference-refresh');
     $('download-references').onclick = async () => {
       $('download-references').disabled = true;
       try { await action('reference-download'); }

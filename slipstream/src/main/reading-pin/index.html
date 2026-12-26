@@ -83,6 +83,11 @@
       <label id="formula-slider" hidden>拖动查看<input id="formula-pan" type="range" min="0" value="0" aria-label="左右查看原图"></label>
     </section>
     <section id="reference-content" aria-label="本文速查" hidden>
+      <section id="reference-access" class="folder-state" aria-labelledby="reference-state" hidden>
+        <div class="folder-art" aria-hidden="true"><span class="stream-mark"></span></div>
+        <div role="status" aria-live="polite"><h2 id="reference-state"></h2><p></p></div>
+        <button id="reference-retry" class="primary" type="button" hidden>重新读取</button>
+      </section>
       <div id="pending-references" hidden>
         <p id="reference-availability" role="status"></p>
         <button id="download-references" class="primary" type="button">下载到本机</button>
@@ -279,6 +284,7 @@
 <script src="../../shared/reading-limits.cjs"></script>
 <script src="../../shared/reading-notation.cjs"></script>
 <script src="../reading-math/view.js"></script>
+<script src="../../shared/folder-state.js"></script>
 <script src="./references-view.js"></script>
 <script src="./questions-view.js"></script>
 <script src="./math-controls.js"></script>

@@ -98,3 +98,43 @@
 @media (forced-colors: active) {
   .stream-mark::before { background: CanvasText; forced-color-adjust: none; }
 }
+
+/* A pending directory read has no count yet. Keep it distinct from an
+   empty library and from the per-file iCloud download controls. */
+.folder-state {
+  max-width: 27rem;
+  margin: 0 auto;
+  padding: clamp(14px, 6vh, 54px) 12px;
+  text-align: center;
+  text-wrap: pretty;
+}
+.folder-state .folder-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 48px;
+  margin: 10px auto 20px;
+  background: var(--reader-highlight);
+  border: 1px solid color-mix(in srgb, var(--reader-link) 32%, transparent);
+  border-radius: 3px 8px 10px 10px;
+}
+.folder-art::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: -9px;
+  width: 35px;
+  height: 8px;
+  border-radius: 7px 8px 0 0;
+  background: var(--reader-link);
+}
+.folder-state .stream-mark { --mark-scale: .85; }
+.folder-state h2 { margin: 0; font-size: 19px; font-weight: 600; line-height: 1.45; color: var(--reader-ink); }
+.folder-state p { margin: 9px 0 0; font-size: 14px; line-height: 1.75; color: var(--reader-secondary); }
+.folder-state button { margin-top: 15px; min-height: 34px; padding-inline: 16px; }
+@media (max-height: 330px) {
+  .folder-state { text-align: left; padding: 0; }
+  .folder-state .folder-art { display: none; }
+  .folder-state h2 { font-size: 16px; }
+}

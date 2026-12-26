@@ -312,6 +312,24 @@ app.whenReady().then(async () => {
   }
   manager.dispose();
   console.log('ok - cross-paper isolation and narrow layout; recreating the reading manager');
+  const delayed = Promise.withResolvers();
+  let retryReads = 0;
+  const callsBeforeRetry = providerCalls;
+  manager = createManager({ ...store, read: () => ++retryReads === 1 ? delayed.promise : store.read() });
+  await manager.openReferences();
+  reference = referenceWindow();
+  const accessVisible = (status) => js(reference, `Boolean(document.querySelector(
+    '#reference-access[data-status="${status}"]:not([hidden])')?.getClientRects().length)`);
+  await until(() => accessVisible('opening'), 'pending file access is visible');
+  assert.equal(await js(reference, 'document.getElementById("reference-retry").hidden'), true);
+  delayed.reject(new Error('documents-denied'));
+  await until(() => accessVisible('denied'), 'clear denial instead of an empty collection');
+  await js(reference, 'document.getElementById("reference-retry").click()');
+  await until(async () => (await snapshot(reference)).references.paper?.id === paperB, 'retry restores paper');
+  assert.equal(await js(reference, 'document.getElementById("reference-access").hidden'), true);
+  assert.equal(retryReads, 2);
+  assert.equal(providerCalls, callsBeforeRetry);
+  manager.dispose();
   manager = createManager();
   await manager.openReferences();
   reference = referenceWindow();

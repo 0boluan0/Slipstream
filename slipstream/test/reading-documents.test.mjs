@@ -78,3 +78,28 @@ test('an entirely unreadable library does not opt in and a successful retry rest
   await open().cards.list();
   assert.equal(await open().cards.findMatching(saved), saved);
 });
+
+test('permission checks precede intentional access and never run on a fresh temporary query', async t => {
+  const { cards, references, saved, calls, profile } = await fixture(t);
+  const modes = [];
+  let allowed = false;
+  const access = { async check({ quick }) {
+    modes.push(quick);
+    if (!allowed) throw new Error('documents-denied');
+  } };
+  const docs = createReadingDocuments({ profile, cards, references, access });
+  assert.equal(await docs.cards.findMatching(saved), null);
+  assert.equal(docs.references.allowAutomaticRead(), false);
+  assert.deepEqual(modes, []);
+  await assert.rejects(docs.references.read(), /documents-denied/);
+  await assert.rejects(docs.cards.list(), /documents-denied/);
+  await assert.rejects(docs.cards.save(saved), /documents-denied/);
+  assert.deepEqual(calls, []);
+  allowed = true;
+  await docs.cards.list();
+  await docs.cards.findMatching(saved);
+  await docs.references.read();
+  assert.equal(docs.references.allowAutomaticRead(), true);
+  assert.deepEqual(modes, [false, false, true, false, true, false]);
+  assert.deepEqual(calls, ['list', 'match', 'read']);
+});

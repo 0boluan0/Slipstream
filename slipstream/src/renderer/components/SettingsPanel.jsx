@@ -2377,10 +2377,12 @@ export default function SettingsPanel({
               <div className="settings-capture-status" hidden={!legacyWorkspace && isGuidedSetup && !hasCurrentSuccessfulConnectionTest} style={{ padding: '11px 12px', marginBottom: 12, borderRadius: 9, background: 'var(--accent-light)', color: 'var(--accent-ink)', fontSize: 11, lineHeight: 1.5 }}>
                 <strong style={{ display: 'block', marginBottom: 3 }}>
                   {captureEnabled
-                    ? '截图阅读已启用' : hasCurrentSuccessfulConnectionTest ? '可以开始阅读了' : '试读成功后，就可以开始截图阅读'}
+                    ? '图片阅读已启用' : hasCurrentSuccessfulConnectionTest ? '可以开始阅读了' : '试读成功后，就可以开始截图阅读'}
                 </strong>
                 {captureEnabled
-                  ? '按截图快捷键，拖框选中英文，松开鼠标就能阅读中文。'
+                  ? platform === 'darwin' && supportData?.screenRecording?.status !== 'granted'
+                    ? '可以先粘贴文字或截图。直接框选需要 macOS 屏幕录制权限。'
+                    : '点首页「截图阅读」，拖框选中英文，松手看中文。'
                   : onDevice ? '图片、文字和追问留在本机。无需 API Key，也没有在线调用费用。'
                   : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL ? '图片和文字由本机上的 Ollama 处理。'
                   : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL_LOOPBACK ? '图片和文字会交给本机兼容服务。该服务可能联网或计费。'

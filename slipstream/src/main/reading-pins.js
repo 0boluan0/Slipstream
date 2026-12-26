@@ -579,7 +579,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     window.webContents.on('will-attach-webview', (event) => event.preventDefault());
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
-      const allowedFiles = ['index.html', '../../shared/reader-theme.css', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'references-view.js', 'references.css',
+      const allowedFiles = ['index.html', '../../shared/reader-theme.css', '../../shared/folder-state.js', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'references-view.js', 'references.css',
         'math-controls.js', 'comparison-view.js', 'limit-view.js', '../../shared/reading-limits.cjs',
         'piecewise-view.js', 'piecewise.css', '../../shared/piecewise.cjs',
         'sentence-cues.js', 'sentence-view.js',
@@ -652,9 +652,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
 
   async function openReferences(paperId, draft, source = null, origin = null) {
     if (!referenceStore || disposed || !canCapture()) return false;
-    if (referenceReader.status && referenceReader.status !== 'requested') await refreshReferences();
-    else await loadReferences();
-    if (disposed) return false;
+    await referenceReader.open();
+    if (disposed || (origin && !alive(origin))) return false;
     const selectedPaper = origin && alive(origin) ? origin.view.paperId
       : paperId === undefined ? referenceData.activePaperId : paperId;
     let pin = [...pins.values()].find((item) => item.view.referenceOnly && item.view.paperId === selectedPaper);
@@ -685,7 +684,6 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
 
   async function referenceAction(pin, action, payload = {}) {
     if (!referenceStore || disposed) return false;
-    await loadReferences();
     if (!alive(pin)) return false;
     try {
       if (pin.referenceEdit && ['paper-undo', 'paper-remove', 'paper-select', 'paper-rename'].includes(action)) return false;
@@ -700,7 +698,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       }
       if (action === 'reference-refresh') {
         pin.referenceNotice = '';
-        await refreshReferences();
+        if (['denied', 'waiting', 'error'].includes(referenceReader.status)) await referenceReader.open();
+        else if (referenceReader.status !== 'opening') await refreshReferences();
         return true;
       }
       if (action === 'reference-download') {
@@ -708,6 +707,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         await refreshReferences(true);
         return true;
       }
+      if (referenceReader.status === 'opening') return false;
+      await loadReferences();
+      if (!alive(pin) || ['denied', 'waiting', 'error'].includes(referenceReader.status)) return false;
       if (action === 'paper-undo') {
         if (!pin.referenceUndo) return false;
         await referenceStore.restorePaper(pin.referenceUndo);

@@ -1,5 +1,7 @@
 'use strict';
 
+const { documentIssue } = require('./document-access');
+
 const { mathAssetUrls } = require('./reading-math-assets');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -33,7 +35,7 @@ function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store, reade
       if (choice === 1) event.preventDefault();
     });
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    const allowed = ['index.html', '../../shared/reader-theme.css', 'style.css', 'review.js', 'view.js']
+    const allowed = ['index.html', '../../shared/reader-theme.css', '../../shared/folder-state.js', 'style.css', 'review.js', 'view.js']
       .map(file => pathToFileURL(path.join(directory, file)).href);
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowed.includes(details.url) && !mathAssetUrls.includes(details.url) }));
     window.once('ready-to-show', () => { window?.show(); window?.focus(); });
@@ -63,6 +65,9 @@ function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store, reade
       if (action === 'reveal-file') { shell.showItemInFolder(await store.filePath(payload?.id)); return { success: true }; }
       throw new Error('Unsupported term library action');
     } catch (error) {
+      const issue = documentIssue(error);
+      if (issue) return { issue, error: issue === 'denied'
+        ? '没有文稿访问权限。允许访问后请重试。' : '还在等待文稿访问。请在系统提示中选择后重试。' };
       if (error.message === 'card-not-downloaded') {
         return { error: '这张卡片或它关联的卡片尚未下载。已保留你的输入，取回卡片后再保存。', deferred: true };
       }

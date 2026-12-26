@@ -54,6 +54,10 @@ async function checkSettingsNavigation() {
   const beforeCalls = providerCalls;
   await js('document.querySelector("[data-settings-trigger]").click()');
   await until(() => js('Boolean(document.querySelector(".settings-panel__scroll"))'), 're-open settings');
+  const imageStatus = await js('document.querySelector(".settings-capture-status").innerText');
+  assert.match(imageStatus, /图片阅读已启用/);
+  if (windowsUi) assert.doesNotMatch(imageStatus, /macOS/);
+  else assert.match(imageStatus, /粘贴.*屏幕录制权限/);
   const visit = async (id, label) => {
     assert.equal(await js(`Boolean(document.querySelector('[aria-controls="${id}"]'))`), true, label);
     await js(`document.querySelector('[aria-controls="${id}"]').click()`);
@@ -196,6 +200,7 @@ app.whenReady().then(async () => {
     }
     if (channel === 'support:diagnostics-get') return createSupportDiagnostics({
       settings, platform: windowsUi ? 'win32' : 'darwin', appVersion: '1.0.0',
+      screenRecordingStatus: windowsUi ? 'granted' : 'denied',
     });
     if (channel === 'settings:get') return { ...settings };
     if (channel === 'settings:set') {

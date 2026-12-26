@@ -61,6 +61,8 @@ header {
 .brand { gap: 11px; }
 h1 { font-size: 18px; font-weight: 650; }
 #count { font-size: 13px; color: var(--muted); margin-left: 5px; font-weight: 500; }
+#library-access { margin-block: auto; overflow-y: auto; padding-inline: 22px; }
+@media (max-height: 330px) { #library-access { padding-block: 12px; } }
 header button, #reveal { border: 0; color: var(--muted); }
 header button:hover, #reveal:hover { color: var(--accent); background: var(--reader-highlight); }
 header svg, .search-box svg { fill: none; stroke: currentColor; stroke-linejoin: round; stroke-linecap: round; stroke-width: 1.8; }

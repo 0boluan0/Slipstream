@@ -58,6 +58,19 @@ app.whenReady().then(async () => {
   const waitPending = length => until(() => pending.length === length, `list ${length}`);
   const select = term => js(`[...document.querySelectorAll('.card-item')].find(node => node.querySelector('strong').textContent === ${JSON.stringify(term)}).click()`);
   await waitPending(1);
+  const waiting = () => js(`(() => {
+    const visible = id => Boolean(document.getElementById(id)?.getClientRects().length);
+    return !visible('empty') && visible('library-access') && !document.getElementById('count').textContent.trim();
+  })()`);
+  assert(await waiting(), 'a blocked folder read must not show the empty-library tutorial or a count of zero');
+  pending[0].reject(new Error('documents-denied'));
+  await until(() => js('document.body.innerText.includes("没有文稿访问权限")'), 'permission guidance');
+  assert(await waiting(), 'rejected access must not erase the library or count as zero');
+  await js('document.getElementById("library-retry").click()');
+  await waitPending(2);
+  pending.shift();
+  assert(await waiting(), 'retrying keeps the loading view until a real result');
+  checks.push('waiting, denied and retry states stay distinct from an empty library');
   library.open('long');
   await waitPending(2);
   pending[1].resolve(result);

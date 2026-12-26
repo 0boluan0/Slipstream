@@ -180,15 +180,22 @@ async function checkAvailable(download, delay = 1000) {
 async function load(id, background = false) {
   const sequence = ++loadSequence;
   if (dirty && !background) { message('有未保存的修改。先保存，再重新载入卡片。'); return; }
+  const section = byId('library-access');
+  const initial = !section.hidden;
+  if (initial) window.renderFolderState(section, 'opening', '卡片盒');
   let result;
   try { result = await window.termLibrary.act('list'); }
   catch {
-    if (sequence === loadSequence) message('暂时无法读取本地卡片，请重试。');
-    return;
+    result = { error: '暂时无法读取本地卡片，请重试。' };
   }
   if (sequence !== loadSequence) return;
-  if (result?.error) { message(result.error); return; }
-  if (!result) return;
+  if (!result || result.error || (!result.cards.length && result.unreadable && !result.deferred)) {
+    if (initial) window.renderFolderState(section, result?.issue || 'error', '卡片盒');
+    else message(result?.error || '暂时无法读取本地卡片，已保留上次的内容。请检查原文件后重试。');
+    return;
+  }
+  window.renderFolderState(section);
+  document.querySelector('.workspace').hidden = false;
   cards = result.cards;
   showAvailability(result.deferred);
   if (background && current && (saving || dirty || !byId('card').classList.contains('read-mode')
@@ -317,5 +324,6 @@ byId('save').onclick = async () => {
   if (!dirty) setEditing(false);
 };
 window.onbeforeunload = () => dirty ? false : undefined;
+byId('library-retry').onclick = () => load();
 window.termLibrary.onRefresh((id) => load(id));
 load();

@@ -424,6 +424,7 @@ let readingHome = null;
 let macSelection = null;
 let activeReadingCount = 0;
 let termLibrary = null;
+let documentAccess = null;
 let mainWindowInitialLoadReady = false;
 let mainWindowRevealRequested = false;
 let captureIngressSenderId = null;
@@ -3003,7 +3004,11 @@ app.on('ready', () => {
     && appPackageMetadata.slipstreamNext && appPackageMetadata.slipstreamDocumentAvailability === true
     ? (files, download) => require(path.join(process.resourcesPath, 'scripts', 'reading-documents.node'))(files, download)
     : undefined;
+  if (process.platform === 'darwin' && app.isPackaged) {
+    documentAccess = require('./document-access').createDocumentAccess(documents);
+  }
   const { cards: termCardStore, references: referenceStore } = require('./reading-documents').createReadingDocuments({
+    access: documentAccess,
     cards: createTermCardStore(path.join(documents, '术语卡片'), inspectDocuments),
     references: createReadingReferenceStore(path.join(documents, '本文速查'), inspectDocuments),
     profile: appPackageMetadata.slipstreamNext ? app.getPath('userData') : null,
@@ -3159,6 +3164,7 @@ app.on('before-quit', (event) => {
   clipboardResidueRegistry.clearAll();
   unregisterAll();
   macSelection?.stop();
+  documentAccess?.dispose();
   readingPins?.dispose();
   ScreenshotService.cleanup();
   OCRService.cleanup();

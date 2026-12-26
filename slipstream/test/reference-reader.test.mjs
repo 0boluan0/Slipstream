@@ -98,3 +98,32 @@ test('a late first read cannot replace a newer selection or erase a pending edit
   assert.equal(reader.status, 'deferred');
   assert.deepEqual(events.at(-1), ['deferred', undefined]);
 });
+
+test('the reference window can appear during a stalled read and recovers without a second open', async t => {
+  const { reads, events, input, reader } = readerFixture(t);
+  const response = Promise.withResolvers();
+  input.content = response.promise;
+  const opened = reader.open();
+  t.mock.timers.tick(250);
+  await opened;
+  assert.equal(reader.status, 'opening');
+  assert.equal(reads.length, 1);
+  await reader.open();
+  assert.equal(reads.length, 1);
+  input.visible = true;
+  response.resolve({ activePaperId: 'actual' });
+  await tick();
+  assert.deepEqual(events.at(-1), ['', { activePaperId: 'actual' }]);
+});
+
+test('retry after declined or unanswered access never publishes empty reference data', async t => {
+  const { input, events, reader } = readerFixture(t);
+  for (const status of ['denied', 'waiting']) {
+    input.content = Promise.reject(new Error('documents-' + status));
+    await reader.open();
+    assert.deepEqual(events.at(-1), [status, undefined]);
+  }
+  input.content = { activePaperId: 'saved' };
+  await reader.open();
+  assert.deepEqual(events.at(-1), ['', input.content]);
+});

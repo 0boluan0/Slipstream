@@ -13,7 +13,7 @@
 <header>
   <div class="brand">
     <span class="stream-mark" aria-hidden="true"></span>
-    <h1>术语卡片盒 <span id="count">0</span></h1>
+    <h1>术语卡片盒 <span id="count"></span></h1>
   </div>
   <div class="actions">
     <button id="refresh" title="重新载入本地卡片">
@@ -46,7 +46,15 @@
     <button id="apply-review" class="primary" disabled>合并到草稿</button>
   </div>
 </dialog>
-<div class="workspace">
+<section id="library-access" class="folder-state" aria-labelledby="library-state">
+  <div class="folder-art" aria-hidden="true"><span class="stream-mark"></span></div>
+  <div role="status" aria-live="polite">
+    <h2 id="library-state">正在打开卡片盒</h2>
+    <p id="library-guidance">从这台电脑的「文稿」读取已保存的卡片。</p>
+  </div>
+  <button id="library-retry" class="primary" hidden>重新读取</button>
+</section>
+<div class="workspace" hidden>
 <aside>
   <label for="search">查找卡片</label>
   <div class="search-box">
@@ -63,7 +71,7 @@
 <main>
 <button id="back-list" type="button">‹ 返回卡片列表</button>
 <div id="pending-empty" hidden><h2>卡片还在云端</h2><p>点上方「下载到本机」。下载完成后，卡片会在这里显示。</p></div>
-<div id="empty">
+<div id="empty" hidden>
   <svg class="empty-art" viewBox="0 0 196 128" aria-hidden="true">
     <rect x="24" y="21" width="117" height="81" rx="11" fill="var(--reader-highlight)" transform="rotate(-14 82 61)"/>
     <g transform="rotate(6 111 75)">
@@ -99,6 +107,7 @@
 </div><script src="../../../node_modules/katex/dist/katex.min.js"></script>
 <script src="../../shared/reading-math.cjs"></script>
 <script src="../reading-math/view.js"></script>
+<script src="../../shared/folder-state.js"></script>
 <script src="./review.js"></script>
 <script src="./view.js"></script>
 </body></html>

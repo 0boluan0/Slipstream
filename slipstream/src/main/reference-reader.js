@@ -1,5 +1,7 @@
 'use strict';
 
+const { documentIssue } = require('./document-access');
+
 // The active paper and all its definitions share one file across every card.
 // Only a request from an open reference window can start a download.
 function createReferenceReader(store, publish, hasViewer) {
@@ -39,14 +41,34 @@ function createReferenceReader(store, publish, hasViewer) {
     if (active !== version) return;
     if (data || !pending(failure, download, delay)) {
       stopWatching();
-      status = data ? '' : 'error';
+      status = data ? '' : documentIssue(failure) || 'error';
     }
     publish(data);
   }
 
+  const load = () => (firstRead ??= refresh());
+  async function open() {
+    if (status === 'opening' || status === 'requested') return;
+    const task = status ? refresh() : load();
+    const active = version;
+    let wake;
+    // Avoid flashing an intermediate state for fast local files. A slow
+    // first load must not delay the window or look like an empty collection.
+    await Promise.race([task, new Promise(resolve => {
+      wake = setTimeout(() => {
+        if (version === active) {
+          status = 'opening';
+          publish();
+        }
+        resolve();
+      }, 160);
+    })]);
+    clearTimeout(wake);
+  }
   return {
     get status() { return status; },
-    load: () => (firstRead ??= refresh()),
+    load,
+    open,
     refresh,
     interrupted(error) {
       if (!pending(error)) return false;

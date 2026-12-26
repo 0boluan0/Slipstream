@@ -108,8 +108,11 @@ app.whenReady().then(async () => {
   const c = await open(source);
   assert.equal((await state(c)).phase, 'review');
   assert.match(await js(c, 'document.getElementById("selection-destination").innerText'), /Google Translate/);
-  await js(c, 'document.getElementById("selection-cancel").click()');
-  await until(() => c.isDestroyed(), 'cancelled selection');
+  // The renderer can disappear before executeJavaScript replies. Exercise
+  // that order explicitly and use native destruction as the completion signal.
+  const closed = until(() => c.isDestroyed(), 'cancelled selection');
+  await Promise.race([closed, js(c, 'document.getElementById("selection-cancel").click(); new Promise(() => {})')]);
+  await closed;
   assert.equal(sent.length, 2);
   assert.equal((await state(a)).sourceText, text);
   // A provider change before the first renderer is ready cannot silently

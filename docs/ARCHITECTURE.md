@@ -32,6 +32,8 @@ After the user completes the built-in image-and-text trial and enables professio
 
 `reading-reference-store.js` persists explicitly retained definitions and reading associations. On macOS, the foreground document window can supply a hashed source key for a user-selected reading; its title can become the suggested name when the user creates a reading. Raw window titles and PDF paths are not persisted as association fields. Temporary selections and unsaved definitions remain in memory.
 
+For packaged Next on macOS, `reading-documents.js` checks folder access before calling either store. A short-lived utility process opens and closes the directory without listing its contents. Concurrent operations share a pending check. Listing cards and reading the reference file can wait up to 45 seconds for a system prompt. Other operations give up after 750 ms. A late grant cannot resume a timed-out write. The two document windows show progress and allow a retry. The app can end the check during shutdown without waiting on a blocked file operation in the main process.
+
 The shared provider, credential, IPC, storage recovery, and endpoint checks remain in force. The provider readiness probe and restored historical results still use the compatibility pipeline below.
 
 ## Next preview

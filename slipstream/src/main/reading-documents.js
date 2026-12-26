@@ -30,7 +30,24 @@ function activation(profile, revision, name) {
   return { active: () => enabled, enable };
 }
 
-function createReadingDocuments({ cards, references, profile, revision }) {
+// Both stores expose asynchronous operations plus a directory path. Only an
+// explicit first read of the collection can wait for a macOS folder prompt.
+function guardStore(store, access, read) {
+  if (!access) return store;
+  const guarded = { ...store };
+  for (const [name, operation] of Object.entries(store)) {
+    if (typeof operation !== 'function') continue;
+    guarded[name] = async (...args) => {
+      await access.check({ quick: name !== read });
+      return operation(...args);
+    };
+  }
+  return guarded;
+}
+
+function createReadingDocuments({ cards: libraryStore, references: referenceStore, profile, revision, access }) {
+  const cards = guardStore(libraryStore, access, 'list');
+  const references = guardStore(referenceStore, access, 'read');
   if (!profile) return { cards, references };
   const build = /^[a-f0-9]{40}$/u.test(revision) ? revision : randomUUID();
   const library = activation(profile, build, 'reading-library');
