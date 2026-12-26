@@ -1,6 +1,10 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+// Pointer and keyboard can each address a different tip at the same time.
+// The most recent interaction owns the single tooltip for this document.
+let activeTip = null;
+
 // Keep explanations outside scroll containers so a compact window cannot clip them.
 export default function HelpTip({ label, children }) {
   const id = useId();
@@ -8,6 +12,16 @@ export default function HelpTip({ label, children }) {
   const tipRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({});
+
+  function reveal() {
+    if (activeTip && activeTip !== setOpen) activeTip(false);
+    activeTip = setOpen;
+    setOpen(true);
+  }
+
+  useLayoutEffect(() => () => {
+    if (activeTip === setOpen) activeTip = null;
+  }, []);
 
   useLayoutEffect(() => {
     if (!open) return undefined;
@@ -29,10 +43,13 @@ export default function HelpTip({ label, children }) {
       event.stopPropagation();
       setOpen(false);
     };
+    const blur = () => setOpen(false);
+    window.addEventListener('blur', blur);
     document.addEventListener('keydown', dismiss, true);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => {
+      window.removeEventListener('blur', blur);
       document.removeEventListener('keydown', dismiss, true);
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
@@ -42,13 +59,13 @@ export default function HelpTip({ label, children }) {
 
   return (
     <span className="help-tip"
-      onPointerEnter={() => setOpen(true)}
+      onPointerEnter={reveal}
       onPointerLeave={() => setOpen(false)}
     >
       <button ref={triggerRef} type="button" className="help-tip__trigger"
         aria-label={label} aria-describedby={open ? id : undefined}
-        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
-        onClick={() => setOpen(true)}
+        onFocus={reveal} onBlur={() => setOpen(false)}
+        onClick={reveal}
       ><span aria-hidden="true">?</span></button>
       {createPortal(
         <span ref={tipRef} id={id} role="tooltip" hidden={!open} className="help-tip__content"

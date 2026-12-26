@@ -182,6 +182,7 @@
     "check:window-policy": "electron scripts/check-window-policy-native.js && electron scripts/check-reading-window-handoff-native.js",
     "check:term-library-layout": "electron scripts/check-term-library-loading-native.js && electron scripts/check-term-library-layout-native.js",
     "eval": "node scripts/eval-live.js",
+    "eval:on-device": "node scripts/eval-on-device.js",
     "eval:seal": "node scripts/eval-seal.js"
   },
   "dependencies": {

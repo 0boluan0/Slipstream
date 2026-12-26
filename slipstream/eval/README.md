@@ -17,6 +17,7 @@
 
 每个开发集文件是一个套件（`suite`）：
 
+- `clarifications.json` 保存整段讲解、划选中文、指定问题的开发样例。检查动作方向、条件和否定时，须对照英文人工判断。首条流式结果和完整结束分别计时。
 - `lookups.json`：选中一个词句看解释。`criteria` 写给评分人，**不会**发给模型。
 - `terms.json`：推荐的概念按钮。`required` / `excluded` / `empty` 自动评分。
 - `references.json`：本文符号定义。`expected` 自动评分。
@@ -26,7 +27,9 @@
 
 ## 运行
 
-真实评测会调用你配置的模型服务并产生费用。它在已签名的“Slipstream 阅读预览”里运行，使用该应用自己的钥匙串凭据，凭据不会离开那个进程：
+已安装本机阅读包的 Apple 芯片 Mac 可以在 `slipstream` 目录下运行 `npm run eval:on-device -- clarifications`。加上第二个参数可以单测一个 ID。该命令只载入公开的文本开发集，只调用已安装的本机模型，不读取个人服务配置，也不下载缺失模型。终端会打印包含 `results.jsonl` 和 `summary.json` 的独立临时目录。自动通过只说明返回结构和已声明的检查满足要求，标为 `needs-review` 的解释仍需核对语义。
+
+使用用户配置的服务做真实评测会调用你配置的模型服务并产生费用。它在已签名的“Slipstream 阅读预览”里运行，使用该应用自己的钥匙串凭据，凭据不会离开那个进程：
 
 ```bash
 cd slipstream

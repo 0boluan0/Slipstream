@@ -1,0 +1,82 @@
+{
+  "format": "slipstream-eval/1",
+  "suite": "clarification",
+  "visibility": "dev",
+  "description": "Original short reading examples. Check agency, uncertainty, conditions and actual answers manually.",
+  "cases": [
+    {
+      "id": "proposal-paragraph",
+      "source": "Acceptance of your proposal does not guarantee a place. To reserve a seat, please register by 5 pm on Friday.",
+      "criteria": "Your proposal is the object, acceptance not asserted as fact. Still register by Friday 5 pm."
+    },
+    {
+      "id": "proposal-follow-up",
+      "source": "Acceptance of your proposal does not guarantee a place. To reserve a seat, please register by 5 pm on Friday.",
+      "question": "是我接受了提案，还是我的提案被接受？我还要做什么？",
+      "criteria": "Your proposal is the object, acceptance not asserted as fact. Still register by Friday 5 pm."
+    },
+    {
+      "id": "reversal-follow-up",
+      "source": "Your request for access was denied by the administrator. This does not affect access that you already have.",
+      "question": "我拒绝了别人，还是我的申请被拒？原有权限呢？",
+      "criteria": "Admin refused my request. Existing access is unaffected."
+    },
+    {
+      "id": "owner-follow-up",
+      "source": "Our receipt of your documents does not imply that your application is complete.",
+      "question": "谁收到了文件？我的申请算完整了吗？",
+      "criteria": "We receive your documents, no assurance of completeness."
+    },
+    {
+      "id": "process-paragraph",
+      "source": "The editor will be notified of the author's decision only after both reviewers have responded.",
+      "criteria": "Editor's notification is about author decision, not vice versa. Both reviewers must reply."
+    },
+    {
+      "id": "process-follow-up",
+      "source": "The editor will be notified of the author's decision only after both reviewers have responded.",
+      "question": "作者是在等编辑的决定吗？",
+      "criteria": "Editor's notification is about author decision, not vice versa. Both reviewers must reply."
+    },
+    {
+      "id": "scope-follow-up",
+      "source": "The monitor raised no warning, but a silent failure cannot be ruled out.",
+      "question": "能确定系统没出问题吗？",
+      "criteria": "No alert is not proof of no problem."
+    },
+    {
+      "id": "evidence-paragraph",
+      "source": "We found no evidence that increasing the batch size improved recall. This does not rule out a small benefit.",
+      "criteria": "Not enough evidence of benefit, small benefit still possible."
+    },
+    {
+      "id": "evidence-follow-up",
+      "source": "We found no evidence that increasing the batch size improved recall. This does not rule out a small benefit.",
+      "question": "能不能断定完全没用？",
+      "criteria": "Not enough evidence of benefit, small benefit still possible."
+    },
+    {
+      "id": "retention-follow-up",
+      "source": "If you leave the group, files you shared with it will remain accessible to the other members until you revoke sharing.",
+      "question": "退出后，他们就看不到文件了吧？",
+      "criteria": "Until author revokes sharing, others can still see the files."
+    },
+    {
+      "id": "stages-follow-up",
+      "source": "The student model learns from the teacher's predicted labels. No training signal is sent back to the teacher.",
+      "question": "老师也从学生的预测里学习吗？",
+      "criteria": "Student learns from teacher, teacher receives no training signal back."
+    },
+    {
+      "id": "repeated-phrase",
+      "source": "The first filter removes duplicates. The second filter flags incomplete records.",
+      "focus": {
+        "translation": "第一个过滤器删除重复项。第二个过滤器标记不完整的记录。",
+        "start": 15,
+        "end": 18
+      },
+      "question": "这个过滤器会删除记录吗？",
+      "criteria": "The selected second filter flags incomplete records. No deletion by it is stated."
+    }
+  ]
+}

@@ -11,7 +11,7 @@ const { referenceKey } = require('./reading-references');
 const PLAIN_FORMAT = 'slipstream-eval/1';
 const BUNDLE_FORMAT = 'slipstream-eval-bundle/1';
 const SEALED_FORMAT = 'slipstream-sealed-eval/1';
-const SUITES = new Set(['lookup', 'terms', 'references', 'translation', 'image']);
+const SUITES = new Set(['lookup', 'clarification', 'terms', 'references', 'translation', 'image']);
 const SCRYPT = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
 function sealEval(plaintext, passphrase) {
@@ -53,6 +53,15 @@ function validCase(suite, item) {
     || typeof item.source !== 'string' || !item.source.trim() || item.source.length > 10000) return false;
   const patterns = [...(item.mustMatch || []), ...(item.mustNotMatch || []), ...(item.sourceMustMatch || [])];
   if (patterns.some((pattern) => typeof pattern !== 'string')) return false;
+  if (suite === 'clarification') {
+    if (item.question !== undefined && (typeof item.question !== 'string' || !item.question.trim()
+      || item.question.length > 300 || /\p{Cc}/u.test(item.question))) return false;
+    if (item.focus === undefined) return true;
+    const { translation, start, end } = item.focus || {};
+    return typeof translation === 'string' && translation.length <= 40000 && Number.isSafeInteger(start)
+      && Number.isSafeInteger(end) && start >= 0 && start < end && end <= translation.length
+      && end - start <= 1500 && Boolean(translation.slice(start, end).trim());
+  }
   if (suite === 'lookup') return typeof item.selection === 'string' && item.source.includes(item.selection);
   if (suite === 'terms') return item.empty === true || typeof item.required === 'string';
   if (suite === 'references') return Array.isArray(item.expected) && item.expected.every((symbol) => typeof symbol === 'string');
@@ -97,6 +106,18 @@ function anchoredTerms(source, terms) {
 }
 
 const runners = {
+  async clarification(item, { processReadingText, settings, signal, timing }) {
+    const { translation, start, end } = item.focus || {};
+    const result = await processReadingText({ text: item.source, kind: 'clarify',
+      ...(item.focus ? { focus: { translation, start, end } } : {}),
+      question: item.question, settingsSnapshot: settings, signal,
+      onPreview: () => timing.firstResult() });
+    return { output: result.lookup, checks: [
+      { check: 'answer with original passage', passed: Boolean(result.lookup.meaning?.trim())
+        && result.lookup.sourceQuote === item.source },
+      ...patternChecks(result.lookup.meaning, item),
+    ] };
+  },
   async lookup(item, { processReadingText, settings, signal }) {
     const start = item.source.indexOf(item.selection);
     const result = await processReadingText({ text: item.source, kind: 'lookup', selection: item.selection,

@@ -15,7 +15,7 @@ function temporaryDirectory() {
 
 test('every development case file loads and validates', () => {
   const files = fs.readdirSync(evalDirectory).filter((name) => name.endsWith('.json'));
-  assert.deepEqual(files.sort(), ['lookups.json', 'references.json', 'terms.json', 'translations.json']);
+  assert.deepEqual(files.sort(), ['clarifications.json', 'lookups.json', 'references.json', 'terms.json', 'translations.json']);
   for (const name of files) {
     const loaded = loadEvalFile(new URL(name, evalDirectory));
     assert.equal(loaded.visibility, 'dev');
@@ -121,4 +121,26 @@ test('image cases render the authored source and read it through the image path'
   const summary = summarizeEval(records);
   assert.equal(summary.total, 2);
   assert.deepEqual(summary.bySuite, { image: { total: 2, automaticPass: 2 } });
+});
+
+test('explanation evaluation uses the displayed occurrence, times preview and leaves meaning to review', async () => {
+  const calls = [];
+  const processReadingText = async request => {
+    calls.push(request);
+    request.onPreview({ lookup: { meaning: '这里是工具。' } });
+    return { lookup: { kind: 'clarification', meaning: '这里是工具。', sourceQuote: request.text } };
+  };
+  const source = 'Use the supplied tool.';
+  const input = { id: 'focus', source, criteria: 'NOT-FOR-THE-READER', question: '这里指什么？',
+    focus: { translation: '一个工具还是工具。', start: 6, end: 8, ignore: 'NOT-FOR-THE-READER' } };
+  const records = await runEvalSuites({ processReadingText, settings: { activeBackend: 'on_device' },
+    suites: [{ suite: 'clarification', cases: [input, { id: 'whole', source }] }] });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].kind, 'clarify');
+  assert.equal(calls[0].question, input.question);
+  assert.deepEqual(calls[0].focus, { translation: input.focus.translation, start: 6, end: 8 });
+  assert.equal(calls[1].focus, undefined);
+  assert.equal(calls[1].question, undefined);
+  assert(!JSON.stringify(calls).includes(input.criteria));
+  assert(records.every(record => record.semanticStatus === 'needs-review' && record.firstResultMs <= record.elapsedMs));
 });

@@ -90,10 +90,18 @@ app.whenReady().then(async () => {
       assert.equal(await js('getComputedStyle(document.querySelector(".app-header__actions button")).webkitAppRegion'), 'no-drag');
       assert(await js('document.querySelector(".processing-privacy-disclosure").innerText.includes("DeepSeek")'), 'provider stays visible before submitting');
       assert.equal(await js('Array.from(document.querySelectorAll("[role=tooltip]")).filter(e => !e.hidden).length'), 0);
-      await js('document.querySelector(".help-tip__trigger").dispatchEvent(new PointerEvent("pointerover", { bubbles: true }))');
-      await until('Boolean(document.querySelector("[role=tooltip]:not([hidden])"))', 'hover explanation');
+      await js('document.querySelectorAll(".help-tip__trigger")[1].focus()');
+      await until('document.querySelectorAll(".help-tip__trigger")[1].hasAttribute("aria-describedby")', 'secondary keyboard tip');
+      const point = await js(`(() => {
+        const r = document.querySelector('.help-tip__trigger').getBoundingClientRect();
+        return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+      })()`);
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...point });
+      await until('document.querySelector(".help-tip__trigger").hasAttribute("aria-describedby")', 'pointer explanation');
+      assert.equal(await js('document.querySelectorAll("[role=tooltip]:not([hidden])").length'), 1,
+        'hovering another tip replaces the previous keyboard tip');
       await shot(`${theme}-home-help.png`);
-      await js('document.querySelector(".help-tip__trigger").dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }))');
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: 70, y: 80 });
       await until('!document.querySelector("[role=tooltip]:not([hidden])")', 'mouseleave dismissal');
       await js('document.querySelector(".help-tip__trigger").focus()');
       await until('Boolean(document.querySelector("[role=tooltip]:not([hidden])"))', 'keyboard help');

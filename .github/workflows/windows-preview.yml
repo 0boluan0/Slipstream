@@ -2,8 +2,7 @@ name: Windows preview
 
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/slipstream-next-1.5]
+  workflow_call:
   pull_request:
     paths:
       - 'slipstream/**'
@@ -41,6 +40,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: slipstream-windows-preview-x64
+          retention-days: 3
           path: |
             slipstream/release/windows-preview/*Setup.exe
             slipstream/release/windows-preview/*Setup.exe.manifest.json
