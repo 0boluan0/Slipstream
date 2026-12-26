@@ -72,10 +72,31 @@
     return padded.length ? ranges.concat(padded).sort((a, b) => a.start - b.start) : ranges;
   }
 
+  // A visual reading can lose the math delimiters on an isolated line.
+  // Preserve that uncertain transcript literally. Do not guess missing TeX,
+  // a formula name, or a verbal interpretation. Prose still needs translation.
+  function bareDisplay(text) {
+    if (text.length > 512 || /[\r\n\x60;:!?]|\\(?:text|begin|end)\b/u.test(text)
+      || !/[=^_]|\\(?:frac|sqrt|sum|int|prod)\b/u.test(text)) return false;
+    const rest = text
+      .replace(/\\mathrm\s*\{\s*[a-zA-Z]{1,4}\s*\}/gu, 'x')
+      .replace(/\\[A-Za-z]+|\\[,;!|]/gu, ' ')
+      .replace(/\b[A-Za-z]{2,}(?=\s*\()/gu, 'f');
+    return !/[A-Za-z]{2}/u.test(rest)
+      && /^[a-zA-Zα-ωΑ-Ω0-9.,=+\-*/^_(){}[\]$| ~]+$/u.test(rest);
+  }
+
+  function standaloneImageTex(text) {
+    return !/[$]|\\[()[\]]|[+*=^_/-]\s*$/u.test(text)
+      && /\\(?:frac|sqrt|sum|int|prod|log|exp|mathrm|operatorname)(?![A-Za-z])/u.test(text)
+      && bareDisplay(text);
+  }
+
   // An image transcription may retain subscripts but omit its math markers.
   // Typeset only a complete short equality with indices on both sides. Never
   // use a visual inference to protect, validate, store or rewrite the source.
   function imageMathRanges(text) {
+    if (standaloneImageTex(text)) return [{ start: 0, end: text.length, tex: text, display: true }];
     if (/[`$\\]/u.test(text) || !text.includes('=')) return imageDelimitedRanges(text);
     const formulas = [];
     const atom = /^[A-Za-zα-ωΑ-Ω](?:[_^](?:[A-Za-z0-9α-ωΑ-Ω]|\{[A-Za-z0-9α-ωΑ-Ω]\})){0,2}$/u;
@@ -118,7 +139,7 @@
     return '';
   }
   function needsMathReview(text) {
-    return mathRanges(text).length > 0 || /[∑∫∂∇√∞≠≤≥∈∉⊂⊆∪∩₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(text)
+    return mathRanges(text).length > 0 || standaloneImageTex(text) || /[∑∫∂∇√∞≠≤≥∈∉⊂⊆∪∩₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(text)
       || /\b(?:E|P|Var|Cov)\s*[[(]|\b[A-Za-zα-ωΑ-Ω]\s*[_^=]|\\(?:frac|sum|int|sqrt|begin)\b/u.test(text);
   }
   function isMathOnly(text) {
@@ -171,7 +192,7 @@
     return value.slice(0, range.start) + '$$' + range.tex + ' \\tag{' + annotation.text.slice(1, -1)
       + '}$$' + value.slice(range.end);
   }
-  const api = { mathRanges, imageMathRanges, firstInvalidMathDelimiter, needsMathReview, isMathOnly, displayEquationParts,
+  const api = { mathRanges, imageMathRanges, bareDisplay, firstInvalidMathDelimiter, needsMathReview, isMathOnly, displayEquationParts,
     numberedExpression, withEquationNumber,
     firstBareFontCommand, repairBareFontCommands };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

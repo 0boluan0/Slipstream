@@ -60,13 +60,26 @@ app.whenReady().then(async () => {
   }
 
   assert.equal(manager.openImage(input).success, true);
+  await until(() => !card.webContents.isLoadingMainFrame() && run(`(() => {
+    const image = document.getElementById('waiting-image');
+    return image?.naturalWidth && image.offsetWidth && getComputedStyle(image).filter === 'none'
+      && image.src === document.getElementById('source-image').src && document.getElementById('stop-crop').offsetWidth;
+  })()`), 'original pixels and recrop while waiting');
+  await click('waiting-preview');
+  assert.equal(await run("document.getElementById('tab-image').getAttribute('aria-selected')"), 'true');
+  await click('tab-translation');
+  assert.equal(calls.length, 1, 'preview never repeats recognition');
   calls[0].onFormulaAreas({ width, height, boxes });
   await until(() => !card.webContents.isLoadingMainFrame() && pixels(0), 'the first formula during recognition');
+  assert.equal(await run("document.getElementById('waiting-image').offsetWidth"), 0, 'one view of the image');
+  assert(await run("document.getElementById('stop-crop').offsetWidth"));
   assert.equal(await run("document.getElementById('copy').disabled"), true);
   calls[0].onTranslationStart();
-  await until(() => run("document.getElementById('status').innerText.includes('翻译')"), 'translation progress');
+  const translating = () => run("document.getElementById('reading-stage').offsetWidth && document.getElementById('reading-stage').innerText.includes('翻译')");
+  await until(translating, 'translation progress');
   request.resolve(result);
   await until(() => run("document.getElementById('formula-reveal').offsetWidth && !document.getElementById('formula-pixels').offsetWidth"), 'auto collapse');
+  assert(await run("document.getElementById('loading').hidden && !document.getElementById('waiting-image').hasAttribute('src')"));
   await pause(180);
   const initial = card.getBounds().height;
   await click('formula-reveal');
@@ -148,7 +161,7 @@ app.whenReady().then(async () => {
   })()`);
   assert(await canResume(), 'reopen from the current tab during recognition without a new read');
   calls[1].onTranslationStart();
-  await until(() => run("document.getElementById('status').innerText.includes('翻译')"), 'translation after collapse');
+  await until(translating, 'translation after collapse');
   assert(await canResume(), 'progress updates preserve the focused button');
   await click('formula-reveal');
   await until(() => pixels(1), 'reopen exactly where the reader stopped');
@@ -228,6 +241,41 @@ app.whenReady().then(async () => {
   final.onFormulaAreas({ width, height, boxes });
   pending.resolve(result);
   assert.equal(calls.length, 6);
+  assert.equal(manager.openImage(input).success, true);
+  calls.at(-1).onFormulaAreas({ width, height, boxes: [boxes[0]] });
+  const text = '$$r(x)=2x-1$$';
+  request.resolve({ ...result, text, translation: text, uncertain: ['请核对符号。'] });
+  const paired = () => run(`(() => {
+    const visible = s => !!document.querySelector(s)?.offsetWidth;
+    return visible('#formula-pixels') && visible('.correct-expression') && !visible('.source-toggle')
+      && visible('.translation-paragraph .katex');
+  })()`);
+  await until(() => !card.webContents.isLoadingMainFrame() && paired(), 'compare original and expression directly');
+  const edit = async () => {
+    await run("document.querySelector('.correct-expression').click()");
+    await until(() => run("document.activeElement.id === 'source-editor' && document.getElementById('correction-image-frame').offsetWidth"),
+      'focus editable expression next to the original');
+    assert.equal(await run("document.getElementById('source-editor').value"), text);
+  };
+  await edit();
+  await click('expression-typeset');
+  await run(`(() => {
+    const editor = document.getElementById('source-editor');
+    editor.value = '$$r(x)=3x-1$$';
+    editor.dispatchEvent(new Event('input', { bubbles:true }));
+  })()`);
+  assert(await run("document.querySelector('#expression-preview .katex').offsetWidth && document.getElementById('expression-preview').textContent.includes('3')"));
+  await click('expression-paper');
+  await click('review-cancel');
+  await until(paired, 'cancel restores view');
+  await edit();
+  assert.equal(calls.length, 7, 'comparison, edit and cancel stay local');
+  await click('confirm');
+  await until(() => calls.length === 8, 'confirm the literal expression');
+  assert.equal(calls.at(-1).transcribedText, text);
+  assert.equal(calls.at(-1).transcribedSingleFormula, true);
+  request.resolve({ ...result, text, translation: text });
+  await until(paired, 'return to the expression');
   manager.dispose();
   console.log('Formula close-ups passed');
   app.exit(0);

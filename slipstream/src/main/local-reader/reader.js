@@ -2,7 +2,7 @@
 
 const { createEngine } = require('./engine');
 const { manifest } = require('./pack');
-const { formulaAreas, missingEquationNumber } = require('./formulas');
+const { formulaAreas, missingEquationNumber, agreedFunctionDisplay } = require('./formulas');
 const { agreedProse, positionedPassage, completeVisualReading } = require('./prose');
 const { agreedCaption } = require('./caption');
 const { parseReadingJson } = require('../reading-service');
@@ -71,6 +71,9 @@ async function imageProtocol(content, signal, onAreas) {
   if (source) return { transcription: JSON.stringify({ source, uncertain: [] }) };
   const areas = formulaAreas(detected, original, padded);
   if (areas) onAreas?.(areas);
+  const single = areas && agreedFunctionDisplay(original, padded, detected,
+    () => require('electron').nativeImage.createFromBuffer(image).toBitmap());
+  if (single) return { transcription: JSON.stringify(single) };
   let rows;
   const readRows = () => rows ??= performReadingOCR(image, { signal, detected, views });
   if (areas && areas.boxes.length === detected.formulas.length) {

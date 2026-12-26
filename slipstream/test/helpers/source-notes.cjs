@@ -286,7 +286,8 @@ app.whenReady().then(async () => {
   translation = '这批设备维修前，务必先仔细核对具体部件。'.repeat(24) + '需要更换零件。';
   assert.ok(manager.openText(text).success);
   await until(() => run('document.querySelector(".source-paragraph")?.textContent.startsWith("The parts")'), 'pending source');
-  await click('tab-parallel');
+  assert(await run('document.querySelector(".source-paragraph").offsetWidth && document.getElementById("reading-stage").offsetWidth'),
+    'see the selected sentence without switching tabs while waiting');
   await run(`(() => {
     const paragraph = document.querySelector('.source-paragraph');
     const node = (paragraph.querySelector('mark') || paragraph).firstChild;
@@ -296,8 +297,10 @@ app.whenReady().then(async () => {
   finish();
   await until(async () => await phase() === 'done' && await tips('.segment'), 'notes after translation');
   assert.equal(await run('getSelection().toString()'), 'parts', 'translation must leave the selection intact');
+  assert(await run('document.querySelector(".source-paragraph").offsetWidth && document.getElementById("loading").hidden'));
   await until(() => run('!!document.getElementById("ask-selection").offsetWidth'), 'ask without reselecting');
   await run('getSelection().removeAllRanges()');
+  await click('tab-parallel');
   card.emit('will-resize', {}, card.getBounds());
   async function resize(width, height) {
     card.setContentSize(width, height);

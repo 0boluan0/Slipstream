@@ -58,4 +58,30 @@ function cropTensorData(bitmap) {
   return data;
 }
 
-module.exports = { marginFor, detectorSide, cropSide, detectorInput, detectorTensorData, cropTensorData };
+// The extra layout tiles only look for small notation outside known boxes.
+// Keep the full scan for clipped boxes or any mark on the two-pixel inner
+// rim or beyond. A faint dot, colour or transparency can all be significant.
+function coversSelection({ width, height }, boxes, readBitmap) {
+  return boxes.length === 1 && boxes[0].score >= .5 && inkInside({ width, height }, boxes[0], readBitmap);
+}
+
+function inkInside({ width, height }, { x, y, w, h }, readBitmap) {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width * height > 2_000_000) return false;
+  if (![x, y, w, h].every(Number.isInteger) || w <= 4 || h <= 4
+    || x < 1 || y < 1 || x + w >= width || y + h >= height) return false;
+  const bitmap = readBitmap();
+  if (bitmap.byteOffset % 4 || bitmap.byteLength !== width * height * 4) return false;
+  const pixels = new Uint32Array(bitmap.buffer, bitmap.byteOffset, width * height);
+  for (let row = 0; row < height; row++) {
+    const start = row * width, end = start + width;
+    const interior = row >= y + 2 && row < y + h - 2;
+    const before = interior ? start + x + 2 : end;
+    for (let i = start; i < before; i++) if (pixels[i] !== 0xffffffff) return false;
+    if (interior) {
+      for (let i = start + x + w - 2; i < end; i++) if (pixels[i] !== 0xffffffff) return false;
+    }
+  }
+  return true;
+}
+
+module.exports = { marginFor, detectorSide, cropSide, detectorInput, detectorTensorData, cropTensorData, coversSelection, inkInside };

@@ -80,9 +80,16 @@ let manager;
 const termStore = createTermCardStore(path.join(work, 'term-cards'));
 app.whenReady().then(async () => {
   const sourceWindow = new BrowserWindow({ width: 860, height: 320, show: false,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   await sourceWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<html><body style="margin:32px;font:24px/1.65 Georgia;background:white;color:#17241f">${english.replace(/\n/g, '<br>')}</body></html>`)}`);
   const fixture = path.join(work, 'source.png');
+  // Loading a hidden document can finish before its first composited text
+  // frame. Request layout and wait for the actual fonts before capture.
+  await sourceWindow.webContents.executeJavaScript(`(async () => {
+    document.body.getBoundingClientRect();
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  })()`);
   fs.writeFileSync(fixture, (await sourceWindow.webContents.capturePage()).toPNG());
   sourceWindow.destroy();
   require('./prepare-ocr-test')(fixture);

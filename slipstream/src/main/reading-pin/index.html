@@ -7,10 +7,12 @@
   <title>Slipstream · 阅读卡片</title>
   <link rel="stylesheet" href="../../shared/reader-theme.css">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./progress.css">
   <link rel="stylesheet" href="./references.css">
   <link rel="stylesheet" href="../../shared/image-preview.css">
   <link rel="stylesheet" href="./recrop.css">
   <link rel="stylesheet" href="./formula-viewer.css">
+  <link rel="stylesheet" href="./expression-check.css">
   <link rel="stylesheet" href="./piecewise.css">
 <link rel="stylesheet" href="../../../node_modules/katex/dist/katex.min.css">
 <link rel="stylesheet" href="../reading-math/style.css">
@@ -54,11 +56,24 @@
   </div>
   <main id="scroll-area">
     <div id="restored" role="status" hidden>窗口已恢复。请检查未提交的输入。<button type="button" class="text-button">知道了</button></div>
-    <p id="notice" role="alert" hidden></p>
-    <div id="notice-tools">
-      <button id="formula-reveal" aria-controls="formula-viewer" aria-expanded="false" hidden>放大公式</button>
-      <button id="notice-image" hidden>对照截图</button><button id="notice-crop" data-crop-open hidden>在原图重选</button><button id="notice-retake" hidden>重新框选</button>
-      <details id="notice-detail" hidden><summary>查看疑点</summary><p id="notice-issues"></p></details>
+    <div id="notices">
+      <p id="notice" role="alert" hidden></p>
+      <div id="notice-tools">
+        <button id="formula-reveal" aria-controls="formula-viewer" aria-expanded="false" hidden>放大公式</button>
+        <button id="notice-image" hidden>对照截图</button><button id="notice-crop" data-crop-open hidden>在原图重选</button><button id="notice-retake" hidden>重新框选</button>
+        <details id="notice-detail" hidden><summary>查看疑点</summary><p id="notice-issues"></p></details>
+      </div>
+    </div>
+    <div id="loading" hidden>
+      <div class="reading-activity">
+        <span class="reading-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <h2 id="reading-stage" role="status"></h2>
+        <span id="reading-time" aria-hidden="true"></span>
+        <button id="stop-crop" data-crop-open hidden>停止并重选</button>
+      </div>
+      <button id="waiting-preview" aria-controls="original" title="查看原图" aria-label="查看完整截图" hidden>
+        <img id="waiting-image" alt="">
+      </button>
     </div>
     <section id="formula-viewer" aria-label="公式原图" hidden>
       <div class="formula-bar">
@@ -159,7 +174,15 @@
       <details id="formula-preview"><summary>排版后的原文</summary><p id="formula-edit-hint" class="muted" role="status" hidden>点击有误的公式可定位校正；长公式可在公式上左右滚动，查看完整内容。</p><div id="source-preview"></div></details>
       <details id="source-correction"><summary>校正文字与公式</summary>
         <div id="correction-reference" hidden>
-          <div class="source-caption"><span>对照原始截图</span><button id="correction-zoom" aria-pressed="false">放大</button></div>
+          <div class="source-caption">
+            <span id="source-type">对照原始截图</span>
+            <div id="expression-tabs" role="group" aria-label="核对公式" hidden>
+              <button id="expression-paper" aria-pressed="true" aria-controls="correction-image-frame">原图</button>
+              <button id="expression-typeset" aria-pressed="false" aria-controls="expression-preview">排版</button>
+            </div>
+            <button id="correction-zoom" aria-pressed="false">放大</button>
+          </div>
+          <div id="expression-preview" tabindex="0" aria-label="校正后的公式预览" hidden></div>
           <div id="correction-image-frame" tabindex="0" aria-label="原始截图，可滚动核对"><div id="correction-image-content"><img id="correction-image" alt="校正时对照的原始截图"><span id="formula-source-marker" aria-hidden="true" hidden></span></div></div>
         </div>
         <p class="muted">行内用 $...$，独立公式用 $$...$$。修改后会更新排版预览。</p><label for="source-editor" class="sr-only">识别出的英文原文</label><textarea id="source-editor" lang="en" maxlength="10000" spellcheck="false"></textarea>
@@ -173,8 +196,6 @@
         <p>连线、坐标和符号请对照原图。</p>
       </section>
       <p id="reading-hint" class="muted" hidden>选中英文词句，查看这一处的意思。</p>
-      <div id="loading" aria-hidden="true"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton short"></div></div>
-      <button id="stop-crop" data-crop-open hidden>停止并重选</button>
       <div id="translation" lang="zh-CN"></div>
     </div>
     <section id="original" role="tabpanel" aria-labelledby="tab-image" tabindex="0" hidden>
@@ -296,6 +317,8 @@
 <script src="./limit-view.js"></script>
 <script src="./window-controls.js"></script>
 <script src="./formula-viewer.js"></script>
+<script src="./progress.js"></script>
+<script src="./expression-check.js"></script>
 <script src="./view.js"></script>
 </body>
 </html>

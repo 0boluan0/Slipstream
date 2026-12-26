@@ -59,13 +59,19 @@ app.whenReady().then(async () => {
   const click = selector => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const settled = () => js(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
     requestAnimationFrame(() => resolve(true)))))`);
-  const fits = () => js(`(() => {
-    const rect = document.getElementById('scroll-area').getBoundingClientRect();
-    return [...document.querySelectorAll('.source-paragraph, .translation-paragraph')].every(node => {
-      const r = node.getBoundingClientRect();
-      return !node.hidden && r.top >= rect.top && r.bottom <= rect.bottom - 8;
-    });
-  })()`);
+  // A BrowserWindow can already have shrunk while its renderer still has
+  // the larger viewport from the previous view. Only sample one layout.
+  const fits = async () => {
+    const viewport = await js(`(() => {
+      const rect = document.getElementById('scroll-area').getBoundingClientRect();
+      const visible = [...document.querySelectorAll('.source-paragraph, .translation-paragraph')].every(node => {
+        const r = node.getBoundingClientRect();
+        return !node.hidden && r.top >= rect.top && r.bottom <= rect.bottom - 8;
+      });
+      return visible ? innerHeight : 0;
+    })()`);
+    return viewport > 0 && Math.abs(viewport * card.webContents.getZoomFactor() - card.getContentBounds().height) < 1;
+  };
   // Distinguish slow fixture startup from a rendered card that never fits.
   // Both share the same deadline. Only record dimensions and status.
   let progress = 'loading';
@@ -110,7 +116,9 @@ app.whenReady().then(async () => {
   await until(fits, 'no bottom clipping at larger type');
   assert.equal(await js(`window.readingPin.act('fit', {revision:-1, height:1})`), false, 'stale layout');
   await js("for (let i = 0; i < 5; i++) document.getElementById('smaller').click()");
-  await until(() => card.getBounds().height === twoLanguages.height, 'normal type');
+  await until(() => card.getBounds().height === twoLanguages.height && fits(), 'normal type')
+    .catch(error => { throw new Error(error.message + ' (expected ' + twoLanguages.height
+      + ', got ' + card.getBounds().height + ')', { cause: error }); });
   const target = area.y + 20;
   card.setPosition(card.getBounds().x, target);
   await click('#tab-translation');

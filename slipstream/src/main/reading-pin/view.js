@@ -10,6 +10,8 @@ const renderWindowControls = window.createReadingWindowControls(act);
 const questions = window.createReadingQuestions(requestLookup);
 const limits = window.createReadingLimitView();
 const formulaViewer = window.createFormulaViewer(scheduleReadingFit);
+const progress = window.createReadingProgress();
+const expressionCheck = window.createExpressionCheck();
 let lookupOrigin = null;
 let lookupScrollOrigin = null;
 let lookupRequest = 0;
@@ -95,6 +97,7 @@ function linkedFormulaSources(text, ranges) {
 
 function renderSourcePreview() {
   const text = byId('source-editor').value;
+  if (expressionCheck.updateDraft(text)) return;
   window.renderReadingMath(byId('source-preview'), text);
   const ranges = window.readingMath.mathRanges(text);
   const invalidDelimiter = window.readingMath.firstInvalidMathDelimiter(text);
@@ -196,13 +199,17 @@ function createSegment(segment) {
     render(state);
   };
   const clarify = document.createElement('button');
+  const correct = document.createElement('button');
+  correct.className = 'correct-expression';
+  correct.textContent = '校正公式';
+  correct.onclick = () => byId('edit-source').click();
   clarify.className = 'clarify-paragraph';
   clarify.onclick = () => requestLookup({ target: 'paragraph', segmentId: segment.id });
   const ask = document.createElement('button');
   ask.className = 'ask-paragraph';
   ask.textContent = '直接问';
   ask.onclick = () => requestLookup({ target: 'paragraph', segmentId: segment.id, compose: true });
-  tools.append(number, toggle, clarify, ask);
+  tools.append(number, toggle, correct, clarify, ask);
   const source = document.createElement('p');
   source.className = 'source-paragraph';
   source.lang = 'en';
@@ -235,7 +242,10 @@ function createSegment(segment) {
   section.append(tools, source, translation, boundaryNotice, times, scopeNotice, math.bar);
   if (sentenceNote) source.after(sentenceNote);
   const condition = sentenceNote && sentenceNote.querySelector('.condition-check');
-  if (condition) condition.addEventListener('toggle', scheduleReadingFit);
+  if (condition) condition.addEventListener('toggle', () => {
+    if (condition.open && !byId('loading').hidden) sourceOpen.add(segment.id);
+    scheduleReadingFit();
+  });
   const direction = window.readingConditions.create(condition, segment.id, () => {
     sourceOpen.add(segment.id);
     render(state);
@@ -244,7 +254,7 @@ function createSegment(segment) {
   if (check) section.append(check.panel);
   section.append(terms, termsNotice, referenceHits);
   byId('translation').append(section);
-  const node = { section, check, tools, number, source, sentenceNote, condition, direction, translation, boundaryNotice, times,
+  const node = { section, check, tools, number, source, sentenceNote, condition, direction, translation, boundaryNotice, times, correct,
     scopeNotice, math, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
   segmentNodes.set(segment.id, node);
   return node;
@@ -325,7 +335,7 @@ async function returnToComparison() {
   focus.focus({ preventScroll: true });
 }
 
-function renderSegments(segments) {
+function renderSegments(segments, { waitingForText, compareFormula }) {
   for (const [id, node] of segmentNodes) {
     if (!segments.some((segment) => segment.id === id && segment.source === node.sourceValue)) {
       node.section.remove();
@@ -338,29 +348,31 @@ function renderSegments(segments) {
     node.section.dataset.status = segment.status;
     node.section.dataset.code = segment.code ? 'true' : 'false';
     // A source kept readable after a failed translation stays open.
-    node.source.hidden = mode !== 'parallel' && !sourceOpen.has(segment.id) && !segment.sourceVisible;
+    node.source.hidden = !waitingForText && mode !== 'parallel' && !sourceOpen.has(segment.id) && !segment.sourceVisible;
     if (node.sentenceNote) node.sentenceNote.hidden = node.source.hidden;
     if (selected?.segmentId === segment.id && !byId('selection-bar').hidden) {
       byId('ask-selection').hidden = !state.explainSupported || segment.status !== 'done';
     }
-    node.toggle.hidden = mode === 'parallel' || Boolean(segment.sourceVisible);
+    node.correct.hidden = !compareFormula || !state.canEditSource;
+    node.toggle.hidden = waitingForText || compareFormula || mode === 'parallel' || Boolean(segment.sourceVisible);
     if (node.direction) node.direction.hidden = !node.source.hidden;
     // A paragraph number only helps when the card holds more than one.
     node.number.hidden = segments.length < 2;
-    const explainLabel = state.captionOnly ? '讲解图注' : '讲解这段';
+    const explainLabel = state.captionOnly ? '讲解图注' : compareFormula ? '讲解公式' : '讲解这段';
     if (node.clarify.textContent !== explainLabel) {
       node.clarify.textContent = explainLabel;
-      node.clarify.setAttribute('aria-label', state.captionOnly ? explainLabel : `讲解这段，第 ${segment.id + 1} 段`);
+      node.clarify.setAttribute('aria-label', state.captionOnly || compareFormula ? explainLabel : `讲解这段，第 ${segment.id + 1} 段`);
     }
     node.clarify.hidden = !state.explainSupported || segment.status !== 'done' || !segment.translation;
     node.ask.hidden = node.clarify.hidden;
-    node.ask.setAttribute('aria-label', state.captionOnly ? '直接问这段图注' : `直接问第 ${segment.id + 1} 段`);
+    node.ask.setAttribute('aria-label', state.captionOnly ? '直接问这段图注'
+      : compareFormula ? '直接问这条公式' : `直接问第 ${segment.id + 1} 段`);
     const active = state.lookup?.kind === 'clarification' && !state.lookup.quote && state.lookup.segmentId === segment.id;
     const asking = state.lookupStatus === 'composing' || Boolean(state.lookup?.question);
     node.clarify.setAttribute('aria-pressed', String(active && !asking));
     node.ask.setAttribute('aria-pressed', String(active && asking));
     if (node.check) node.check.panel.hidden = segment.status !== 'done';
-    node.tools.hidden = node.number.hidden && node.toggle.hidden && node.clarify.hidden;
+    node.tools.hidden = node.number.hidden && node.toggle.hidden && node.clarify.hidden && node.correct.hidden;
     const noRecommendedTerms = segment.status === 'done' && segment.termsStatus === 'ready' && !segment.terms?.length;
     const closed = node.direction ? '看原文' : node.sentenceNote ? '看原文和句式' : noRecommendedTerms ? '展开原文选词查询' : '看原文';
     node.toggle.textContent = node.source.hidden ? closed : '收起原文';
@@ -370,6 +382,8 @@ function renderSegments(segments) {
     const value = segment.status === 'done' ? segment.translation
       : segment.status === 'error' ? segment.error
         : segment.status === 'translating' ? segment.preview || '正在翻译这一段…' : '等待翻译…';
+    node.section.toggleAttribute('data-preview', Boolean(segment.preview));
+    node.translation.hidden = waitingForText;
     node.translation.setAttribute('aria-busy', String(segment.status === 'translating'));
     window.renderReadingMath(node.translation, value, { append: Boolean(segment.preview), imageMath: imageMath(segment),
       annotation: segment.status === 'done' ? state.formulaAreas?.annotation : undefined });
@@ -414,7 +428,7 @@ function renderSegments(segments) {
       }
     }
     node.terms.hidden = !visibleTerms.length;
-    const streaming = segment.status === 'translating' && Boolean(segment.preview);
+    const streaming = segment.status === 'translating' && Boolean(segment.preview) && segments.length > 1;
     node.termsNotice.hidden = !streaming && segment.termsStatus !== 'unavailable';
     node.termsNotice.textContent = streaming ? '正在继续生成…'
       : segment.termsStatus === 'unavailable' ? '术语推荐暂未完成，可展开原文选词查询。' : '';
@@ -477,14 +491,19 @@ function showReadingStatus() {
   const comparing = state.lookup?.kind === 'clarification' && !byId('clarify-source').hidden;
   comparison.allowPaging(comparing && state.lookupStatus === 'done' && state.phase === 'done'
     && !state.captionOnly && !(state.imageReading && state.formulaStatus === 'uncertain'));
+  if (!byId('loading').hidden) {
+    byId('status').textContent = state.image && !state.formulaAreas ? '点图放大 · Esc 关闭' : '按 Esc 关闭';
+    return;
+  }
   const segments = state.segments || [];
   const single = segments.length === 1;
   const completed = segments.filter((segment) => segment.status === 'done').length;
+  const translating = segments[0]?.preview ? '正在生成译文…' : '正在翻译…';
   const labels = {
     ocr: '正在本机识别…',
     waiting: '准备翻译…',
     translating: state.imageReading && !segments.length ? '正在翻译已识别文字…'
-      : single ? '正在翻译…' : `已完成 ${completed} / ${segments.length} 段`,
+      : single ? translating : `已完成 ${completed} / ${segments.length} 段`,
     explaining: '正在解释…',
     review: '等待核对',
     done: single ? '已完成' : `${segments.length} 段 · 已完成`,
@@ -537,13 +556,17 @@ function render(next) {
   const working = ['ocr', 'waiting', 'translating', 'explaining', 'recognizing'].includes(state.phase);
   // Paragraph counts only help once a card holds more than one paragraph.
   const single = segments.length === 1;
+  const waitingForText = progress.render(state, mode, working);
   showReadingStatus();
   renderWindowControls(state);
-  byId('notice').hidden = !state.notice;
-  byId('notice').textContent = state.notice || '';
   const uncertainImage = state.imageReading && state.formulaStatus === 'uncertain' && state.phase === 'done';
+  const compareFormula = expressionCheck.render(state, mode, sourceOpen);
+  byId('notice').hidden = !state.notice;
+  byId('notice').textContent = compareFormula && state.notice === '有地方没看清。' + state.formulaNotice
+    ? state.formulaNotice : state.notice || '';
   const showOriginal = state.imageReading && state.image && mode !== 'image' && ['error', 'stopped'].includes(state.phase);
-  byId('notice-image').hidden = mode === 'image' || (!uncertainImage && !showOriginal);
+  byId('notice-image').hidden = compareFormula || mode === 'image' || (!uncertainImage && !showOriginal);
+  byId('notice-crop').textContent = compareFormula ? '重选' : '在原图重选';
   const canCrop = state.imageReading && state.image && ['done', 'partial', 'error', 'stopped'].includes(state.phase);
   const cropAt = cropButton(uncertainImage);
   for (const action of document.querySelectorAll('[data-crop-open]')) {
@@ -553,7 +576,7 @@ function render(next) {
     action.dataset.stop = String(Boolean(stop));
     action.dataset.revision = state.revision;
   }
-  byId('notice-retake').hidden = !uncertainImage;
+  byId('notice-retake').hidden = !uncertainImage || compareFormula;
   byId('notice-retake').disabled = working;
   byId('notice-detail').hidden = !uncertainImage || !state.formulaNotice || state.notice?.includes(state.formulaNotice);
   if (byId('notice-issues').textContent !== (state.formulaNotice || '')) {
@@ -567,10 +590,10 @@ function render(next) {
     : state.destination || '截图文字识别在本机完成';
   byId('destination').textContent = state.lookupDestination
     ? `本卡原处理位置：${originalDestination}\n${state.lookupDestination}` : originalDestination;
-  byId('loading').hidden = !working || segments.length > 0;
   byId('review').hidden = state.phase !== 'review' || mode === 'image';
   byId('review-retake').hidden = !state.imageReading;
-  byId('confirm').classList.toggle('primary', !state.imageReading);
+  byId('confirm').classList.toggle('primary', !state.imageReading || expressionCheck.editing());
+  if (!expressionCheck.editing()) byId('confirm').textContent = '确认并翻译';
   const serviceText = Boolean(state.serviceText);
   byId('review').classList.toggle('service-text', serviceText);
   byId('review-image').hidden = !state.image;
@@ -598,10 +621,10 @@ function render(next) {
     renderSourcePreview();
     byId('formula-preview').open = window.readingMath.mathRanges(state.sourceText || '').length > 0
       || Boolean(window.readingMath.firstInvalidMathDelimiter(state.sourceText || ''));
-    byId('source-correction').open = serviceText || !byId('formula-preview').open;
+    byId('source-correction').open = serviceText || expressionCheck.editing() || !byId('formula-preview').open;
     byId('source-correction').querySelector('p.muted').hidden = serviceText && !byId('formula-preview').open;
     byId('formula-preview').hidden = serviceText && !byId('formula-preview').open;
-    byId('review-title').focus({ preventScroll: true });
+    byId(expressionCheck.editing() ? 'source-editor' : 'review-title').focus({ preventScroll: true });
   }
   byId('reading-content').hidden = state.phase === 'review' || mode === 'image';
   byId('reading-content').setAttribute('aria-labelledby', mode === 'parallel' ? 'tab-parallel' : 'tab-translation');
@@ -615,14 +638,14 @@ function render(next) {
     : state.imageTextReady ? retryText : '重新读这张图';
   byId('original').hidden = mode !== 'image' || !state.image;
   const figure = Boolean(state.captionOnly && state.image);
-  byId('figure-reading').hidden = !figure;
+  byId('figure-reading').hidden = !figure || !byId('loading').hidden;
   if (!figure) byId('figure-image').removeAttribute('src');
   for (const id of ['source-image', 'correction-image', ...(figure ? ['figure-image'] : [])]) {
     if (byId(id).getAttribute('src') === state.image) continue;
     if (state.image) byId(id).src = state.image;
     else byId(id).removeAttribute('src');
   }
-  formulaViewer.render(state, mode);
+  formulaViewer.render(state, mode, compareFormula);
   byId('correction-reference').hidden = !state.image;
   byId('source-text').textContent = state.sourceText || '';
   byId('edit-source').hidden = !state.canEditSource;
@@ -636,7 +659,7 @@ function render(next) {
   byId('formula-destination').hidden = !state.formulaSupported;
   byId('formula-notice').textContent = state.formulaNotice || '';
   if (state.formulaStatus) byId('formula-tools').open = true;
-  renderSegments(segments);
+  renderSegments(segments, { waitingForText, compareFormula });
   if (formulaViewer.linkNumbers() && !copyTimer && !state.lookup && state.phase === 'done') {
     byId('status').textContent = '点带下划线的编号核对原式';
   }
@@ -792,6 +815,7 @@ function captureSelection() {
   const sourceSelection = window.readingMathSelection(paragraph, range);
   if (!sourceSelection?.text.trim() || sourceSelection.text.length > 1500) { byId('selection-bar').hidden = true; return; }
   const { start, end, text } = sourceSelection;
+  if (!translated && !inComparison && !state.image && !byId('loading').hidden) sourceOpen.add(segmentId);
   selected = { segmentId, start, end, ...(translated ? { target: 'translation' } : {}),
     ...(inComparison ? { fromComparison: state.lookupSequence } : {}) };
   byId('selection-preview').lang = translated ? 'zh-CN' : 'en';
@@ -808,14 +832,14 @@ function captureSelection() {
 byId('confirm').onclick = () => { setMode('translation'); return act('translate', { revision: state?.revision, text: byId('source-editor').value }); };
 byId('confirm-edits').onclick = byId('confirm').onclick;
 byId('source-editor').oninput = () => {
-  if (byId('source-editor').value !== state?.sourceText) focusSourceRegion(null);
+  if (!expressionCheck.editing() && byId('source-editor').value !== state?.sourceText) focusSourceRegion(null);
   renderSourcePreview();
 };
 byId('correction-zoom').onclick = () => {
   const zoomed = byId('correction-image-frame').classList.toggle('zoomed');
   byId('correction-zoom').setAttribute('aria-pressed', String(zoomed));
   byId('correction-zoom').textContent = zoomed ? '适应宽度' : '放大';
-  requestAnimationFrame(centerSourceRegion);
+  requestAnimationFrame(expressionCheck.editing() ? expressionCheck.center : centerSourceRegion);
 };
 byId('recognize-formulas').onclick = async () => {
   await act('recognize-formulas', { revision: state?.revision, sendImage: true,
@@ -825,7 +849,7 @@ byId('recognize-formulas').onclick = async () => {
 byId('retry').onclick = () => act('translate', { revision: state?.revision, retryFailed: true });
 byId('review-retake').onclick = () => act('retake');
 byId('restored').querySelector('button').onclick = () => { byId('restored').hidden = true; };
-for (const id of ['figure-open', 'figure-preview', 'notice-image']) {
+for (const id of ['figure-open', 'figure-preview', 'notice-image', 'waiting-preview']) {
   byId(id).onclick = () => setMode('image', true);
 }
 byId('notice-retake').onclick = () => act('retake');
@@ -837,10 +861,19 @@ byId('edit-source').onclick = async () => {
   byId('source-correction').open = true;
   byId('formula-preview').open = false;
   byId('source-editor').focus({ preventScroll: true });
+  if (expressionCheck.editing()) {
+    byId('scroll-area').scrollTop = 0;
+    return;
+  }
   byId(state?.notice ? 'notice' : 'source-correction').scrollIntoView({ block: 'start' });
 };
 byId('review-image').onclick = () => setMode('image');
-byId('review-cancel').onclick = async () => { if (await act('cancel-review')) setMode('translation'); };
+byId('review-cancel').onclick = async () => {
+  const correction = expressionCheck.editing();
+  if (!await act('cancel-review')) return;
+  setMode('translation');
+  if (correction) document.querySelector('.correct-expression:not([hidden])')?.focus({ preventScroll: true });
+};
 byId('lookup-close').onclick = dismissLookup;
 byId('lookup-back').onclick = returnToComparison;
 byId('clarify-compare').onclick = () => compareClarification(byId('clarify-source').hidden);

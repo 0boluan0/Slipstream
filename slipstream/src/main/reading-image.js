@@ -1,7 +1,7 @@
 'use strict';
 
 const { DEFAULTS } = require('../shared/constants.cjs');
-const { mathRanges, firstInvalidMathDelimiter, firstBareFontCommand, isMathOnly } = require('../shared/reading-math.cjs');
+const { mathRanges, firstInvalidMathDelimiter, firstBareFontCommand, isMathOnly, bareDisplay } = require('../shared/reading-math.cjs');
 const { parseReadingJson, createReadingProcessor } = require('./reading-service');
 const PNG_PREFIX = 'data:image/png;base64,';
 const IMAGE_BACKENDS = new Set(['deepseek', 'openai', 'anthropic', 'custom', 'ollama', 'on_device']);
@@ -68,7 +68,8 @@ function prepareReadingImage(image, nativeImage) {
 
 function createImageReader(processBackend, { nativeImage = require('electron').nativeImage } = {}) {
   return async ({ image, settingsSnapshot, withReferences = true, signal, onUsage, onTranslation, onPreview, onResponse,
-    transcribedText, transcribedUncertain = [], transcribedCaption = false, onTranscription, onFormulaAreas, onTranslationStart }) => {
+    transcribedText, transcribedUncertain = [], transcribedCaption = false, transcribedSingleFormula = false,
+    onTranscription, onFormulaAreas, onTranslationStart }) => {
     if (!imageReadingAvailable(settingsSnapshot)) throw new Error('reading-image-provider-unavailable');
     validateReadingImage(image);
     if (signal?.aborted) throw new Error('reading-cancelled');
@@ -84,6 +85,7 @@ function createImageReader(processBackend, { nativeImage = require('electron').n
       return raw;
     };
     let value;
+    let oneFormula = backend === 'on_device' && transcribedText !== undefined && transcribedSingleFormula;
     // The scope comes from local layout analysis, never a provider field.
     let captionOnly = transcribedText !== undefined && transcribedCaption === true;
     if (transcribedText !== undefined) value = { source: transcribedText, uncertain: transcribedUncertain };
@@ -97,7 +99,11 @@ function createImageReader(processBackend, { nativeImage = require('electron').n
       const raw = await request(settings, backend, settings.activeModel,
         IMAGE_READING_PROMPT, content, 'en', undefined, signal, true,
         { maxTokens: 8192, retries: 1, timeoutMs: 90000, onUsage,
-          ...(backend === 'on_device' ? { onLocalCaption: () => { captionOnly = true; }, onLocalFormulaAreas: onFormulaAreas } : {}) });
+          ...(backend === 'on_device' ? { onLocalCaption: () => { captionOnly = true; },
+            onLocalFormulaAreas: areas => {
+              oneFormula = areas?.boxes?.length === 1;
+              onFormulaAreas?.(areas);
+            } } : {}) });
       if (typeof raw !== 'string' || raw.length > 45000) throw new Error('reading-image-invalid-output');
       value = parseReadingJson(raw);
     }
@@ -116,7 +122,9 @@ function createImageReader(processBackend, { nativeImage = require('electron').n
     if (firstInvalidMathDelimiter(text) || firstBareFontCommand(text)) throw new Error('reading-image-math-mismatch');
     const scope = captionOnly ? { captionOnly: true } : {};
     if (!value.uncertain.length) onTranscription?.(text, scope);
-    if (isMathOnly(text)) return { text, translation: text, uncertain: value.uncertain, terms: [], references: [] };
+    if (isMathOnly(text) || (oneFormula && !captionOnly && value.uncertain.length && bareDisplay(text))) {
+      return { text, translation: text, uncertain: value.uncertain, terms: [], references: [] };
+    }
     // Report progress independently of whether this is safe to reuse as text.
     onTranslationStart?.();
     const intact = result => !firstInvalidMathDelimiter(result.translation)

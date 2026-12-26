@@ -4,7 +4,7 @@
 // blocking ONNX calls live in the on-demand formula utility process.
 const { nativeImage } = require('electron');
 const { createFormulaRuntime } = require('./formula-runtime');
-const { marginFor, detectorInput, cropSide } = require('./formula-pixels');
+const { marginFor, detectorInput, cropSide, coversSelection } = require('./formula-pixels');
 const { tokenDecoder } = require('./formula-decoder');
 const { proseSuperscript, conditionalAccentCandidate } = require('./formula-document');
 
@@ -455,7 +455,7 @@ function createLocalFormulaOcr(modelDir) {
       // Wide excerpts shrink an isolated accent to a few detector pixels.
       // Inspect overlapping halves at higher effective resolution, but admit
       // only small candidates whose accent survives three math-model crops.
-      if (size.width >= 1200 && size.width > size.height * 2) {
+      if (size.width >= 1200 && size.width > size.height * 2 && !coversSelection(size, boxes, () => image.toBitmap())) {
         const width = Math.round(size.width * .6), tiled = [];
         for (const x of [0, size.width - width]) {
           cancelled(signal, deadline);

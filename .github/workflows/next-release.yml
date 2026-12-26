@@ -2,7 +2,7 @@ name: Slipstream Next
 
 on:
   push:
-    branches: [codex/slipstream-next-1.5, releases/v1.5.0-preview.19]
+    branches: [codex/slipstream-next-1.5, releases/v1.5.0-preview.20]
 
 permissions:
   contents: read
@@ -62,11 +62,11 @@ jobs:
           node --input-type=commonjs <<'JS'
           const assert = require('node:assert/strict');
           const release = require('./installers/release.json');
-          assert.equal(release.version, '1.5.0-preview.19');
+          assert.equal(release.version, '1.5.0-preview.20');
           assert.equal(release.sourceRevision, process.env.GITHUB_SHA);
           assert.deepEqual(release.artifacts.map(item => item.file).sort(), [
-            'Slipstream-Next-1.5.0-preview.19-arm64.dmg',
-            'Slipstream-Windows-Preview-1.5.0-preview.19-x64-Setup.exe',
+            'Slipstream-Next-1.5.0-preview.20-arm64.dmg',
+            'Slipstream-Windows-Preview-1.5.0-preview.20-x64-Setup.exe',
           ]);
           JS
           cd installers
@@ -83,7 +83,7 @@ jobs:
       - name: Prepare a source-only archive from the checked commit
         run: |
           mkdir source
-          name=Slipstream-1.5.0-preview.19
+          name=Slipstream-1.5.0-preview.20
           git archive --format=tar --prefix="$name/" -o "source/$name.tar" "$GITHUB_SHA"
           cd source
           test "$(git get-tar-commit-id < "$name.tar")" = "$GITHUB_SHA"
@@ -93,13 +93,13 @@ jobs:
         with:
           name: next-source
           path: |
-            source/Slipstream-1.5.0-preview.19.tar.gz
+            source/Slipstream-1.5.0-preview.20.tar.gz
             source/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 1
 
   prerelease:
-    if: github.repository == '0boluan0/Slipstream' && github.ref == 'refs/heads/releases/v1.5.0-preview.19'
+    if: github.repository == '0boluan0/Slipstream' && github.ref == 'refs/heads/releases/v1.5.0-preview.20'
     needs: [checks, pair]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -115,7 +115,7 @@ jobs:
       - name: Verify the source archive and revision without extracting files
         working-directory: assets
         run: |
-          file=Slipstream-1.5.0-preview.19.tar.gz
+          file=Slipstream-1.5.0-preview.20.tar.gz
           test -f "$file"
           test ! -L "$file"
           test "$(sha256sum "$file")" = "$(cat SHA256SUMS.txt)"
@@ -129,17 +129,19 @@ jobs:
           cat > ../notes.md <<'NOTES'
           **源码预览** · 直接安装请使用 [v1.4.0 双平台发行版](https://github.com/0boluan0/Slipstream/releases/tag/v1.4.0)。本次只提供通过双平台构建检查的源代码和校验值。Mac 本机构建未通过 Apple 公证，不在这里分发。正式版更新渠道保持不变。
 
-          - 看到「核对条件」时，点一下就能检查这条英文能不能反过来读。切换假设时，原文下划线会跟着走，无须额外提问。
-          - 已经提问时，可以在回答旁点「正反看」。再划选一个词，查完点「返回」继续看原来的判断和草稿。
-          - 只识别部分简单句式。试读中，模型曾把必要条件说成保证，也曾把动作方向读反。有疑问时请核对英文和截图。
+          - 等待时先看这次选区。点图查看原图，看到「停止并重选」时可直接停下本机处理，在原图内重选。定位到公式时，原式会在卡片里展开。
+          - 深色模式保留缩略图的原色。粘贴一段英文后，等待时划好的词可以接着查。短译文生成过程中保持正文字号。
+          - 本机识别部分白底单独公式时可少做两次重复定位。字迹和公式仍可能被误读，尤其要对照原图核实手写的符号。
+          - 核对单行公式时，卡片可一起显示原图和排版。点「校正公式」修改并预览。
+          - 看到「核对条件」时，可分别假设前半句或后半句成立，核对能否推出另一半。切换时不额外发送请求。
           - 关闭临时卡会结束这次阅读。需要保留的术语解释请先保存。若卡片盒提示资料未下载，可先查新词，稍后再取回旧卡。
           - 在支持系统服务的 Mac 应用里，选中英文，右键点「服务」→「用 Slipstream 阅读所选文字」。选用本机阅读包时直接查，其他服务先确认文字和去向。
           - Apple 芯片 Mac 在 macOS 14 及以上可选装约 3 GB 的本机阅读包。首次试读检查识图、翻译和查词。Windows 的截图阅读需要配置支持图片的服务。
 
-          [构建与使用](https://github.com/0boluan0/Slipstream/blob/v1.5.0-preview.19/docs/next.md) · [隐私与处理去向](https://github.com/0boluan0/Slipstream/blob/v1.5.0-preview.19/docs/PRIVACY.md)
+          [构建与使用](https://github.com/0boluan0/Slipstream/blob/v1.5.0-preview.20/docs/next.md) · [隐私与处理去向](https://github.com/0boluan0/Slipstream/blob/v1.5.0-preview.20/docs/PRIVACY.md)
           NOTES
-          gh release create v1.5.0-preview.19 \
+          gh release create v1.5.0-preview.20 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title 'Slipstream Next 1.5.0-preview.19 · 条件能倒过来读吗 · 源码预览' \
+            --title 'Slipstream Next 1.5.0-preview.20 · 先看清选区 · 源码预览' \
             --prerelease --latest=false --notes-file ../notes.md \
-            Slipstream-1.5.0-preview.19.tar.gz SHA256SUMS.txt
+            Slipstream-1.5.0-preview.20.tar.gz SHA256SUMS.txt

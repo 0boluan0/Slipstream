@@ -269,7 +269,7 @@ app.whenReady().then(async () => {
   await until(() => Boolean(pendingImageText), 'text-only retry waiting');
   assert.deepEqual(imageStages.map(call => call.stage), ['image', 'text', 'text']);
   assert.equal((await state(retryImage)).phase, 'translating');
-  assert.match(await retryImage.webContents.executeJavaScript('document.getElementById("status").textContent'), /翻译/u);
+  assert.match(await retryImage.webContents.executeJavaScript('document.getElementById("reading-stage").innerText'), /翻译/u);
   assert.match((await state(retryImage)).notice, /只重试翻译/u);
   const oldText = pendingImageText; pendingImageText = null;
   manager.invalidateProcessing(); settings = { ...settings, activeModel: 'image-changed' };

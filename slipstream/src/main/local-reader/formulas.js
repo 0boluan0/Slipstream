@@ -2,6 +2,7 @@
 
 const { mathRanges } = require('../../shared/reading-math.cjs');
 const { atRight } = require('./layout-agreement');
+const { inkInside } = require('../formula-pixels');
 
 // Keep image positions separate from recognized text. Close-ups show the
 // original pixels even when the two readings of a symbol disagree.
@@ -149,12 +150,13 @@ function simpleScript(wanted) {
 // An image model can leave a complete function definition on a line of
 // its own without math delimiters. Compare typed names to contiguous words,
 // never to spaced variables, and only wrap the original line.
-function locateFunction(text, { latex, display, confidence }) {
-  if (!display || !(confidence >= .5) || text.length > 12000 || /[$\x60]|\\[()[\]]/u.test(text)) return null;
+function locateFunction(text, latex) {
+  if (text.length > 12000 || /[$\x60]|\\[()[\]]/u.test(text)) return null;
   const name = /\\(?:operatorname\*?|mathrm)\s*\{([A-Za-z \t]+)\}\s*(?=(?:\\left\s*)?\()/gu;
   const plain = latex.replace(name, (_, word) => ' ' + word.replace(/\s/gu, '') + ' ');
   if (plain === latex) return null;
-  const symbols = s => [...s.replace(/\\(?:left|right)\s*(?=[()])/gu, '')
+  const symbols = s => [...s.replace(/\\(?:left|right)\s*(?=[()]|\\Vert(?![A-Za-z]))/gu, '')
+    .replace(/\\Vert(?![A-Za-z])/gu, '\\|').replace(/([_^])\s*\{\s*([A-Za-z0-9])\s*\}/gu, '$1$2 ')
     .replace(/\\vert\b/gu, '|').replace(/\\ast\b/gu, '*')
     .matchAll(/\\[A-Za-z]+|\\\S|[A-Za-z]+|\d+|[^\s]/gu)];
   const expected = symbols(plain);
@@ -165,6 +167,25 @@ function locateFunction(text, { latex, display, confidence }) {
     location = { start: line.index, end: line.index + line[0].length };
   }
   return location ? [location] : null;
+}
+
+// A single printed function needs no generated paraphrase. Require exact
+// lettering in both native views and the formula crop, and opaque white
+// pixels everywhere else. Always surface a warning on this shortcut.
+function agreedFunctionDisplay(original, padded, { size, formulas, clippedBottomY }, readBitmap) {
+  if (clippedBottomY != null || !size || formulas?.length !== 1) return null;
+  const formula = formulas[0];
+  if (!formula.display || !(formula.confidence >= .3) || formula.reviewEdge || formula.reviewAccent
+    || formula.reviewSymbol || !formula.latex || formula.latex.length > 1024) return null;
+  const text = original?.text;
+  if (!text || text.length > 512 || text !== padded?.text || !(Math.min(original.confidence, padded.confidence) >= .5)
+    || !/^[ a-zA-Z0-9(),+*=.-]+$/u.test(text) || !locateFunction(text, formula.latex)
+    || !inkInside(size, formula, readBitmap)) return null;
+  // The native views have established the name as a single word. Keep
+  // commands, operands and the reader's own spelling elsewhere untouched.
+  const tex = formula.latex.replace(/(\\(?:operatorname\*?|mathrm))\s*\{([A-Za-z \t]+)\}\s*\(/gu,
+    (_, command, name) => command + '{' + name.replace(/\s/gu, '') + '}(');
+  return { source: '$$' + tex + '$$', uncertain: ['请核对函数名、括号和运算符。'] };
 }
 
 function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
@@ -204,8 +225,8 @@ function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
       mismatch = true;
       const withoutStyle = !group.blocked && group.delimiter === '$' && simpleScript(group.wanted);
       if (withoutStyle) positions = find(withoutStyle);
-      if (!positions && !group.blocked && !ranges.length && formulas.length === 1 && clippedBottomY == null)
-        positions = locateFunction(source, formulas[0]);
+      if (!positions && !group.blocked && !ranges.length && formulas.length === 1 && clippedBottomY == null
+        && formulas[0].display && formulas[0].confidence >= .5) positions = locateFunction(source, formulas[0].latex);
     }
     if (positions) for (const place of positions) additions.push({ ...place, delimiter: group.delimiter });
   }
@@ -220,8 +241,8 @@ function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
     text = text.slice(0, start) + delimiter + text.slice(start, end) + delimiter + text.slice(end);
   }
   if (clippedBottomY != null) uncertain.push('底部可能有被截断的公式。请把下一行也框进来。');
-  if (mismatch) uncertain.push('两次识别未能确认所有公式。请对照原图核对符号、上下标和字形。');
+  if (mismatch) uncertain.push('请核对字形、符号和上下标。');
   return { source: text, uncertain: uncertain.slice(0, 20) };
 }
 
-module.exports = { reconcileFormulas, formulaAreas, missingEquationNumber, samePrintedEquation };
+module.exports = { reconcileFormulas, formulaAreas, missingEquationNumber, samePrintedEquation, agreedFunctionDisplay };

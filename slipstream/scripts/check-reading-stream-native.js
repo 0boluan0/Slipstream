@@ -113,7 +113,10 @@ app.whenReady().then(async () => {
   assert.equal(current.translation, ''); assert.equal(current.segments[0].translation, '');
   assert.equal(current.segments[0].status, 'translating');
   assert.match(await dom(reader, 'document.getElementById("translation").textContent'), /正在显示第一句/u);
-  assert.match(await dom(reader, 'document.getElementById("translation").textContent'), /正在继续生成/u);
+  assert.match(await dom(reader, 'document.getElementById("status").innerText'), /正在生成译文/u);
+  const typeSize = () => dom(reader, 'getComputedStyle(document.querySelector(".translation-paragraph")).fontSize');
+  const previewSize = await typeSize();
+  assert.equal(await dom(reader, 'document.querySelector(".translation-paragraph").getAttribute("aria-busy")'), 'true');
   assert.equal(await act(reader, 'copy'), false); assert.equal(copies.length, 0);
   assert.equal(await dom(reader, 'document.getElementById("copy").disabled'), true);
   const translationPosition = await interactionSnapshot(reader, true);
@@ -131,6 +134,7 @@ app.whenReady().then(async () => {
   await until(async () => (await state(reader)).phase === 'done', 'complete translation');
   current = await state(reader);
   assert.equal(current.translation, fullTranslation); assert(!current.segments[0].preview);
+  assert.equal(await typeSize(), previewSize, 'no font jump after the last chunk');
   assert.equal(await act(reader, 'copy'), true); assert.deepEqual(copies, [fullTranslation]);
 
   // Clarifications are temporary, scoped to one completed segment and independent of term storage.

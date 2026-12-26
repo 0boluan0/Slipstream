@@ -582,7 +582,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const allowedFiles = ['index.html', '../../shared/reader-theme.css', '../../shared/folder-state.js', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'references-view.js', 'references.css',
         'math-controls.js', 'comparison-view.js', 'limit-view.js', '../../shared/reading-limits.cjs',
         'piecewise-view.js', 'piecewise.css', '../../shared/piecewise.cjs',
-        'sentence-cues.js', 'sentence-view.js',
+        'sentence-cues.js', 'sentence-view.js', 'progress.js', 'progress.css', 'expression-check.js', 'expression-check.css',
         'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', '../../shared/image-preview.css', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
@@ -1654,7 +1654,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     };
     try {
       const result = await readScreenshot({ image: pin.view.image, settingsSnapshot: configuration.settings, transcribedText, transcribedUncertain,
-        transcribedCaption: pin.view.captionOnly,
+        transcribedCaption: pin.view.captionOnly, transcribedSingleFormula: formulaAreas?.boxes.length === 1,
         withReferences: Boolean(referenceStore && paperId), signal: controller.signal,
         onFormulaAreas: areas => {
           if (active() && pin.view.phase === 'recognizing' && configuration.settings.activeBackend === 'on_device')

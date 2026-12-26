@@ -13,7 +13,7 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
   const scroll = get('scroll-area');
   let drag = null, inspecting = false;
   let revision, areas, index = 0, zoomed = false, choice = null;
-  let waiting = false, imageTab = false;
+  let automatic = false, imageTab = false;
   let drawn = null, origin = null;
 
   function drawNumber(number) {
@@ -33,7 +33,8 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
 
   function fit() {
     if (!canvas.width || !frame.clientWidth) return;
-    const scale = Math.min(1.6, frame.clientWidth / canvas.width, 98 / canvas.height);
+    const cap = scroll.hasAttribute('data-check-display') ? Math.max(40, Math.min(98, scroll.clientHeight - 187)) : 98;
+    const scale = Math.min(1.6, frame.clientWidth / canvas.width, cap / canvas.height);
     const enlarged = Math.max(1, Math.min(scale * 2, 136 / canvas.height));
     canvas.style.width = Math.max(1, Math.floor(canvas.width * (zoomed ? enlarged : scale))) + 'px';
     pan.max = Math.max(0, frame.scrollWidth - frame.clientWidth);
@@ -67,7 +68,7 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
 
   function update() {
     const available = areas?.boxes.length && original.naturalWidth === areas.width && original.naturalHeight === areas.height;
-    const visible = Boolean(available && (choice ?? (waiting && !imageTab)));
+    const visible = Boolean(available && (choice ?? (automatic && !imageTab)));
     panel.hidden = !visible;
     reveal.hidden = !available || imageTab || visible;
     fromImage.hidden = !available || !imageTab || visible;
@@ -89,7 +90,7 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
     fit();
   }
 
-  function render(state, mode) {
+  function render(state, mode, compareFormula) {
     const next = state.imageReading && state.image && !state.captionOnly && !state.referenceOnly
       && !['review', 'error'].includes(state.phase) ? state.formulaAreas : null;
     if (!next && !areas) return;
@@ -115,7 +116,8 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
     }
     areas = next;
     imageTab = mode === 'image';
-    waiting = state.phase === 'recognizing' || (state.phase === 'translating' && !state.segments?.length);
+    automatic = state.phase === 'recognizing' || (state.phase === 'translating' && !state.segments?.length)
+      || (compareFormula && !state.lookup && !state.lookupNotice);
     update();
   }
 
@@ -257,7 +259,7 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
     if (inspecting && !panel.hidden) panel.scrollIntoView({ block: 'nearest' });
   }
   new ResizeObserver(() => { fit(); keepVisible(); }).observe(frame);
-  window.addEventListener('resize', keepVisible);
+  window.addEventListener('resize', () => { fit(); keepVisible(); });
   return {
     render,
     linkNumbers,
