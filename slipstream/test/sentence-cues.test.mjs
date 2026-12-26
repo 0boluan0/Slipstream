@@ -4,6 +4,37 @@ import sentenceCues from '../src/main/reading-pin/sentence-cues.js';
 
 const anchors = text => sentenceCues(text).map(({ start, end, kind }) => [text.slice(start, end), kind]);
 
+test('extract only the two clauses of the marked sentence with original UTF-16 offsets', () => {
+  const first = 'The gate opens', last = 'the clock has stopped';
+  for (const joiner of ['only if', 'only after', 'only when', 'if and only if']) {
+    const passage = '⚙️ Instructions.  ' + first + '  ' + joiner + '\n' + last + '. Another sentence.';
+    const cue = sentenceCues(passage).find(item => item.clauses);
+    assert.ok(cue, joiner);
+    assert.deepEqual(cue.clauses.map(([a, b]) => passage.slice(a, b)), [first, last]);
+  }
+});
+
+test('avoid presenting a deduction about speech, a question, an incomplete clause or a compound rule', () => {
+  for (const passage of [
+    'You think that it works only if the handle turns.',
+    'Would it work only if you pay', 'This is true only after three weeks.',
+    'Access is granted only if the supervisor agrees, except on Monday.',
+    'I heard "the gate opens only when the clock stops".',
+    'You only get in only if the room is free or the desk agrees.',
+    'If all players agree the game starts only when the lights change.',
+    'A range is feasible only if the', 'Save files only when the queue is empty.',
+    'The participants were told that food was available only after they finished.',
+    'We conclude the rule applies only if the file exists.',
+    'The gate opens only if you wait. The gate closes only if the bus has left.',
+    'It is possible the water freezes only when temperatures fall.',
+    'The club opens only if it rains and closes if the bell rings.',
+    'I believe the gate opens only if you wait.',
+    'You will know the result only after three full days.',
+    'The book mentions only if the sentence is a question.',
+    'The entry is valid only if a match exists or it was verified in person.'
+  ]) assert.ok(!sentenceCues(passage).some(item => item.clauses), passage);
+});
+
 test('find the recipient of a short passive and a prerequisite in the original, in reading order', () => {
   const source = 'A new badge will be provided to you only after the old one expires.';
   assert.deepEqual(anchors(source), [['A new badge', 'passive'], ['only after', 'order']]);

@@ -61,7 +61,7 @@ function createReadingComparison(markOriginal) {
     }
     source.style.setProperty('--source-space', Math.max(0, Math.floor(space)) + 'px');
   }
-  const sizing = new ResizeObserver(fitSource);
+  const sizing = new ResizeObserver(() => { fitSource(); schedule(); });
   sizing.observe(body);
   for (const child of body.children) if (child !== source) sizing.observe(child);
 
@@ -77,14 +77,16 @@ function createReadingComparison(markOriginal) {
     const restoreMath = math.bookmark();
     const restoreTranslationMath = translatedMath.bookmark();
     const original = restoreReading;
-    return () => {
+    const assume = sentenceNote?.querySelector('.condition-check[open]') && source.dataset.assume;
+    function resume() {
       restoreReading = original;
       details.open = expanded && !details.hidden;
       restore();
       restoreMath();
       restoreTranslationMath();
       return fromTranslation && details.open ? translation : source;
-    };
+    }
+    return { assume, resume };
   }
 
   function prepareTranslation(segment, range, imageMath) {
@@ -142,14 +144,18 @@ function createReadingComparison(markOriginal) {
     if (!details.open) requestAnimationFrame(revealTranslation);
   };
 
-  function show(segment, { range, translationRange, imageMath, hasNotes, image, answered }) {
+  function show(segment, { range, translationRange, imageMath, hasNotes, image, answered, assume }) {
     if (!segment && source.hidden) return;
     if (segment && source.hidden) restoreReading = remember(get('scroll-area'), body, panel, document.scrollingElement);
     toggle.setAttribute('aria-expanded', String(Boolean(segment)));
     toggle.textContent = segment ? '回到正文' : '对照原文';
     source.hidden = !segment;
+    delete source.dataset.assume;
     mark = null;
-    sentenceNote?.remove();
+    if (sentenceNote) {
+      sizing.unobserve(sentenceNote);
+      sentenceNote.remove();
+    }
     sentenceNote = null;
     prepareTranslation(segment, translationRange, imageMath);
     if (!segment) {
@@ -165,8 +171,11 @@ function createReadingComparison(markOriginal) {
     source.dataset.segmentId = segment.id;
     window.renderReadingMath(source, segment.source, { imageMath });
     if (hasNotes && !range) {
-      sentenceNote = window.annotateReadingSentence(source, image);
-      if (sentenceNote) source.after(sentenceNote);
+      sentenceNote = window.annotateReadingSentence(source, image, assume);
+      if (sentenceNote) {
+        source.after(sentenceNote);
+        sizing.observe(sentenceNote);
+      }
     }
     math.refresh();
     fitSource();
@@ -193,7 +202,9 @@ function createReadingComparison(markOriginal) {
     const pane = scrollPane();
     const line = parseFloat(getComputedStyle(answer).lineHeight);
     const canStick = pane === body || getComputedStyle(heading).position === 'static';
-    const belowSource = Math.max(3 * line, details.open ? details.offsetHeight + 16 : 0);
+    const check = sentenceNote?.querySelector('.condition-check[open]');
+    const belowSource = Math.max(3 * line, details.open ? details.offsetHeight + 16 : 0,
+      check ? check.offsetHeight + 16 : 0);
     source.classList.toggle('keep-source', canStick && pane.clientHeight >= source.offsetHeight + belowSource);
     const rect = pane.getBoundingClientRect();
     const top = Math.max(rect.top, source.getBoundingClientRect().bottom, heading.getBoundingClientRect().bottom);

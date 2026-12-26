@@ -25,7 +25,19 @@ const sentenceCues = (() => {
       && (/\sbe$/iu.test(match[2]) || !/ed$/iu.test(match[3])))) return match[1];
   }
 
-  function conditional(sentence, add) {
+  // A connective can be highlighted even when we cannot safely separate two
+  // statements. Leave questions, instructions, reported speech and fragments
+  // as ordinary prose rather than offering a deduction.
+  function statement(value) {
+    if (/^(?:can|could|would|will|should|do|did|does|is|are|was|were|must|might|may|when|why|who|what|how|where)\b/iu.test(value)
+      || /\b(?:that|which|whether|unless|although|except|and|but|until|while|because|says?|said|asks?|asked|told|mentions?|means?|claims?|thinks?|thought|believes?|possible|likely|suggests?|concludes?|concluded)\b/iu.test(value)
+      || /[.!…:;,“”"]/u.test(value)) return false;
+    if (/^(?:we|you|they|i|he|she|it|this)\s+[a-z]/iu.test(value)) return true;
+    if (/\s(?:is|are|was|were|am|has|have|had|can|could|shall|should|will|would|may|might|must)\s+\S/iu.test(value)) return true;
+    return /^(?:the|a|an|these|those|our|their|his|her|your|my|each|every|some|any|both)\s+\S+\s+.*[a-z]{2,}(?:s|ed)\b/iu.test(value);
+  }
+
+  function conditional(sentence, index, add, singleRule) {
     const match = condition.exec(sentence);
     if (!match) return;
     const before = sentence.slice(0, match.index);
@@ -33,25 +45,40 @@ const sentenceCues = (() => {
     if (!/[a-z]\s+[a-z]/iu.test(before) || complex.test(before)
       || !/^\s+[a-z]/iu.test(after) || !/[a-z]\s+[a-z]/iu.test(after)
       || /[,;:]|\b(?:or|unless|but)\b/iu.test(after) || condition.test(after)) return;
-    if (/^if\b/iu.test(match[0])) add('both', match[0], '当且仅当。前后可以互相推出。', match.index);
-    else if (/after$/iu.test(match[0])) add('order', match[0], '后面这件事得先发生。', match.index);
-    else add('necessary', match[0], '后面的条件必须满足。反过来未必成立。', match.index);
+    const left = before.trim(), right = after.replace(/\.$/u, '').trim();
+    const first = index + before.indexOf(left);
+    const last = index + match.index + match[0].length + after.indexOf(right);
+    const clauses = singleRule && statement(left) && statement(right) && !complex.test(right)
+      ? [[first, first + left.length], [last, last + right.length]] : undefined;
+    const [kind, tip] = /^if\b/iu.test(match[0]) ? ['both', '当且仅当。前后可以互相推出。']
+      : /after$/iu.test(match[0]) ? ['order', '后面这件事得先发生。']
+        : ['necessary', '后面的条件必须满足。反过来未必成立。'];
+    add(kind, match[0], tip, match.index, clauses);
   }
 
   return text => {
     if (typeof text !== 'string' || !text || text.length > 700 || /[${}<>~_\x60\\|=“”"]/u.test(text)) return [];
     const notes = [];
-    for (const { segment, index } of sentences.segment(text)) {
-      const sentence = segment.trimEnd();
+    // A shortcut next to the answer must point at one unambiguous rule,
+    // even when the paragraph contains two occurrences of the same phrase.
+    const singleRule = text.match(/\bonly\s+(?:when|after|if)\b/giu)?.length === 1;
+    // A wrapped line in a pasted PDF is not necessarily a sentence end.
+    // Normalize only for segmentation and keep every UTF-16 offset intact.
+    const lines = text.replace(/(?:\r\n?|\n)(?:[ \t]*(?:\r\n?|\n))*/gu,
+      gap => /^(?:\r\n?|\n)$/u.test(gap) ? ' '.repeat(gap.length) : gap);
+    for (const { segment, index } of sentences.segment(lines)) {
+      const sentence = text.slice(index, index + segment.length).trimEnd();
       if (!sentence || sentence.length > 240 || /[?()[\]]/u.test(sentence)) continue;
-      const add = (kind, anchor, tip, offset) => {
+      const add = (kind, anchor, tip, offset, clauses) => {
         if (notes.length >= 2 || notes.some(cue => cue.kind === kind)) return;
-        notes.push({ kind, start: index + offset, end: index + offset + anchor.length, tip });
+        notes.push({ kind, start: index + offset, end: index + offset + anchor.length, tip,
+          sentence: [index, index + sentence.length],
+          ...(clauses && { clauses }) });
       };
 
       const recipient = passiveSubject(sentence);
       if (recipient) add('passive', recipient, '可以先理解为承受动作的一方。', 0);
-      conditional(sentence, add);
+      conditional(sentence, index, add, singleRule);
       // Possessive determiners start a noun phrase. Don't guess where the
       // phrase ends or whether its owner is also the actor.
       const owner = /\bof\s+(my|our|your|his|their|its)(?=\s+[a-z])/iu.exec(sentence);

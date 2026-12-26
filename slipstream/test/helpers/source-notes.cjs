@@ -102,8 +102,56 @@ app.whenReady().then(async () => {
   await until(async () => await phase() === 'done', 'second card');
   const tips = selector => run(`document.querySelector("${selector} .sentence-notes")?.offsetWidth > 0`);
   assert.equal(await tips('.segment'), false);
+  const intro = () => run('!!document.querySelector(".segment-tools .check-condition")?.offsetWidth');
+  assert.ok(await intro(), 'can check conditions before asking anything');
+  await run('document.querySelector(".check-condition").click()');
+  await until(() => run('document.querySelector(".segment .condition-check")?.open && document.activeElement.matches(".segment .condition-check summary")'), 'direct condition');
+  assert.equal(await intro(), false);
+  assert.ok(await tips('.segment'));
+  assert.equal(calls.length, 4);
+  await run('document.querySelector(".segment .condition-check summary").click(); document.querySelector(".source-toggle").click()');
+  assert.ok(await intro());
   await run('document.querySelector(".source-toggle").click()');
   assert.ok(await tips('.segment'), 'structural hints accompany the original');
+  const fits = () => run(`(() => {
+    const area = document.getElementById('scroll-area');
+    const content = document.getElementById('reading-content');
+    const padding = parseFloat(getComputedStyle(area).paddingBottom);
+    const gap = area.getBoundingClientRect().bottom - content.getBoundingClientRect().bottom;
+    return Math.abs(gap - padding) <= 1 && area.scrollTop === 0;
+  })()`);
+  await until(fits, 'automatic source sizing');
+  const folded = card.getContentSize()[1];
+  await run('document.querySelector(".segment .condition-check summary").click()');
+  await until(async () => card.getContentSize()[1] > folded && await fits(), 'expanding the condition refits the card');
+  await run('document.querySelector(".segment .condition-check summary").click()');
+  await until(() => card.getContentSize()[1] === folded, 'return to the folded source height');
+  async function inspectCondition(root) {
+    const inspect = code => run('(() => { const root = document.querySelector("' + root +
+      '"), panel = root.querySelector(".condition-check"); ' + code + ' })()');
+    assert.equal(await inspect('return panel?.open'), false);
+    const before = calls.length;
+    if (root === '#lookup-body') {
+      card.emit('will-resize', {}, card.getBounds());
+      card.setContentSize(345, 265);
+      await until(() => run('innerHeight < 270 && innerWidth === 345'), 'low comparison');
+    }
+    await inspect('panel.querySelector("summary").click()');
+    await until(() => inspect('return panel.open && panel.querySelector("button").offsetHeight > 0'), 'open condition');
+    assert.match(await inspect('return panel.querySelector("[role=status]").textContent'), /先发生|已经发生/);
+    await inspect('const b = panel.querySelectorAll("button")[1]; b.focus(); b.click()');
+    assert.match(await inspect('return panel.querySelector("[role=status]").textContent'), /不能保证/);
+    assert.equal(await inspect('return panel.querySelectorAll("button")[1].getAttribute("aria-pressed")'), 'true');
+    assert.equal(await inspect('return Array.from(root.querySelectorAll("[data-clause=right]"), n=>n.textContent).join("")'), 'we confirm the fault');
+    await until(() => inspect(`return Array.from(panel.querySelectorAll("button, [role=status]")).every(el => {
+      const box = el.getBoundingClientRect();
+      return [box.top + 2, box.bottom - 2].every(y => el.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+    })`), 'the source does not cover the hypothesis controls or the result');
+    await inspect('panel.querySelector("button").focus();panel.querySelector("button").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
+    assert.ok(await inspect('return !panel.open && document.activeElement === panel.querySelector("summary")'));
+    assert.equal(calls.length, before);
+  }
+  await inspectCondition('.segment');
   const checkShort = async () => {
     card.emit('will-resize', {}, card.getBounds());
     card.setContentSize(280, 335);
@@ -130,6 +178,14 @@ app.whenReady().then(async () => {
     await until(() => run(`!document.querySelector('#selection-bar').hidden &&
       document.querySelector('#selection-preview').textContent === ${JSON.stringify(expected)}`), 'selection across marks');
     await run('getSelection().removeAllRanges()');
+    await run(`(() => {
+      const left = document.querySelector("${selector} span[data-clause=left]").firstChild;
+      const right = document.querySelector("${selector} span[data-clause=right]").firstChild;
+      getSelection().setBaseAndExtent(right, 10, left, left.data.indexOf('supplier'));
+    })()`);
+    await until(() => run(`!document.querySelector('#selection-bar').hidden &&
+      document.querySelector('#selection-preview').textContent === "supplier only after we confirm"`), 'partial spans across the connective');
+    await run('getSelection().removeAllRanges()');
   };
   await selectAcross('.source-paragraph');
   await click('copy');
@@ -140,8 +196,20 @@ app.whenReady().then(async () => {
   await until(() => run('document.activeElement.id === "clarify-question"'), 'question about the passage');
   await run('document.getElementById("clarify-question").value="是什么时候更换？"; document.querySelector("#clarify-form").requestSubmit()');
   await until(() => run('document.querySelector("#lookup-meaning").innerText.includes("供应商")'), 'paragraph');
+  const shortcut = () => run('!!document.getElementById("check-direction")?.offsetWidth');
+  assert.ok(await shortcut(), 'offer the condition beside the answer');
+  assert.match(await run('document.getElementById("check-direction").innerText'), /英文/);
+  assert.match(await run('document.getElementById("lookup-title").innerText'), /条件/);
+  await click('check-direction');
+  await until(() => run('document.querySelector("#lookup-body .condition-check")?.open && document.activeElement.matches(".condition-check summary")'), 'one click from answer to condition');
+  assert.equal(await shortcut(), false, 'avoid duplicate notes');
+  assert.equal(await run('document.querySelector("#clarify-source").dataset.assume'), 'left');
+  await click('clarify-compare');
+  assert.ok(await shortcut());
+  assert.equal(calls.length, 5);
   await click('clarify-compare');
   assert.ok(await tips('#lookup-body'));
+  await inspectCondition('#lookup-body');
   await selectAcross('#clarify-source');
   await checkShort();
   await click('clarify-compare');
@@ -156,6 +224,8 @@ app.whenReady().then(async () => {
   await until(() => run('!document.getElementById("selection-bar").hidden'), 'Chinese phrase');
   await click('lookup-selection');
   await until(() => run('window.readingPin.act("ready").then(r => r.state.lookup?.quote === "供应商" && r.state.lookupStatus === "done")'), 'phrase');
+  assert.equal(await shortcut(), false);
+  assert.doesNotMatch(await run('document.getElementById("lookup-title").innerText'), /条件/);
   await click('clarify-compare');
   const visible = id => run(`(() => {
     const label = document.getElementById("${id}");
@@ -172,6 +242,12 @@ app.whenReady().then(async () => {
   assert.equal(await run('document.querySelector("#clarify-translation").textContent'), translation);
   await checkShort();
   await run(`(() => {
+    const panel = document.querySelector('#lookup-body .condition-check');
+    panel.querySelector('summary').click();
+    panel.querySelectorAll('button')[1].click();
+  })()`);
+  await until(() => run('document.querySelector("#clarify-source").dataset.assume === "right"'), 'reverse relation');
+  await run(`(() => {
     const field = document.getElementById('clarify-question');
     field.value = '我还想问';
     field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -185,6 +261,8 @@ app.whenReady().then(async () => {
   assert.equal(calls.length, 8);
   await click('lookup-back');
   await until(() => run('document.getElementById("compare-translation").open && !document.getElementById("clarify-source").hidden'), 'back to Chinese context');
+  assert.equal(await run('document.querySelector("#lookup-body .condition-check").open'), true);
+  assert.equal(await run('document.querySelector("#clarify-source").dataset.assume'), 'right');
   assert.equal(await run('document.getElementById("clarify-question").value'), '我还想问');
   assert.equal(await run('document.getElementById("lookup-quote").innerText'), '他们做什么？');
   assert.equal(calls.length, 8, 'returning needs no new translation or answer');

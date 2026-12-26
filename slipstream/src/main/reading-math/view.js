@@ -111,9 +111,9 @@ window.readingMathSelection = (element, range) => {
       const length = math ? Number(node.dataset.sourceEnd) - Number(node.dataset.sourceStart) : node.textContent.length;
       if (container === node && node.nodeType === Node.TEXT_NODE) return position + offset;
       if (node.contains(container)) {
-        // Highlighting an earlier selection wraps the original text in a
-        // mark. A new selection may begin or end halfway through that text.
-        if (!math && node.tagName === 'MARK' && container === node.firstChild
+        // A selection can start or end halfway through a highlight or a
+        // condition clause. These wrappers contain a single literal run.
+        if (!math && (node.tagName === 'MARK' || node.hasAttribute('data-clause')) && container === node.firstChild
           && container.nodeType === Node.TEXT_NODE) return position + offset;
         if (container === node && offset === 0) return position;
         if (container === node && offset === node.childNodes.length) return position + length;

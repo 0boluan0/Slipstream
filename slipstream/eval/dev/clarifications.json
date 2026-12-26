@@ -161,6 +161,54 @@
       "source": "This table gives the reading in the first hour only.\n$$u(t)=\\begin{cases} 0 & t<1.5\\\\ t + 1 & t \\geq 1.5\\end{cases}$$",
       "question": "t=1.5 该用哪一行？第二个小时也能照搬吗？",
       "criteria": "第二行2.5，不能推断到第二小时。"
+    },
+    {
+      "id": "condition-switch",
+      "source": "The display turns on only if the switch is closed.",
+      "question": "闭合开关肯定能让显示屏亮吗？",
+      "criteria": "原句只要求亮屏时开关闭合，没保证闭合就亮。"
+    },
+    {
+      "id": "condition-lab",
+      "source": "The label is visible only if the sample has passed inspection.",
+      "question": "看到标签可以推断样品过检了吗？",
+      "criteria": "可以。过检是看见标签的前提，不能把看见标签说成过检的必要条件。"
+    },
+    {
+      "id": "condition-file",
+      "source": "A file is removed only after the backup has completed.",
+      "question": "只有备份完成才删除，意思是只要备份完成就删除吗？",
+      "criteria": "未保证备份后一定删除。"
+    },
+    {
+      "id": "condition-station",
+      "source": "The decision was announced by a clerk.",
+      "question": "这个职员是宣布者还是决策者？",
+      "criteria": "职员宣布，决策者未知。"
+    },
+    {
+      "id": "condition-writer",
+      "source": "The editor was interviewed by the reporter. The editor then left.",
+      "question": "编辑采访记者后走了吗？",
+      "criteria": "记者采访编辑。编辑离开。"
+    },
+    {
+      "id": "condition-pass",
+      "source": "We will ship the equipment only if you confirm the address.",
+      "question": "我确认了地址就一定寄吗？",
+      "criteria": "不一定。确认是前提。不要把其他可能的条件说成已经确定的要求。"
+    },
+    {
+      "id": "condition-time",
+      "source": "The receipt is emailed only when payment has cleared.",
+      "question": "我收到了这封收据邮件，按这句话款结清了吗？",
+      "criteria": "付款到账是寄出收据的前提。既然收到了，按规则，款必须已结清。"
+    },
+    {
+      "id": "condition-before",
+      "source": "The reservation is confirmed by email only after we receive the deposit.",
+      "question": "收到押金就说明我已经收到确认邮件了吗？",
+      "criteria": "不能。邮件是确认方式，收到押金是前提，没有保证会发信或已收到邮件。"
     }
   ]
 }

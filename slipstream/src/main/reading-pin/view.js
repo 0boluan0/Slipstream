@@ -234,22 +234,30 @@ function createSegment(segment) {
     && window.annotateReadingSentence?.(source, Boolean(state.image));
   section.append(tools, source, translation, boundaryNotice, times, scopeNotice, math.bar);
   if (sentenceNote) source.after(sentenceNote);
+  const condition = sentenceNote && sentenceNote.querySelector('.condition-check');
+  if (condition) condition.addEventListener('toggle', scheduleReadingFit);
+  const direction = window.readingConditions.create(condition, segment.id, () => {
+    sourceOpen.add(segment.id);
+    render(state);
+  });
+  if (direction) toggle.after(direction);
   if (check) section.append(check.panel);
   section.append(terms, termsNotice, referenceHits);
   byId('translation').append(section);
-  const node = { section, check, tools, number, source, sentenceNote, translation, boundaryNotice, times,
+  const node = { section, check, tools, number, source, sentenceNote, condition, direction, translation, boundaryNotice, times,
     scopeNotice, math, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
   segmentNodes.set(segment.id, node);
   return node;
 }
 
-function compareClarification(open) {
+function compareClarification(open, assume) {
   const segment = open && state.lookup?.kind === 'clarification'
     && state.segments.find(item => item.id === state.lookup.segmentId);
   comparison.show(segment, {
     range: state.lookup?.originalRange, translationRange: state.lookup?.translationRange,
     imageMath: imageMath(segment), image: Boolean(state.image),
     hasNotes: Boolean(segment && segmentNodes.get(segment.id)?.sentenceNote),
+    assume,
     answered: state.lookupStatus === 'done',
   });
   showReadingStatus();
@@ -303,8 +311,8 @@ async function returnToComparison() {
   lookupReveal = null;
   const restored = await act('return-comparison', { revision: state.revision, lookupSequence: state.lookupSequence });
   if (!restored?.state?.returnedComparison || request !== lookupRequest) return;
-  compareClarification(true);
-  const focus = position?.() || byId('clarify-source');
+  compareClarification(true, position?.assume);
+  const focus = position?.resume() || byId('clarify-source');
   focus.focus({ preventScroll: true });
 }
 
@@ -327,6 +335,7 @@ function renderSegments(segments) {
       byId('ask-selection').hidden = !state.explainSupported || segment.status !== 'done';
     }
     node.toggle.hidden = mode === 'parallel' || Boolean(segment.sourceVisible);
+    if (node.direction) node.direction.hidden = !node.source.hidden;
     // A paragraph number only helps when the card holds more than one.
     node.number.hidden = segments.length < 2;
     const explainLabel = state.captionOnly ? '讲解图注' : '讲解这段';
@@ -344,7 +353,7 @@ function renderSegments(segments) {
     if (node.check) node.check.panel.hidden = segment.status !== 'done';
     node.tools.hidden = node.number.hidden && node.toggle.hidden && node.clarify.hidden;
     const noRecommendedTerms = segment.status === 'done' && segment.termsStatus === 'ready' && !segment.terms?.length;
-    const closed = node.sentenceNote ? '看原文和句式' : noRecommendedTerms ? '展开原文选词查询' : '看原文';
+    const closed = node.direction ? '看原文' : node.sentenceNote ? '看原文和句式' : noRecommendedTerms ? '展开原文选词查询' : '看原文';
     node.toggle.textContent = node.source.hidden ? closed : '收起原文';
     node.toggle.setAttribute('aria-label', node.source.hidden && !noRecommendedTerms && !node.sentenceNote
       ? `查看第 ${segment.id + 1} 段英文原文` : `${node.toggle.textContent}，第 ${segment.id + 1} 段`);
@@ -439,7 +448,8 @@ function fitReading() {
   if (state.phase !== 'done' || mode === 'image' || state.lookup || state.lookupNotice || state.collapsed) return;
   // Refitting is tied to a deliberate view change. Streaming, copying and
   // late suggestions must not keep moving a window underneath the reader.
-  const layout = JSON.stringify([state.revision, mode, fontSize, [...sourceOpen], formulaViewer.height()]);
+  const expanded = [...segmentNodes].filter(([, node]) => !node.source.hidden && node.condition?.open).map(([id]) => id);
+  const layout = JSON.stringify([state.revision, mode, fontSize, [...sourceOpen], expanded, formulaViewer.height()]);
   if (lastFit === layout) return;
   lastFit = layout;
   // Include the actual reading toolbar, paper controls, notices and inset,
@@ -627,6 +637,8 @@ function render(next) {
   const showCheck = lookup?.kind === 'clarification' && lookup.question && !lookup.quote
     && ['loading', 'done'].includes(state.lookupStatus);
   window.readingCaseView?.showEvidence(showCheck ? segmentNodes.get(lookup.segmentId)?.check : null, Boolean(state.image), showCheck ? lookup.question : null);
+  const directed = showCheck && !state.image && segmentNodes.get(lookup.segmentId)?.condition;
+  window.readingConditions.show(directed);
   if (!lookup && !byId('clarify-source').hidden) compareClarification(false);
   byId('lookup-back').hidden = !state.canReturnToComparison;
   if (lookup || state.lookupNotice) {
@@ -647,6 +659,7 @@ function render(next) {
     const composing = state.lookupStatus === 'composing';
     const scope = lookup?.originalRange ? '问选中的英文' : lookup?.quote ? '问选中的中文' : state.captionOnly ? '问这段图注' : single ? '问这一段' : `问第 ${lookup?.segmentId + 1} 段`;
     byId('lookup-title').textContent = composing ? scope
+      : directed ? 'AI 回答 · 条件可能读反'
       : clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解') + basis
       : lookup?.reference ? '本文定义 · 本地速查' : lookup?.localCard ? '已存卡片 · 本地解释'
       : concept ? '术语与词句解释' : '词句翻译';
@@ -822,6 +835,10 @@ byId('review-cancel').onclick = async () => { if (await act('cancel-review')) se
 byId('lookup-close').onclick = dismissLookup;
 byId('lookup-back').onclick = returnToComparison;
 byId('clarify-compare').onclick = () => compareClarification(byId('clarify-source').hidden);
+byId('check-direction').onclick = () => {
+  compareClarification(true, 'left');
+  byId('lookup-body').querySelector('.condition-check summary')?.focus();
+};
 byId('save-term').onclick = () => act(state?.saveStatus === 'saved' ? 'library' : 'save-term');
 byId('library').onclick = () => act('library');
 byId('pending-library').onclick = byId('library').onclick;
