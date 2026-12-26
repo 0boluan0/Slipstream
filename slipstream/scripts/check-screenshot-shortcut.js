@@ -81,7 +81,7 @@ async function main() {
     },
   }, 'clipboard shortcut must disclose truncation metadata');
 
-  clipboardText = '   ';
+  clipboardText = '';
   await clipboardCallback();
   assert.deepEqual(events.at(-1), {
     channel: IPC_CHANNELS.CLIPBOARD_TEXT_CHANGED,
@@ -91,6 +91,14 @@ async function main() {
       error: '剪贴板里没有可解释的文本',
     },
   }, 'an empty clipboard shortcut must enter the same readiness-aware dispatcher');
+
+  const emptyTextEvent = events.at(-1);
+  clipboardText = '   ';
+  await clipboardCallback();
+  assert.deepEqual(events.at(-1), {
+    channel: emptyTextEvent.channel,
+    payload: { ...emptyTextEvent.payload, originalLength: clipboardText.length },
+  }, 'whitespace must preserve text presence so the shortcut cannot read an alternate image');
 
   rejectedShortcut = 'F3';
   const partialRegistration = registerShortcuts(

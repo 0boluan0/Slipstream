@@ -137,7 +137,8 @@ async function testProviderReadiness(settings, dependencies = {}) {
     return { ...connected(), sample };
   } catch (error) {
     if (signal.aborted) return stopped();
-    if (error instanceof SyntaxError || error?.message === 'reading-invalid-output') {
+    if (error instanceof SyntaxError || error?.message === 'reading-invalid-output'
+      || error?.message === 'reading-untranslated') {
       return failed(CONNECTION_CODES.STRUCTURED_OUTPUT_INVALID);
     }
     if (requireImage && (Number(error?.status) === 400 || /image.*(?:unsupported|not supported)|does not support.*image/iu.test(error?.message || ''))) {

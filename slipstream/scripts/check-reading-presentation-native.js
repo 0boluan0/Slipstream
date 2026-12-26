@@ -19,7 +19,13 @@ const settings = { setupMode: 'full', activeBackend: 'deepseek', activeModel: 'd
   resultOrder: 'translation-first', runtimeStatus: { trayAvailable: true } };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 let win;
-const js = code => win.webContents.executeJavaScript(code);
+async function js(code) {
+  try {
+    return await win.webContents.executeJavaScript(code);
+  } catch (error) {
+    throw new Error(`Presentation probe failed: ${code.trim().slice(0, 180)}`, { cause: error });
+  }
+}
 async function until(code, label) {
   const end = Date.now() + 10000;
   while (Date.now() < end) { if (await js(code)) return; await pause(40); }
@@ -32,6 +38,27 @@ async function until(code, label) {
 async function paint() {
   await js('document.fonts.ready');
   await js('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+}
+async function checkViewport(width, height, zoom, label) {
+  win.setSize(width, height);
+  win.webContents.setZoomFactor(zoom);
+  // Native resize and Chromium zoom are independent. Two animation
+  // frames can still belong to the previous viewport on an offscreen
+  // compositor. Wait only for the requested dimensions, never for fit.
+  await until(`innerWidth === ${width / zoom} && innerHeight === ${height / zoom}`,
+    `${label} viewport at ${width}/${zoom}`);
+  await paint();
+  const viewport = await js(`(() => {
+    const { clientWidth, scrollWidth } = document.documentElement;
+    const outside = [...document.querySelectorAll('body *')]
+      .filter(e => e.getBoundingClientRect().right > innerWidth + 1)
+      .map(e => [e.localName, e.classList[0], Math.round(e.getBoundingClientRect().right)]).slice(0, 10);
+    return { width: innerWidth, height: innerHeight, clientWidth, scrollWidth, outside };
+  })()`);
+  assert.equal(viewport.width, width / zoom);
+  assert.equal(viewport.height, height / zoom);
+  assert(viewport.scrollWidth <= viewport.width + 1,
+    `${label} reflow at ${width}/${zoom}: ${JSON.stringify(viewport)}`);
 }
 function movePointer(point) {
   win.webContents.sendInputEvent({ type: 'mouseMove', ...point });
@@ -144,6 +171,8 @@ app.whenReady().then(async () => {
         }
       }
       await until('!document.querySelector("[role=tooltip]:not([hidden])")', 'mouseleave dismissal');
+      movePointer({ x: 10, y: 10 });
+      await paint();
       await js('document.querySelector(".help-tip__trigger").focus()');
       await until('Boolean(document.querySelector("[role=tooltip]:not([hidden])"))', 'keyboard help');
       await js('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
@@ -158,6 +187,7 @@ app.whenReady().then(async () => {
       await js(`window.delayPlacement = e => e.stopImmediatePropagation();
         for (const name of ['scroll', 'resize']) addEventListener(name, window.delayPlacement, true);
         document.querySelector(".help-tip__trigger").focus()`);
+      await until('Boolean(document.querySelector("[role=tooltip]:not([hidden])"))', 'help before resize');
       await paint();
       win.setSize(400, 520);
       await until('innerWidth === 400 && innerHeight === 520', 'compact viewport');
@@ -171,14 +201,15 @@ app.whenReady().then(async () => {
         && resized.bottom <= resized.height + 1, `${theme} tooltip stays visible during resize: ${JSON.stringify(resized)}`);
       await js('document.querySelector("textarea").focus()');
       for (const [width, height, zoom] of [[520, 680, 1], [400, 520, 1], [400, 520, 2]]) {
-        win.setSize(width, height); win.webContents.setZoomFactor(zoom); await paint();
-        assert(await js('document.documentElement.scrollWidth <= innerWidth + 1'), `${theme} home reflow at ${width}/${zoom}`);
+        await checkViewport(width, height, zoom, `${theme} home`);
         assert(await js(`(() => {
           const buttons = Array.from(document.querySelectorAll('.reading-library-trigger'));
           const [a, b] = buttons.map(e => e.getBoundingClientRect());
           return buttons.every(e => e.innerText.trim()) && a.right <= b.left;
         })()`), 'both library buttons stay visibly named and do not overlap');
-        await js('document.querySelector(".help-tip__trigger").focus()'); await paint();
+        await js('document.querySelector(".help-tip__trigger").focus()');
+        await until('Boolean(document.querySelector("[role=tooltip]:not([hidden])"))', 'keyboard help after zoom');
+        await paint();
         const tip = await js(`(() => { const e = document.querySelector('[role=tooltip]:not([hidden])'); const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: innerWidth, height: innerHeight }; })()`);
         assert(tip.left >= 0 && tip.top >= 0 && tip.right <= tip.width + 1 && tip.bottom <= tip.height + 1, `${theme} tooltip fits ${width}/${zoom}: ${JSON.stringify(tip)}`);
         await shot(`${theme}-home-${width}-${zoom}x.png`);
@@ -196,8 +227,7 @@ app.whenReady().then(async () => {
     if (!before) {
       assert.equal(setup.dragRegion, 'drag', 'first-run has a dedicated titlebar');
       for (const [width, height, zoom] of [[400, 520, 1], [400, 520, 2]]) {
-        win.setSize(width, height); win.webContents.setZoomFactor(zoom); await paint();
-        assert(await js('document.documentElement.scrollWidth <= innerWidth + 1'), `${theme} setup reflow at ${width}/${zoom}`);
+        await checkViewport(width, height, zoom, `${theme} setup`);
         await shot(`${theme}-setup-${width}-${zoom}x.png`);
       }
     }

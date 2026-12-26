@@ -56,6 +56,7 @@ test('only an intentional image-enabled clipboard read without text can open a l
   const empty = { source: 'shortcut', text: '', error: 'Empty text' };
   for (const [payload, prefs] of [
     [{ ...empty, source: 'monitor' }, settings], [{ ...empty, text: 'the selected sentence' }, settings],
+    [{ ...empty, originalLength: 3 }, settings], [{ ...empty, truncated: true }, settings],
     [empty, { ...settings, setupMode: 'unconfigured' }], [empty, { ...settings, screenshotReadingMode: 'text' }],
   ]) assert.equal(addClipboardPreview(payload, prefs, clipboard), payload);
   assert.equal(reads, 0);
