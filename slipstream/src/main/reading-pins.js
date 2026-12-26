@@ -495,7 +495,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     if (pin.view.collapsed) setCollapsed(pin, false);
     pin.window.show();
     pin.window.focus();
-    levels.arrange(pin.window);
+    levels.arrange(pin.window, { gainedFocus: true });
     return true;
   }
 
@@ -860,7 +860,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     return true;
   }
 
-  async function process(pin, kind, payload = {}, automatic = false) {
+  async function processCard(pin, kind, payload = {}, automatic = false) {
     if (!alive(pin) || disposed || ['translating', 'explaining', 'ocr', 'recognizing'].includes(pin.view.phase)) return;
     if (!automatic && payload.revision !== pin.revision) return;
     if (!automatic && pin.generation !== generation) {
@@ -1173,7 +1173,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   }
 
   function maybeStart(pin) {
-    if (pin.ready && pin.view.phase === 'waiting') void process(pin, 'translate', {}, true);
+    if (pin.ready && pin.view.phase === 'waiting') void processCard(pin, 'translate', {}, true);
   }
 
   function imageEdgeNotice(image) {
@@ -1867,7 +1867,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (action === 'translate' && pin.view.imageReading && payload.text !== undefined) return confirmImageCorrection(pin, payload);
       if (action === 'translate' && payload.retryFailed && pin.view.imageReading
         && payload.revision === pin.revision) void readImage(pin);
-      else void process(pin, action, payload);
+      else void processCard(pin, action, payload);
       return true;
     }
     if (action === 'retake') {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { setImmediate } from 'node:timers/promises';
 import { connectReadingHome } from '../src/main/reading-home.js';
-import { createReadingLevels } from '../src/main/reading-window-levels.js';
+import { createReadingLevels, followReadingWindow } from '../src/main/reading-window-levels.js';
 import { IPC_CHANNELS } from '../src/shared/constants.cjs';
 
 function surface(id, x, top = false) {
@@ -73,4 +73,19 @@ test('首页失焦后若立刻又选另一张，以当前焦点为准', async ()
   active = null;
   home.emit('hide');
   assert(second.top);
+});
+
+test('卡片盒打开前迟到的移动事件不会把阅读卡片提前置顶', () => {
+  const reader = surface(1, 0, true);
+  reader.isFocused = () => true;
+  const pins = new Map([[1, { window: reader, view: { topmost: true } }]]);
+  const levels = createReadingLevels({ pins, getFocusedWindow: () => reader });
+  followReadingWindow(reader, levels.arrange);
+  reader.setAlwaysOnTop(false);
+  reader.emit('move');
+  reader.emit('resize');
+  levels.arrange();
+  assert(!reader.top, 'leave the library in front until the reader actually regains focus');
+  reader.emit('focus');
+  assert(reader.top);
 });

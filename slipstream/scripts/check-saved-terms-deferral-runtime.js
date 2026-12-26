@@ -116,6 +116,7 @@ if (process.type === 'renderer') {
   const allowedSubscriptions = new Set([
     'app:quit-requested',
     'app:settings-requested',
+    'reading:windows-changed',
     'clipboard:text-changed',
     'ocr:error',
     'screenshot:requested',

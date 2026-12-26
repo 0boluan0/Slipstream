@@ -9,15 +9,19 @@ function overlaps(a, b) {
 // differ while another Slipstream window in front would otherwise be obscured.
 function createReadingLevels({ pins, getFocusedWindow }) {
   const lowered = new WeakSet();
-  function arrange(front = getFocusedWindow()) {
+  function arrange(front = getFocusedWindow(), { gainedFocus = false } = {}) {
     if (front?.isDestroyed()) return;
     const topmost = front && (pins.get(front.webContents.id)?.view.topmost ?? front.isAlwaysOnTop());
     const area = front && !topmost ? front.getBounds() : null;
     for (const { window, view } of pins.values()) {
       if (window.isDestroyed()) continue;
       if (window === front) {
-        lowered.delete(window);
-        if (window.isAlwaysOnTop() !== view.topmost) window.setAlwaysOnTop(view.topmost, 'floating');
+        // A utility may still be opening. A queued resize or blur update
+        // must not undo its explicit handoff before it can receive focus.
+        const temporary = lowered.delete(window);
+        if ((temporary || gainedFocus) && window.isAlwaysOnTop() !== view.topmost) {
+          window.setAlwaysOnTop(view.topmost, 'floating');
+        }
       } else if (area && view.topmost && window.isVisible() && overlaps(area, window.getBounds())) {
         if (window.isAlwaysOnTop()) {
           lowered.add(window);
@@ -38,7 +42,7 @@ function followReadingWindow(window, arrange) {
   };
   window.on('move', moved);
   window.on('resize', moved);
-  window.on('focus', () => arrange(window));
+  window.on('focus', () => arrange(window, { gainedFocus: true }));
   // During a focus transfer, the previous window blurs before the new
   // foreground window is known. Resolve it at delivery time.
   window.on('blur', () => setImmediate(() => arrange()));

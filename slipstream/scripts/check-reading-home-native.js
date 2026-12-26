@@ -227,6 +227,9 @@ app.whenReady().then(async () => {
   pin.setSize(280, 335);
   pin.webContents.setZoomFactor(2);
   const cardJs = code => pin.webContents.executeJavaScript(code);
+  const shortcut = process.platform === 'darwin' ? '⌘1' : 'Ctrl+1';
+  assert((await cardJs('document.querySelector("#read-another").title')).endsWith(shortcut),
+    'reader tooltip must name the local menu shortcut');
   await until(() => cardJs('innerWidth <= 142'), 'narrow reader at 200%');
   // The viewport changes before the media query listener. Assert on the
   // first frame a reader can see after the new dimensions take effect.
