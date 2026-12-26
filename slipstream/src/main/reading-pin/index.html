@@ -27,6 +27,12 @@
       <button id="tab-image" role="tab" aria-selected="false" aria-controls="original" data-mode="image" tabindex="-1">截图</button>
     </div>
     <div class="type-controls" aria-label="阅读字号"><button id="smaller" aria-label="缩小字号" title="缩小字号">A−</button><button id="larger" aria-label="放大字号" title="放大字号">A+</button></div>
+    <div id="selection-bar" role="group" aria-label="查询所选内容" hidden>
+      <span id="selection-preview" lang="en"></span>
+      <button id="lookup-selection" class="primary"><img src="./icons/MagnifyingGlass.svg" alt="">解释所选</button>
+      <button id="ask-selection" aria-label="问这一处，直接问选中的中文" hidden>问这一处</button>
+      <button id="clear-selection" class="icon-button" aria-label="取消选择，恢复阅读工具" title="取消选择 · Esc"><img src="./icons/X.svg" alt=""></button>
+    </div>
   </div>
   <div id="paper-bar" hidden>
     <label for="paper-select" class="sr-only">这张卡片所属的阅读</label>
@@ -97,15 +103,22 @@
     </section>
     <div id="recovery" hidden><button id="retry" class="primary"><img src="./icons/ArrowClockwise.svg" alt="">重试未完成段落</button><button id="retry-crop" data-crop-open hidden>在原图重选</button><button id="retake">重新框选</button><button id="settings">设置</button></div>
     <details id="formula-tools" hidden><summary>公式识别与核对</summary><p id="formula-notice" role="status" class="muted"></p><p class="muted" id="formula-destination">需要重新识别时，可将本次截图交给 DeepSeek 视觉服务。图片只会在点击下方按钮后发送。</p><button id="recognize-formulas">发送截图到 DeepSeek，重新识别</button><p id="formula-unavailable" class="muted" hidden>可以在“校正识别文字”中修改 LaTeX，并实时预览公式。</p></details>
-    <div id="selection-bar" hidden><span id="selection-preview" lang="en"></span><button id="lookup-selection" class="primary"><img src="./icons/MagnifyingGlass.svg" alt="">解释所选</button></div>
   </main>
   <aside id="lookup-panel" aria-labelledby="lookup-title" hidden>
     <div class="lookup-heading"><h2 id="lookup-title">术语解释</h2>
       <button id="clarify-compare" class="text-button" aria-expanded="false" aria-controls="clarify-source" hidden>对照原文</button>
       <button id="lookup-close" class="icon-button" aria-label="收起词句解释"><img src="./icons/X.svg" alt=""></button></div>
     <blockquote id="clarify-source" lang="en" tabindex="0" hidden></blockquote>
+    <p id="clarify-focus" class="muted" hidden></p>
     <blockquote id="lookup-quote" lang="en"></blockquote>
     <div id="lookup-result" aria-live="polite"><p id="lookup-basis" class="muted" hidden></p><p class="lookup-label" id="meaning-label">概念是什么</p><p id="lookup-meaning"></p><p class="lookup-label" id="note-label">放在这段里</p><p id="lookup-note" class="muted"></p><details id="lookup-evidence" hidden><summary>查看相关原文</summary><blockquote id="lookup-evidence-quote" lang="en"></blockquote></details><p id="lookup-notice" role="alert" hidden></p></div>
+    <div class="turn-line">
+      <details id="previous-turn" hidden>
+        <summary>查看上次问答</summary>
+        <p id="previous-question"></p><p id="previous-answer"></p>
+      </details>
+      <label id="turn-option" hidden><input id="include-turn" type="checkbox"><span id="turn-label"></span></label>
+    </div>
     <form id="clarify-form" hidden>
       <input id="clarify-question" type="text" maxlength="300" autocomplete="off" spellcheck="false"
         aria-label="结合本段原文追问" placeholder="还有哪里没懂？" required>
@@ -149,6 +162,7 @@
 <script src="../../shared/reading-notation.cjs"></script>
 <script src="../reading-math/view.js"></script>
 <script src="./references-view.js"></script>
+<script src="./questions-view.js"></script>
 <script src="./view.js"></script>
 </body>
 </html>

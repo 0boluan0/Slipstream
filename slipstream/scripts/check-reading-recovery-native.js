@@ -153,6 +153,142 @@ async function checkImageRecovery() {
   assert(images[2].toBitmap().equals(fixture.crop(region).toBitmap()));
   console.log('Card image recovery passed: immutable pixels, destination, cancellation, scope and independent windows.');
 }
+async function checkDirectQuestions() {
+  const excerpt = 'The first room opens at nine. The other room opens at ten.';
+  const first = '第一间几点开？', follow = '那另一间呢？';
+  const settings = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' };
+  const requests = [];
+  let failNext = false;
+  pins = createReadingPins({ BrowserWindow: HiddenWindow, ipcMain, screen, getMainWindow: () => null,
+    getSettings: () => ({ ...settings }),
+    processReadingText: async request => {
+      if (request.kind === 'translate') return { translation: '第一间九点开。另一间十点开。', terms: [] };
+      requests.push(request);
+      if (failNext) { failNext = false; throw new Error('reading-invalid-output'); }
+      return { lookup: { meaning: request.previous ? '十点。' : '九点。' } };
+    } });
+  assert(pins.openText(excerpt).success);
+  const card = cards()[0];
+  const run = code => js(card, code);
+  const enabled = id => run(`!!document.getElementById('${id}').checked`);
+  const click = selector => run(`document.querySelector('${selector}').click()`);
+  const ready = status => until(async () => (await state(card)).lookupStatus === status, 'direct question ' + status);
+  const ask = q => run(`document.getElementById('clarify-question').value=${JSON.stringify(q)};document.getElementById('clarify-form').requestSubmit()`);
+  await until(async () => (await state(card)).phase === 'done', 'translated paragraph');
+  await click('.ask-paragraph');
+  await ready('composing');
+  await until(() => run('document.activeElement.id === "clarify-question"'), 'keyboard focus');
+  await click('#clarify-compare');
+  assert.equal(await run('document.getElementById("clarify-source").innerText'), excerpt);
+  assert.equal(requests.length, 0, 'composing and comparing must not call a model');
+  await ask(first);
+  await ready('done');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].question, first);
+  assert.equal(requests[0].previous, undefined);
+  assert(await enabled('include-turn'));
+  const fit = async () => {
+    assert(await run(`(() => {
+      const box = document.getElementById('include-turn').getBoundingClientRect();
+      const label = document.getElementById('turn-label').getBoundingClientRect();
+      return box.width > 8 && box.width < 24 && label.left - box.right < 12
+        && label.right < innerWidth && document.documentElement.scrollWidth <= innerWidth;
+    })()`), 'the option and its label must stay together on screen');
+  };
+  await fit();
+  failNext = true;
+  await ask(follow);
+  await ready('error');
+  assert.deepEqual(requests[1].previous, { question: first, answer: '九点。' });
+  assert.equal(await run('document.getElementById("clarify-question").value'), follow);
+  assert(await enabled('include-turn'));
+  await click('#lookup-retry');
+  await ready('done');
+  assert.deepEqual(requests[2].previous, requests[1].previous);
+  card.setContentSize(304, 482);
+  await until(() => run('innerWidth <= 314'), 'narrow card');
+  await fit();
+  await click('#previous-turn summary');
+  assert.match(await run('document.getElementById("previous-turn").innerText'), /第一间几点开？/);
+  await recover(card);
+  await click('#include-turn');
+  await ask(follow);
+  await ready('done');
+  assert.equal(requests.length, 4, 'attached and unattached answers must not share a cache key');
+  assert.equal(requests[3].previous, undefined);
+  assert(!(await state(card)).lookup.previousTurn);
+  await ask(first);
+  await ready('done');
+  assert.equal(requests[4].previous.question, follow);
+  pins.invalidateProcessing();
+  settings.activeBackend = 'deepseek';
+  await until(async () => (await state(card)).lookupDestination.includes('DeepSeek'), 'refreshed destination');
+  const cleared = (await state(card)).lookup;
+  assert(!cleared.reply && !cleared.previousTurn);
+  assert(await run('document.getElementById("turn-option").hidden'));
+  await ask(first);
+  await ready('done');
+  assert.equal(requests[5].previous, undefined);
+  assert(!await enabled('include-turn'), 'sending to an external service requires explicit opt-in');
+  await click('#include-turn');
+  await ask(follow);
+  await ready('done');
+  assert.equal(requests[6].previous.question, first);
+  assert(!await enabled('include-turn'), 'permission applies to one external question only');
+  await click('#lookup-close');
+  await until(async () => !(await state(card)).lookup, 'dismiss');
+  await click('.ask-paragraph');
+  await ready('composing');
+  assert(await run('document.getElementById("turn-option").hidden'));
+  assert.equal(requests.length, 7);
+  await run(`document.getElementById('clarify-question').value='没写完';
+    document.getElementById('clarify-question').dispatchEvent(new Event('input'))`);
+  await click('#lookup-close');
+  await until(async () => !(await state(card)).lookup, 'dismiss draft');
+  await click('.ask-paragraph');
+  await ready('composing');
+  assert.equal(await run('document.getElementById("clarify-question").value'), '没写完');
+  assert.equal(requests.length, 7);
+  await click('#lookup-close');
+  await until(async () => !(await state(card)).lookup, 'clear paragraph');
+  card.setContentSize(280, 295);
+  await until(() => run('innerWidth <= 286 && innerHeight <= 300'), 'compact card');
+  const beforeSelection = await run('document.querySelector(".translation-paragraph").getBoundingClientRect().top');
+  await run(`(() => {
+    const p = document.querySelector('.translation-paragraph');
+    const n = document.createTreeWalker(p, NodeFilter.SHOW_TEXT).nextNode();
+    const range = new Range();
+    range.setStart(n, n.textContent.lastIndexOf('十点'));
+    range.setEnd(n, n.textContent.lastIndexOf('十点') + 2);
+    const selection = window.getSelection();
+    selection.removeAllRanges(); selection.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  })()`);
+  assert(await run('!document.getElementById("selection-bar").hidden'));
+  const box = await run(`(() => {
+    const p = document.querySelector('.translation-paragraph').getBoundingClientRect();
+    const action = document.getElementById('selection-bar').getBoundingClientRect();
+    const rect = getSelection().getRangeAt(0).getBoundingClientRect();
+    return { top: p.top, bottom: p.bottom, actionTop: action.top, actionBottom: action.bottom,
+      hit: !!document.elementFromPoint(rect.x + 2, rect.y + rect.height / 2)?.closest('.translation-paragraph') };
+  })()`);
+  assert(box.hit && (box.actionTop >= box.bottom || box.actionBottom <= box.top)
+    && Math.abs(box.top - beforeSelection) < 2, 'selection must not hide the words or move them: ' + JSON.stringify({ beforeSelection, ...box }));
+  await click('#ask-selection');
+  await ready('composing');
+  assert.equal((await state(card)).lookup.quote, '十点');
+  assert.equal(await run('document.getElementById("clarify-question").value'), '');
+  assert.equal(requests.length, 7);
+  const selectionQuestion = '是哪一间？';
+  await ask(selectionQuestion);
+  await ready('done');
+  assert.deepEqual(requests[7].focus, { translation: '第一间九点开。另一间十点开。', start: 10, end: 12 });
+  assert.equal(requests[7].question, selectionQuestion);
+  assert.equal(requests[7].previous, undefined);
+  assert.match(await run('document.getElementById("clarify-focus").innerText'), /十点/);
+  console.log('Direct questions passed: no speculative calls, previous answer, retry, recovery, scope and per-request consent.');
+}
+
 app.whenReady().then(async () => {
   app.dock?.hide();
   const jobs = [], errors = [];
@@ -207,6 +343,8 @@ app.whenReady().then(async () => {
   assert.equal(cards().length, 0, 'an explicit close must never reopen a card');
   assert.equal(errors.length, 1);
   console.log('Card recovery passed: in-flight and completed work, selection, no duplicate request, bounded restart, explicit close.');
+  pins.dispose();
+  await checkDirectQuestions();
   pins.dispose();
   await checkImageRecovery();
   finish(0);

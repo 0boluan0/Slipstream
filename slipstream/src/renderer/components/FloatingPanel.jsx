@@ -4865,14 +4865,14 @@ export default function FloatingPanel({
                     : readingStart ? '卡住哪一块，就划哪一块'
                       : isFreeTranslate ? '让英文阅读继续下去' : '读懂原文，留下概念'}</h1>
                   {readingStart && !isFreeTranslate && screenshotSupported ? (
-                    <p className="reading-start-tip">点「讲解这段」看思路，也可以划中文追问、划英文查词。</p>
+                    <p className="reading-start-tip">点「直接问」或「讲解这段」，也能划中文追问、划英文查词。</p>
                   ) : React.createElement(readingStart ? HelpTip : 'p', readingStart ? { label: '局部阅读说明' } : {}, isEditingSource
                     ? '上一份结果仍在内存保留；只有修正后的原文生成成功，才会替换它。'
                     : !screenshotSupported
                       ? '复制或粘贴英文，看中文译文；按需解释概念。'
                       : isFreeTranslate
                       ? '框选一段英文，把中文译文贴在阅读位置旁。'
-                      : '框选英文词句、公式或小块图文。点“讲解这段”看思路，划中文追问，划英文查词。按 Esc 返回原文。')}
+                      : '框选英文词句、公式或小块图文。点“直接问”或“讲解这段”，划中文追问，划英文查词。按 Esc 返回原文。')}
 
                 </div>
               </div>

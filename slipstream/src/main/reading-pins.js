@@ -19,6 +19,7 @@ const { captureSource, paperForCapture, titleForCapture } = require('./reading-c
 const { createTaskSettlement } = require('./task-cancellation');
 const { selectionRangeForSegments } = require('./reading-selection');
 const { resolveCardQuestion } = require('./reading-clarification');
+const { resolveTurn, withReplyOption } = require('./reading-turn');
 
 const ENTRY = path.join(__dirname, 'reading-pin', 'index.html');
 const ENTRY_URL = pathToFileURL(ENTRY).href;
@@ -514,7 +515,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     window.webContents.on('will-attach-webview', (event) => event.preventDefault());
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
-      const allowedFiles = ['index.html', 'style.css', 'view.js', 'references-view.js', 'references.css',
+      const allowedFiles = ['index.html', 'style.css', 'view.js', 'questions-view.js', 'references-view.js', 'references.css',
         'recrop.css', 'recrop.mjs', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
@@ -981,6 +982,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const segment = pin.view.segments.find((item) => item.id === payload.segmentId);
     const clarify = payload.target !== undefined && payload.target !== 'source';
     const task = clarify ? resolveCardQuestion(segment, payload) : null;
+    if (payload.compose !== undefined && (payload.compose !== true || !clarify
+      || task?.question || payload.replyTo !== undefined)) throw new Error('reading-invalid-input');
+    const previousTurn = resolveTurn(pin.view.lookup, pin.view.lookupStatus, payload, generation);
+    if (previousTurn) task.previous = previousTurn.exchange;
     if (task && pin.view.captionOnly) task.captionOnly = true;
     const english = clarify ? null : resolveEnglishSelection(pin, segment, payload);
     if (!clarify && !english) return;
@@ -988,6 +993,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const quote = english?.quote ?? (focus ? focus.translation.slice(focus.start, focus.end) : '');
     const selectionRange = english?.selectionRange;
     const target = { segmentId: segment.id, quote, ...(clarify ? { kind: 'clarification', question } : {}) };
+    if (previousTurn) target.previousTurn = previousTurn;
     pin.lookupEvidence = english ? segment.source : '';
     // Retain only validated coordinates for a possible renderer replacement.
     pin.resumeLookup = { segmentId: segment.id, start: payload.start, end: payload.end,
@@ -1023,10 +1029,16 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const sequence = ++pin.lookupSequence;
     const revision = pin.revision, requestGeneration = generation, requestSource = pin.view.sourceText;
     const key = JSON.stringify([payload.target || 'source', segment.id, payload.start, payload.end, question]);
-    const cached = pin.lookupCache.get(key);
+    // Answers to a typed question are transient. A repeated question may refer
+    // to a different prior answer, even with identical text and coordinates.
+    const cached = !question && pin.lookupCache.get(key);
+    const complete = result => withReplyOption(result, { ...payload, revision }, requestGeneration,
+      configuration.settings.activeBackend);
     update(pin, { ...(configurationChanged || pin.view.lookupDestination ? { lookupDestination: lookupDestinationFor(configuration.settings) } : {}),
       explainSupported: configuration.settings.activeBackend !== 'free_translate',
-      lookup: target, lookupPreview: null, lookupStatus: 'loading', lookupNotice: '', saveStatus: '', savedCardId: null });
+      lookup: target, lookupPreview: null, lookupStatus: payload.compose ? 'composing' : 'loading',
+      lookupNotice: '', saveStatus: '', savedCardId: null });
+    if (payload.compose) return true;
     const controller = new AbortController();
     pin.lookupController = controller;
     const active = () => alive(pin) && !controller.signal.aborted
@@ -1045,7 +1057,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
           return;
         }
       }
-      if (cached) { update(pin, { lookup: cached, lookupStatus: 'done', lookupNotice: localNotice }); return; }
+      if (cached) { update(pin, { lookup: complete(cached), lookupStatus: 'done', lookupNotice: localNotice }); return; }
       const result = await processReadingText({ ...(task || { text: requestSource, kind: 'lookup', selection: quote, selectionRange }),
         settingsSnapshot: configuration.settings, signal: controller.signal,
         onPreview: early => { if (active()) update(pin, { lookupPreview: early.lookup }); } });
@@ -1053,9 +1065,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       // Keep the completed result's type tied to this request, including legacy processor replies.
       const lookup = clarify ? { ...target, meaning: result.lookup.meaning, sourceQuote: segment.source }
         : { ...result.lookup, ...target, selectionRange, kind: configuration.settings.activeBackend === 'free_translate' ? 'translation' : 'concept' };
-      pin.lookupCache.set(key, lookup);
+      if (!question) pin.lookupCache.set(key, lookup);
       if (pin.lookupCache.size > 30) pin.lookupCache.delete(pin.lookupCache.keys().next().value);
-      update(pin, { lookup, lookupPreview: null, lookupStatus: 'done', lookupNotice: localNotice });
+      update(pin, { lookup: complete(lookup), lookupPreview: null, lookupStatus: 'done', lookupNotice: localNotice });
     } catch (error) {
       if (!active()) return;
       update(pin, { lookupPreview: null, lookupStatus: 'error', lookupNotice: error?.message === 'reading-invalid-output' || error instanceof SyntaxError
@@ -1669,6 +1681,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return { state: state(pin) };
     }
     if (action === 'dismiss-lookup') {
+      pin.resumeLookup = null;
       pin.lookupController?.abort();
       pin.lookupSequence += 1;
       update(pin, { lookup: null, lookupPreview: null, lookupStatus: '', lookupNotice: '' });
@@ -1720,6 +1733,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (pin.view.referenceOnly) continue;
       pin.imageTranscription = null;
       pin.crop = null;
+      if (pin.view.lookup?.kind === 'clarification') {
+        delete pin.view.lookup.reply;
+        delete pin.view.lookup.previousTurn;
+      }
       update(pin, { imageTextReady: false, formulaSupported: Boolean(recognizeReadingFormulas && formulaRecognitionAvailable(getSettings())) });
       pin.lookupController?.abort();
       pin.referenceController?.abort();

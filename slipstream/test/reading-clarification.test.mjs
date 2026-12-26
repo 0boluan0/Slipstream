@@ -106,3 +106,49 @@ test('a caption addresses the supplied text only, with an independent follow-up 
   assert.notEqual(instructions[1], instructions[2]);
   assert.deepEqual(messages, [{ excerpt }, { excerpt }, { excerpt, question: '哪种方法更好？' }]);
 });
+
+test('a continued question uses one bounded exchange as data and keeps the actual excerpt as evidence', async () => {
+  const previous = { question: '如果不操作呢？', answer: '订阅会自动续期。', extra: 'unrelated' };
+  const seen = [];
+  const read = service.createReadingProcessor(async (_s, _b, _m, _system, message) => {
+    seen.push(JSON.parse(message));
+    return JSON.stringify({ answer: '请在周一前取消。' });
+  });
+  const question = '怎样避免这件事？';
+  for (const activeBackend of ['on_device', 'deepseek']) {
+    const result = await read({ ...request, question, previous, settingsSnapshot: { activeBackend } });
+    assert.equal(result.lookup.sourceQuote, text);
+    assert.equal(result.lookup.question, question);
+    assert.equal(result.lookup.previous, undefined);
+  }
+  assert.deepEqual(seen, [
+    { 英文原文: text, 上次提问: previous.question, 上次回答: previous.answer, 本次追问: question },
+    { excerpt: text, previous: { question: previous.question, answer: previous.answer }, question },
+  ]);
+  for (const bad of [null, {}, 'question', { ...previous, answer: '错'.repeat(1501) },
+    { ...previous, question: '问'.repeat(301) }, { ...previous, answer: 'ok' }, { ...previous, question: 'a\nb' }]) {
+    await assert.rejects(read({ ...request, question, previous: bad }), /reading-invalid-input/);
+  }
+  await assert.rejects(read({ ...request, previous }), /reading-invalid-input/);
+  assert.equal(seen.length, 2, 'invalid context is never submitted');
+});
+
+test('a follow-up on a translated phrase keeps the precise occurrence and carries no earlier history', async () => {
+  const previous = { question: '第二张呢？', answer: '没有说明。', history: [{ question: '保留在别处' }] };
+  const question = '那第一张呢？';
+  const excerpt = 'One pass is included. Another pass may cost extra.';
+  const focus = { translation: '含一张票。再买一张票可能要加钱。', start: 7, end: 10 };
+  const read = service.createReadingProcessor(async (_, backend, _model, _instructions, message) => {
+    const selection = { selected: '一张票', before: '含一张票。再买', after: '可能要加钱。' };
+    assert.deepEqual(JSON.parse(message), backend === 'on_device'
+      ? { 英文原文: excerpt, ...selection, 上次提问: previous.question, 上次回答: previous.answer, 本次追问: question }
+      : { excerpt, ...selection, previous: { question: previous.question, answer: previous.answer }, question });
+    return '{"answer":"第一张已包含在内。"}';
+  });
+  for (const activeBackend of ['on_device', 'custom']) {
+    const result = await read({ text: excerpt, kind: 'clarify', focus, question, previous, settingsSnapshot: { activeBackend } });
+    assert.equal(result.lookup.quote, '一张票');
+    assert.equal(result.lookup.sourceQuote, excerpt);
+    assert.equal(result.lookup.question, question);
+  }
+});

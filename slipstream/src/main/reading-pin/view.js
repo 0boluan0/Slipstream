@@ -6,7 +6,7 @@ let previousPhase = '';
 let mode = 'translation';
 let fontSize = 16;
 let selected = null;
-let lastRequest = null;
+const questions = window.createReadingQuestions(requestLookup);
 let lookupOrigin = null;
 let lookupScrollOrigin = null;
 let lookupRequest = 0;
@@ -183,7 +183,11 @@ function createSegment(segment) {
   const clarify = document.createElement('button');
   clarify.className = 'clarify-paragraph';
   clarify.onclick = () => requestLookup({ target: 'paragraph', segmentId: segment.id });
-  tools.append(number, toggle, clarify);
+  const ask = document.createElement('button');
+  ask.className = 'ask-paragraph';
+  ask.textContent = '直接问';
+  ask.onclick = () => requestLookup({ target: 'paragraph', segmentId: segment.id, compose: true });
+  tools.append(number, toggle, clarify, ask);
   const source = document.createElement('p');
   source.className = 'source-paragraph';
   source.lang = 'en';
@@ -215,7 +219,7 @@ function createSegment(segment) {
   referenceHits.className = 'reference-hit-list';
   section.append(tools, source, translation, scopeNotice, mathCue, terms, termsNotice, referenceHits);
   byId('translation').append(section);
-  const node = { section, tools, number, source, translation, scopeNotice, mathCue, mathLeft, mathRight, toggle, clarify, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
+  const node = { section, tools, number, source, translation, scopeNotice, mathCue, mathLeft, mathRight, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
   mathLeft.onclick = () => moveMath(node, -1);
   mathRight.onclick = () => moveMath(node, 1);
   section.addEventListener('scroll', refreshMathCues, true);
@@ -239,6 +243,10 @@ function compareClarification(open) {
 }
 
 function requestLookup(selection) {
+  if (!questions.begin(selection)) {
+    byId('selection-bar').hidden = true;
+    return;
+  }
   lookupRequest += 1;
   if (!byId('lookup-panel').contains(document.activeElement)) {
     lookupOrigin = document.activeElement;
@@ -252,8 +260,6 @@ function requestLookup(selection) {
   byId('lookup-panel').scrollTop = 0;
   byId('lookup-evidence').open = false;
   compareClarification(false);
-  lastRequest = selection;
-  byId('clarify-question').value = '';
   byId('selection-bar').hidden = true;
   return act('lookup', { ...selection, revision: state?.revision });
 }
@@ -266,8 +272,6 @@ async function dismissLookup() {
   // layout, but never let this dismissal move a newer lookup back to its origin.
   await new Promise(requestAnimationFrame);
   if (request !== lookupRequest || !byId('lookup-panel').hidden) return;
-  lastRequest = null;
-  byId('clarify-question').value = '';
   if (position) {
     byId('scroll-area').scrollTo(position.left, position.top);
     window.scrollTo(position.x, position.y);
@@ -298,8 +302,12 @@ function renderSegments(segments) {
       node.clarify.setAttribute('aria-label', state.captionOnly ? explainLabel : `讲解这段，第 ${segment.id + 1} 段`);
     }
     node.clarify.hidden = !state.explainSupported || segment.status !== 'done' || !segment.translation;
-    node.clarify.setAttribute('aria-pressed', String(state.lookup?.kind === 'clarification'
-      && !state.lookup.quote && state.lookup.segmentId === segment.id));
+    node.ask.hidden = node.clarify.hidden;
+    node.ask.setAttribute('aria-label', state.captionOnly ? '直接问这段图注' : `直接问第 ${segment.id + 1} 段`);
+    const active = state.lookup?.kind === 'clarification' && !state.lookup.quote && state.lookup.segmentId === segment.id;
+    const asking = state.lookupStatus === 'composing' || Boolean(state.lookup?.question);
+    node.clarify.setAttribute('aria-pressed', String(active && !asking));
+    node.ask.setAttribute('aria-pressed', String(active && asking));
     node.tools.hidden = node.number.hidden && node.toggle.hidden && node.clarify.hidden;
     const noRecommendedTerms = segment.status === 'done' && segment.termsStatus === 'ready' && !segment.terms?.length;
     node.toggle.textContent = node.source.hidden ? (noRecommendedTerms ? '展开原文选词查询' : '看原文') : '收起原文';
@@ -408,19 +416,12 @@ function fitTranslation() {
 }
 
 function render(next) {
-  if (next.rendererRestored) {
-    byId('restored').hidden = false;
-    lastRequest = next.resumeLookup || null;
-  }
-  const previousLookupStatus = state?.lookupStatus;
+  if (next.rendererRestored) byId('restored').hidden = false;
+  questions.render(next, state);
   const previousLookup = state?.lookup;
   if (state?.revision !== next.revision) {
     selected = null;
     byId('selection-bar').hidden = true;
-    if (!next.lookup) {
-      lastRequest = null;
-      byId('clarify-question').value = '';
-    }
   }
   state = next;
   const segments = state.segments || [];
@@ -537,7 +538,10 @@ function render(next) {
         || (lookup?.contextual ?? (!lookup?.meaning && state.explainSupported))));
     byId('clarify-compare').hidden = !clarification;
     const basis = state.captionOnly ? ' · 仅依据图注' : state.image ? ' · 依据识别文字' : '';
-    byId('lookup-title').textContent = clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解') + basis
+    const composing = state.lookupStatus === 'composing';
+    const scope = lookup?.quote ? '问选中的中文' : state.captionOnly ? '问这段图注' : single ? '问这一段' : `问第 ${lookup?.segmentId + 1} 段`;
+    byId('lookup-title').textContent = composing ? scope
+      : clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解') + basis
       : lookup?.reference ? '本文定义 · 本地速查' : lookup?.localCard ? '已存卡片 · 本地解释'
       : concept ? '术语与词句解释' : '词句翻译';
     const quote = lookup?.reference ? window.readingReferences.symbolText(lookup.quote) : lookup?.question || lookup?.quote || '';
@@ -560,7 +564,7 @@ function render(next) {
       ? preview?.meaning || '正在结合这段原文解释…' : lookup?.meaning || '', { append: Boolean(preview), imageMath: imageMath(lookupSegment) });
     byId('lookup-meaning').setAttribute('aria-busy', String(state.lookupStatus === 'loading'));
     byId('meaning-label').hidden = lookup?.reference || !concept || state.lookupStatus !== 'done';
-    byId('lookup-meaning').hidden = Boolean(lookup?.reference);
+    byId('lookup-meaning').hidden = Boolean(lookup?.reference) || composing;
     byId('lookup-note').hidden = Boolean(lookup?.reference);
     window.renderReadingMath(byId('lookup-note'), lookup?.note || '');
     byId('note-label').hidden = lookup?.reference || !lookup?.note;
@@ -570,11 +574,6 @@ function render(next) {
     window.renderReadingMath(byId('lookup-evidence-quote'), showEvidence ? lookup.sourceQuote : '');
     byId('lookup-notice').hidden = !state.lookupNotice && !preview;
     byId('lookup-notice').textContent = state.lookupNotice || (preview ? '正在继续生成…' : '');
-    byId('clarify-form').hidden = !clarification || !state.explainSupported || !lastRequest || state.lookupStatus === 'loading';
-    if (clarification && state.lookupStatus === 'error' && previousLookupStatus !== 'error' && lookup.question) {
-      byId('clarify-question').value = lookup.question;
-    }
-    byId('lookup-retry').hidden = state.lookupStatus !== 'error' || !lastRequest;
     byId('lookup-settings').hidden = state.lookupStatus !== 'error' && (clarification || concept || state.lookupStatus !== 'done');
     byId('lookup-settings').textContent = state.lookupStatus === 'error' ? '打开设置' : '配置模型，获取概念与上下文解释';
     byId('save-term').disabled = state.lookupStatus !== 'done' || state.saveStatus === 'saving' || !lookup?.meaning;
@@ -596,6 +595,10 @@ function render(next) {
       if (lookupReveal !== reveal || reveal.request !== lookupRequest) return;
       lookupReveal = null;
       if (panel.hidden || state.collapsed) return;
+      if (state.lookupStatus === 'composing') {
+        questions.focus();
+        return;
+      }
       const rect = panel.getBoundingClientRect();
       // Only the user's new lookup may move the page, never its later results.
       if (rect.bottom <= 0 || rect.top >= window.innerHeight) panel.scrollIntoView({ block: 'start' });
@@ -626,6 +629,7 @@ function captureSelection() {
   byId('selection-preview').lang = translated ? 'zh-CN' : 'en';
   byId('selection-preview').textContent = text;
   byId('lookup-selection').lastChild.textContent = translated ? '讲讲这里' : state.explainSupported ? '解释所选' : '翻译所选';
+  byId('ask-selection').hidden = !translated;
   byId('selection-bar').hidden = false;
 }
 
@@ -673,14 +677,20 @@ byId('lookup-close').onclick = dismissLookup;
 byId('clarify-compare').onclick = () => compareClarification(byId('clarify-source').hidden);
 byId('save-term').onclick = () => act(state?.saveStatus === 'saved' ? 'library' : 'save-term');
 byId('library').onclick = () => act('library');
-byId('lookup-retry').onclick = () => lastRequest && requestLookup(lastRequest);
-byId('clarify-form').onsubmit = event => {
-  event.preventDefault();
-  const question = byId('clarify-question').value.trim();
-  if (question && lastRequest && state.lookup?.kind === 'clarification') requestLookup({ ...lastRequest, question });
-};
+function clearSelection() {
+  window.getSelection()?.removeAllRanges();
+  selected = null;
+  byId('selection-bar').hidden = true;
+}
+
+byId('clear-selection').onmousedown = event => event.preventDefault();
+byId('clear-selection').onclick = clearSelection;
 byId('lookup-selection').onmousedown = (event) => event.preventDefault();
 byId('lookup-selection').onclick = () => selected && requestLookup(selected);
+byId('ask-selection').onmousedown = event => event.preventDefault();
+byId('ask-selection').onclick = () => {
+  if (selected?.target === 'translation') requestLookup({ ...selected, compose: true });
+};
 byId('copy').onclick = async () => {
   if (await act('copy')) {
     clearTimeout(copyTimer);
@@ -723,7 +733,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     if (byId('processing-info').open) byId('processing-info').open = false;
     else if (window.readingReferences.isEditing()) window.readingReferences.closeEditor();
-    else if (!byId('selection-bar').hidden) { window.getSelection()?.removeAllRanges(); byId('selection-bar').hidden = true; }
+    else if (!byId('selection-bar').hidden) clearSelection();
     else if (state?.lookup || state?.lookupNotice) dismissLookup();
     else act('close');
   }
