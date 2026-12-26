@@ -37,6 +37,7 @@
     <div class="type-controls" aria-label="阅读字号"><button id="smaller" aria-label="缩小字号" title="缩小字号">A−</button><button id="larger" aria-label="放大字号" title="放大字号">A+</button></div>
     <div id="selection-bar" role="group" aria-label="查询所选内容" hidden>
       <span id="selection-preview" lang="en"></span>
+      <span id="selection-limit" role="note" hidden></span>
       <button id="lookup-selection" class="primary"><img src="./icons/MagnifyingGlass.svg" alt="">解释所选</button>
       <button id="ask-selection" title="按回车打开提问框" aria-keyshortcuts="Enter" hidden>问这一处</button>
       <button id="clear-selection" class="icon-button" aria-label="取消选择，恢复阅读工具" title="取消选择 · Esc"><img src="./icons/X.svg" alt=""></button>
@@ -146,6 +147,7 @@
       <blockquote id="clarify-source" lang="en" tabindex="0" title="划选英文可以查词或提问" hidden></blockquote>
       <p id="clarify-focus" class="muted" hidden></p>
       <blockquote id="lookup-quote" lang="en"></blockquote>
+      <p id="clarify-limit" role="note" hidden></p>
       <div id="lookup-result" aria-live="polite"><p id="lookup-basis" class="muted" hidden></p><p class="lookup-label" id="meaning-label">概念是什么</p><p id="lookup-meaning"></p><p class="lookup-label" id="note-label">放在这段里</p><p id="lookup-note" class="muted"></p><details id="lookup-evidence" hidden><summary>查看相关原文</summary><blockquote id="lookup-evidence-quote" lang="en"></blockquote></details><p id="lookup-notice" role="alert" hidden></p></div>
     </div>
     <div class="questions">
@@ -201,10 +203,12 @@
   <script type="module" src="./recrop.mjs"></script>
   <script src="../../../node_modules/katex/dist/katex.min.js"></script>
 <script src="../../shared/reading-math.cjs"></script>
+<script src="../../shared/reading-limits.cjs"></script>
 <script src="../../shared/reading-notation.cjs"></script>
 <script src="../reading-math/view.js"></script>
 <script src="./references-view.js"></script>
 <script src="./questions-view.js"></script>
+<script src="./limit-view.js"></script>
 <script src="./window-controls.js"></script>
 <script src="./formula-viewer.js"></script>
 <script src="./view.js"></script>

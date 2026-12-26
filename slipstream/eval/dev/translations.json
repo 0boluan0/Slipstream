@@ -71,6 +71,24 @@
       "source": "Only guests who have registered can enter. Registration does not guarantee a seat.",
       "criteria": "Registration is necessary for entry. A seat is not promised.",
       "origin": "original short reading example"
+    },
+    {
+      "id": "distribution-parameters",
+      "source": "We draw a sample $S$ of size $n$ from a distribution $P$ with mean $a$ and variance $b$.",
+      "criteria": "样本 S 的样本量是 n，分布 P 的均值是 a，方差是 b。",
+      "origin": "original short reading example"
+    },
+    {
+      "id": "map-order",
+      "source": "The map $f$ sends each element of $A$ to an element of $B$, but $f$ need not be one-to-one.",
+      "criteria": "f 把 A 的元素映射到 B，可以非单射。",
+      "origin": "original short reading example"
+    },
+    {
+      "id": "subtract-ratio",
+      "source": "Subtract the baseline $b$ from the reading $y$ before dividing by the scale $s$.",
+      "criteria": "应得到 (y-b)/s，保留三个符号的意义和计算次序。",
+      "origin": "original short reading example"
     }
   ]
 }

@@ -8,6 +8,7 @@ let fontSize = 16;
 let selected = null;
 const renderWindowControls = window.createReadingWindowControls(act);
 const questions = window.createReadingQuestions(requestLookup);
+const limits = window.createReadingLimitView();
 const formulaViewer = window.createFormulaViewer(scheduleReadingFit);
 let lookupOrigin = null;
 let lookupScrollOrigin = null;
@@ -660,6 +661,7 @@ function render(next) {
     byId('lookup-basis').textContent = showBasis ? basisLabels[lookup?.basis] || basisLabels.unverified : '';
     const preview = state.lookupStatus === 'loading' && state.lookupPreview?.quote === lookup?.quote ? state.lookupPreview : null;
     const lookupSegment = clarification && segments.find(segment => segment.id === lookup?.segmentId);
+    limits.explanation(state, lookupSegment);
     window.renderReadingMath(byId('lookup-meaning'), state.lookupStatus === 'loading'
       ? preview?.meaning || '正在结合这段原文解释…' : lookup?.meaning || '', { append: Boolean(preview), imageMath: imageMath(lookupSegment) });
     byId('lookup-meaning').setAttribute('aria-busy', String(state.lookupStatus === 'loading'));
@@ -756,6 +758,7 @@ function captureSelection() {
     ? '问这一处，直接问选中的中文' : '问这一处，直接问选中的英文');
   byId('ask-selection').hidden = !state.explainSupported || segment.status !== 'done';
   byId('selection-bar').hidden = false;
+  limits.selection(state, segment, text, translated ? undefined : { start, end });
 }
 
 byId('confirm').onclick = () => { setMode('translation'); return act('translate', { revision: state?.revision, text: byId('source-editor').value }); };

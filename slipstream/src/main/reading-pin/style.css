@@ -134,12 +134,22 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
   #ask-selection::after { content: ' ↵'; }
 }
 #selection-preview:lang(zh-CN) { font-family: inherit; }
+#selection-preview:has(+ #selection-limit:not([hidden])) { display: none; }
+#selection-limit { min-width: 0; flex: 1; overflow: hidden; white-space: pre; line-height: 1.2; font-size: 12px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+#clarify-limit { margin: 1px 0 9px; color: inherit; font-size: max(12px, var(--reading-size) - 3px); line-height: 1.6; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 @media (max-width: 340px) {
   #selection-bar { gap: 5px; padding-inline: 9px; }
   #selection-bar button { padding-inline: 7px; }
 }
 @media (max-width: 240px) {
   #selection-preview:lang(zh-CN), #lookup-selection img { display: none; }
+}
+@media (min-width: 181px) and (max-width: 219px) {
+  #selection-bar { gap: 3px; padding-inline: 4px; }
+  #selection-bar button { padding-inline: 3px; }
+}
+@media (max-width: 180px) {
+  #selection-limit { min-width: 39px; }
 }
 @media (max-height: 260px) {
   .toolbar:has(#selection-bar:not([hidden])) { position: sticky; top: 0; z-index: 4; background: var(--paper); }

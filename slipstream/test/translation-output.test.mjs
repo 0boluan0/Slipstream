@@ -48,7 +48,8 @@ test('a repeated mark immediately after a protected formula disappears in previe
     ['x', '，', '，'], ['x\\,', '，', '，'], ['n!', '！', '！'], ['a,', '。', '。']]) {
     const previews = [];
     const read = createReadingProcessor(async (...args) => {
-      const raw = JSON.stringify({ translation: '令 [[SLIPSTREAM_MATH_0]]' + mark + '随后继续。', terms: [] });
+      const expression = args[9].literalVariables ? '$' + tex + '$' : '[[SLIPSTREAM_MATH_0]]';
+      const raw = JSON.stringify({ translation: '令 ' + expression + mark + '随后继续。', terms: [] });
       args[9].onText(raw);
       return raw;
     });

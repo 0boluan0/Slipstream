@@ -2,6 +2,7 @@
 
 const { validatedSelectionRange } = require('./reading-selection');
 const { clarification } = require('./reading-clarification');
+const { localVariables } = require('./reading-variables');
 const { stringFieldPrefix, readablePrefix } = require('./reading-stream');
 
 const { DEFAULTS } = require('../shared/constants.cjs');
@@ -283,7 +284,7 @@ function restoreProseOnly(math, translation) {
   return math.restore(translation);
 }
 
-function protectedTranslationMath(text) {
+function protectedTranslationMath(text, allowVariables) {
   let prefix = '[[SLIPSTREAM_MATH_';
   while (text.includes(prefix)) prefix += 'X';
   const parts = mathRanges(text).map((range, index) => ({
@@ -309,7 +310,8 @@ function protectedTranslationMath(text) {
       || present.some((token, i) => token !== parts[i < missing ? i : i + 1].token)) return null;
     return parts.filter(p => !p.display).map(p => [p.token, p.tex]);
   }
-  return { excerpt, hasDisplay: parts.some(part => part.display), inlineForRetry, restorePrefix(translation, inOrder = false) {
+  const variables = allowVariables && localVariables(text, parts);
+  return { excerpt, variables, hasDisplay: parts.some(part => part.display), inlineForRetry, restorePrefix(translation, inOrder = false) {
     const tokens = translation.match(/\[\[SLIPSTREAM_MATH_[^\]]+\]\]/gu) || [];
     if (new Set(tokens).size !== tokens.length || tokens.some(inOrder ? misplaced : token => !groups.has(token))
       || mathRanges(translation).length) return null;
@@ -371,7 +373,9 @@ function createReadingProcessor(processBackend) {
     const requireChinese = structuredTranslation && expectsChineseProse(text);
     const untranslated = value => requireChinese && !/\p{Script=Han}/u.test(value);
     const messages = readingMessages(text, kind, selection, structuredTranslation, selectionRange);
-    const protectedMath = (preserveMath || backend === 'on_device') && structuredTranslation ? protectedTranslationMath(text) : null;
+    const protectedMath = (preserveMath || backend === 'on_device') && structuredTranslation
+      ? protectedTranslationMath(text, backend === 'on_device' && !withReferences) : null;
+    const variables = protectedMath?.variables;
     // A local image without definition extraction needs only a single copy
     // of the prose. Keep the original for questions and evidence extraction.
     const proseOnly = backend === 'on_device' && preserveMath && !withReferences && protectedMath?.hasDisplay;
@@ -389,7 +393,11 @@ function createReadingProcessor(processBackend) {
       }
       const field = stringFieldPrefix(raw, kind === 'lookup' ? 'meaning' : 'translation');
       if (!field) return;
-      if (protectedMath) {
+      if (variables) {
+        const part = field.complete ? field.text : readablePrefix(field);
+        field.text = variables(part, field.complete);
+        if (!field.text || reversesExplicitSymbolRoles(text, field.text)) return;
+      } else if (protectedMath) {
         field.text = protectedMath.restorePrefix(field.text, proseOnly);
         if (field.text === null) return;
       }
@@ -401,12 +409,16 @@ function createReadingProcessor(processBackend) {
       onPreview(kind === 'lookup' ? { lookup: { quote: selection, meaning: preview, note: '', kind: 'concept' } }
         : { translation: preview });
     } : undefined;
+    let userMessage = messages.userMessage;
+    if (proseOnly) userMessage = JSON.stringify({ excerpt: protectedMath.excerpt });
+    else if (variables) userMessage = JSON.stringify({ excerpt: text });
     const raw = await processBackend(settings, backend, settings.activeModel,
-      messages.systemPrompt, proseOnly ? JSON.stringify({ excerpt: protectedMath.excerpt }) : messages.userMessage,
+      messages.systemPrompt, userMessage,
       'en', kind === 'lookup' ? selection : text,
       signal, structuredTranslation || ['explain', 'references'].includes(kind) || (kind === 'lookup' && backend !== 'free_translate'),
       { maxTokens: ['translate', 'references'].includes(kind) ? 8192 : 2400, ...(onText ? { onText } : {}),
-        ...(backend === 'on_device' && (structuredTranslation || kind !== 'translate') ? { task: kind, withReferences } : {}) });
+        ...(backend === 'on_device' && (structuredTranslation || kind !== 'translate') ? { task: kind, withReferences } : {}),
+        ...(variables ? { literalVariables: true } : {}) });
     if (signal?.aborted) throw new Error('reading-cancelled');
     if (typeof raw === 'string' && raw.endsWith('⚠️ 注意：回复可能被截断，内容可能不完整。')) {
       throw new Error('reading-invalid-output');
@@ -462,7 +474,10 @@ function createReadingProcessor(processBackend) {
       let retried = false;
       if (protectedMath) {
         try {
-          value.translation = protectedMath.restore(value.translation, proseOnly);
+          if (variables) {
+            value.translation = variables(value.translation);
+            if (value.translation === null) throw new Error('reading-image-math-mismatch');
+          } else value.translation = protectedMath.restore(value.translation, proseOnly);
         } catch (error) {
           if (error.message !== 'reading-image-math-mismatch') throw error;
           retried = true;
@@ -515,6 +530,9 @@ function createReadingProcessor(processBackend) {
         if (protectedMath) value.translation = protectedMath.restore(value.translation);
         if (reversesExplicitSymbolRoles(text, value.translation)) throw new Error('reading-symbol-role-mismatch');
       }
+      // Masked repairs have their own token checks. They must also pass the
+      // same sentence and symbol checks as the first, unmasked draft.
+      if (variables && !variables(value.translation)) throw new Error('reading-image-math-mismatch');
       if (untranslated(value.translation)) throw new Error('reading-untranslated');
       const seen = new Set();
       const terms = value.terms.slice(0, 6).flatMap((term) => {
