@@ -5,7 +5,8 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { assessOcrReview } = require('./ocr-review');
 const { mathAssetUrls } = require('./reading-math-assets');
-const { mathRanges, firstInvalidMathDelimiter, needsMathReview, isMathOnly, firstBareFontCommand } = require('../shared/reading-math.cjs');
+const { mathRanges, firstInvalidMathDelimiter, needsMathReview, isMathOnly, firstBareFontCommand,
+  withEquationNumber } = require('../shared/reading-math.cjs');
 const { formulaRecognitionAvailable } = require('./formula-recognition');
 const { imageReadingAvailable } = require('./reading-image');
 const { imageDestination, imageForReading, cropForReading } = require('./reading-image-input');
@@ -1524,8 +1525,15 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     // A source shown only because its translation failed is not an accepted reading.
     const clearFallbackSource = pin.sourceFallback ? { sourceText: '' } : {};
     pin.sourceFallback = false;
+    let formulaAreas = transcribedText === undefined ? null : pin.view.formulaAreas;
+    // A reader's correction takes precedence over a suggested number.
+    // Keep the original crops available for comparison.
+    if (formulaAreas?.annotation && pin.imageCorrection !== null) {
+      const { width, height, boxes } = formulaAreas;
+      formulaAreas = { width, height, boxes };
+    }
     update(pin, { ...clearFallbackSource, phase: transcribedText === undefined ? 'recognizing' : 'translating', imageReading: true, imageSent: true,
-      formulaAreas: transcribedText === undefined ? null : pin.view.formulaAreas,
+      formulaAreas,
       imageTextReady: transcribedText !== undefined,
       captionOnly: transcribedText !== undefined && pin.view.captionOnly === true,
       destination: transcribedText === undefined ? configuration.destination : pin.imageCorrection === null
@@ -1696,7 +1704,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     if (action === 'copy') {
       if (!['done', 'translating'].includes(pin.view.phase) || !pin.view.translation
         || !pin.view.segments.length || pin.view.segments.some((segment) => segment.status !== 'done')) return false;
-      copyText(pin.view.translation);
+      copyText(withEquationNumber(pin.view.translation, pin.view.formulaAreas?.annotation));
       return true;
     }
     if (action === 'review') {

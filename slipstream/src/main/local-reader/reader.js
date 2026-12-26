@@ -2,10 +2,11 @@
 
 const { createEngine } = require('./engine');
 const { manifest } = require('./pack');
-const { reconcileFormulas, formulaAreas } = require('./formulas');
-const { agreedProse, positionedPassage, recoverMissingLines } = require('./prose');
+const { formulaAreas, missingEquationNumber } = require('./formulas');
+const { agreedProse, positionedPassage, completeVisualReading } = require('./prose');
 const { agreedCaption } = require('./caption');
 const { parseReadingJson } = require('../reading-service');
+const { createOcrViews } = require('../ocr-views');
 
 const engine = createEngine();
 const string = { type: 'string' };
@@ -44,20 +45,21 @@ async function imageProtocol(content, signal, onAreas) {
   if (typeof url !== 'string' || !url.startsWith('data:image/png;base64,')) throw new Error('reading-invalid-image');
   const { recognizeReadingFormulas, performOCR, performReadingOCR } = require('../ocr-service');
   const image = Buffer.from(url.slice('data:image/png;base64,'.length), 'base64');
+  const views = createOcrViews(performOCR, image, { signal });
   const [detected, original, padded] = await Promise.all([
     recognizeReadingFormulas(image, { signal }),
-    performOCR(image, { signal }).catch(() => null),
-    performOCR(image, { signal, padEdges: true }).catch(() => null),
+    views.original().catch(() => null),
+    views.padded().catch(() => null),
   ]);
   signal.throwIfAborted();
   const caption = agreedCaption(original, padded, detected);
   if (caption) return { captionOnly: true, transcription: JSON.stringify({ source: caption, uncertain: [] }) };
   const source = agreedProse(original, padded, detected);
   if (source) return { transcription: JSON.stringify({ source, uncertain: [] }) };
-  const areas = formulaAreas(detected);
+  const areas = formulaAreas(detected, original, padded);
   if (areas) onAreas?.(areas);
   let rows;
-  const readRows = () => rows ??= performReadingOCR(image, { signal, detected });
+  const readRows = () => rows ??= performReadingOCR(image, { signal, detected, views });
   if (areas && areas.boxes.length === detected.formulas.length) {
     const positioned = await positionedPassage(original, padded, detected, readRows);
     signal.throwIfAborted();
@@ -70,9 +72,10 @@ async function imageProtocol(content, signal, onAreas) {
     content: [{ type: 'text', text }, { type: 'image_url', image_url: { url } }],
     properties: { source: string, uncertain: list(string, 20) },
     finish: async raw => {
-      const result = reconcileFormulas(parseReadingJson(raw), detected);
-      const reading = await recoverMissingLines(result, original, padded, detected, readRows);
+      const reading = await completeVisualReading(parseReadingJson(raw), original, padded, detected, readRows);
       signal.throwIfAborted();
+      const annotation = missingEquationNumber(reading.source, detected, areas);
+      if (annotation) onAreas?.({ ...areas, annotation });
       return JSON.stringify(reading);
     },
   };

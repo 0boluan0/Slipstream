@@ -194,7 +194,7 @@ function createSegment(segment) {
   source.className = 'source-paragraph';
   source.lang = 'en';
   source.dataset.segmentId = segment.id;
-  window.renderReadingMath(source, segment.source, { imageMath: imageMath(segment) });
+  window.renderReadingMath(source, segment.source, { imageMath: imageMath(segment), annotation: state.formulaAreas?.annotation });
   const translation = document.createElement('p');
   translation.className = 'translation-paragraph';
   translation.dataset.segmentId = segment.id;
@@ -324,7 +324,8 @@ function renderSegments(segments) {
       : segment.status === 'error' ? segment.error
         : segment.status === 'translating' ? segment.preview || '正在翻译这一段…' : '等待翻译…';
     node.translation.setAttribute('aria-busy', String(segment.status === 'translating'));
-    window.renderReadingMath(node.translation, value, { append: Boolean(segment.preview), imageMath: imageMath(segment) });
+    window.renderReadingMath(node.translation, value, { append: Boolean(segment.preview), imageMath: imageMath(segment),
+      annotation: segment.status === 'done' ? state.formulaAreas?.annotation : undefined });
     node.times.hidden = segment.status !== 'done' || !segment.times?.length;
     if (!node.times.hidden && node.timesFor !== segment.translation) {
       node.timesFor = segment.translation;
@@ -572,6 +573,9 @@ function render(next) {
   byId('formula-notice').textContent = state.formulaNotice || '';
   if (state.formulaStatus) byId('formula-tools').open = true;
   renderSegments(segments);
+  if (formulaViewer.linkNumbers() && !copyTimer && !state.lookup && state.phase === 'done') {
+    byId('status').textContent = '点带下划线的编号核对原式';
+  }
   requestAnimationFrame(refreshMathCues);
   const lookup = state.lookup;
   byId('lookup-panel').hidden = !lookup && !state.lookupNotice;

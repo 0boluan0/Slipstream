@@ -39,6 +39,47 @@ test('reversed symbols in a local display image cannot enter previews or survive
   assert.equal(attempts, 2);
 });
 
+test('retry a single missing inline expression with local context, leaving the display out of the retry', async () => {
+  const source = 'The $s$ normalized signal uses $p$ as a scale.\n$$r(t) = s p$$';
+  const [a, b, c] = [0, 1, 2].map(i => '[[SLIPSTREAM_MATH_' + i + ']]');
+  const masked = 'The ' + a + ' normalized signal uses ' + b + ' as a scale.\n' + c;
+  const missing = '归一化信号使用 ' + b + ' 作为缩放系数。\n' + c;
+  const fixed = '经 ' + a + ' 归一化的信号使用 ' + b + ' 作为缩放系数。\n' + c;
+  const translated = '经 $s$ 归一化的信号使用 $p$ 作为缩放系数。\n$$r(t) = s p$$';
+  for (const [first, repair, useContext, succeeds] of [
+    [missing, fixed, true, true], [missing, missing, true, false],
+    [missing, fixed.replace(a, b), true, false],
+    [missing, b + a + c, true, false],
+    [a + b, fixed, false, true], [b + b, fixed, false, true],
+    [c + a, fixed, false, true], [c, fixed, false, true],
+  ]) {
+    const calls = [];
+    const read = createImageReader(async (...args) => {
+      calls.push(JSON.parse(args[4]));
+      return JSON.stringify({ translation: calls.length === 1 ? first : repair, terms: [] });
+    });
+    const work = read({ image, settingsSnapshot, withReferences: false, transcribedText: source });
+    if (succeeds) assert.equal((await work).translation, translated);
+    else await assert.rejects(work, /reading-image-math-mismatch/u);
+    assert.deepEqual(calls, [{ excerpt: masked },
+      { ...(useContext ? { inline: [[a, 's'], [b, 'p']] } : {}), excerpt: masked }]);
+  }
+});
+
+test('the local inline retry list never accompanies a remote or reference-extraction request', async () => {
+  for (const [activeBackend, withReferences] of [['openai', false], ['on_device', true]]) {
+    const sent = [];
+    const read = createImageReader(async (...args) => {
+      sent.push(JSON.parse(args[4]));
+      return JSON.stringify({ translation: '读数如下。\n[[SLIPSTREAM_MATH_1]]', terms: [], references: [] });
+    });
+    await assert.rejects(read({ image, settingsSnapshot: { ...settingsSnapshot, activeBackend }, withReferences,
+      transcribedText: 'The $p$ rate follows.\n$$z=p$$' }), /reading-image-math-mismatch/u);
+    assert.equal(sent.length, 2);
+    assert.deepEqual(Object.keys(sent[1]), ['excerpt']);
+  }
+});
+
 test('local prose can move intact inline terms within a sentence but not across sentences or display equations', async () => {
   const transcribedText = 'Find $u$ that minimizes $L(u)$. Use $v$ only here.\n$$u = v - w$$';
   const token = i => '[[SLIPSTREAM_MATH_' + i + ']]';

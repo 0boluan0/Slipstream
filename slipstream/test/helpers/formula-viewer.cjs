@@ -32,9 +32,10 @@ app.whenReady().then(async () => {
   const boxes = [{ x: 1248, y: 78, w: 182, h: 52 }, { x: 1469, y: 201, w: 181, h: 47 }];
   const input = { image: image.toDataURL(), destination: { backend: 'on_device', model: 'test', endpoint: '' } };
   const result = { text: 'The equation holds.', translation: '等式成立。', uncertain: ['请核对。'], terms: [] };
-  const calls = [];
+  const calls = [], copies = [];
   manager = createReadingPins({ BrowserWindow: Hidden, ipcMain, screen, getMainWindow: () => null,
     getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'test', screenshotReadingMode: 'image' }),
+    copyText: value => copies.push(value),
     readScreenshot: args => {
       calls.push(args);
       request = Promise.withResolvers();
@@ -109,14 +110,78 @@ app.whenReady().then(async () => {
   request.resolve(result);
   await until(() => run("!!document.querySelector('.translation-paragraph')"), 'answer');
   assert(await pixels(1), 'a reader inspecting a different formula keeps it open');
+  const number = { text: '(12)', x: 1750, y: 201, w: 40, h: 35 };
+  const annotated = [boxes[0], { ...boxes[1], number }];
+  for (const supplied of [true, false]) {
+    manager.clear();
+    assert.equal(manager.openImage(input).success, true);
+    const reading = calls.at(-1);
+    const literal = supplied ? '$$y_t=-x_t \\tag{12}$$' : '$\\displaystyle y_t=-x_t$';
+    const translation = '测量值如下。\n' + literal;
+    reading.onFormulaAreas({ width, height, boxes: annotated,
+      annotation: supplied ? undefined : { text: number.text, literal } });
+    request.resolve({ ...result, text: 'The measurement is\n' + literal, translation });
+    const tag = "document.querySelector('.translation-paragraph .math-tag')";
+    await until(() => run(`${tag}?.getAttribute('role') === 'button'`), 'clickable printed equation number');
+    assert.equal(await run(`${tag}.textContent`), number.text);
+    assert.match(await run("document.getElementById('status').textContent"), /编号/u);
+    assert.equal(await run("document.querySelector('.translation-paragraph').dataset.mathSource"), translation);
+    assert.equal(await run("window.readingPin.act('ready').then(r=>r.state.translation)"), translation);
+    await click('copy');
+    await until(() => copies.length === (supplied ? 1 : 2), 'copy numbered display as TeX');
+    assert.equal(copies.at(-1), supplied ? translation : '测量值如下。\n$$\\displaystyle y_t=-x_t \\tag{12}$$');
+    assert.equal(await run("window.readingPin.act('ready').then(r=>r.state.translation)"), translation);
+    const count = calls.length;
+    await run(supplied ? `${tag}.click()`
+      : `${tag}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+    await until(() => pixels(1), 'number selects the matching formula instead of the largest area');
+    assert.equal(await run(`(() => {
+      const image = document.getElementById('source-image');
+      const bitmap = document.getElementById('formula-label-pixels');
+      if (!bitmap?.offsetWidth) return false;
+      const { x, y, w, h } = ${JSON.stringify(number)};
+      const expected = document.createElement('canvas');
+      expected.width = w; expected.height = h;
+      const ctx = expected.getContext('2d');
+      ctx.drawImage(image, x, y, w, h, 0, 0, w, h);
+      const pixels = bitmap.getContext('2d').getImageData((bitmap.width-w)/2,(bitmap.height-h)/2,w,h).data;
+      return ctx.getImageData(0,0,w,h).data.every((v,i) => v === pixels[i]);
+    })()`), true, 'the displayed number comes from the same original pixels');
+    await click('formula-prev');
+    await until(() => pixels(0), 'move to a different formula');
+    assert.equal(await run("document.getElementById('formula-label-pixels').width"), 0);
+    await run("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+    await until(() => run(`document.activeElement === ${tag}`), 'focus returns to the printed number');
+    assert.equal(calls.length, count);
+    if (!supplied) {
+      await click('tab-image');
+      await click('edit-source');
+      await until(() => run("document.getElementById('source-editor').offsetWidth > 0"), 'editor');
+      const corrected = 'The corrected measurement is\n' + literal;
+      await run(`(() => {
+        const editor = document.getElementById('source-editor');
+        editor.value = ${JSON.stringify(corrected)};
+        editor.dispatchEvent(new Event('input', { bubbles:true }));
+      })()`);
+      await click('confirm');
+      await until(() => calls.length === count + 1, 'new translation');
+      assert.equal(calls.at(-1).transcribedText, corrected);
+      request.resolve({ ...result, text: corrected, translation });
+      await until(() => run("window.readingPin.act('ready').then(r => r.state.phase === 'done')"), 'corrected');
+      assert.equal(await run(`${tag} === null`), true, 'manual correction supersedes an inferred number');
+      await click('copy');
+      await until(() => copies.length === 3, 'copy corrected reading');
+      assert.equal(copies.at(-1), translation);
+    }
+  }
   manager.clear();
   assert.equal(manager.openImage(input).success, true);
-  const pending = request;
+  const pending = request, final = calls.at(-1);
   manager.clear();
-  assert.equal(calls[2].signal.aborted, true);
-  calls[2].onFormulaAreas({ width, height, boxes });
+  assert.equal(final.signal.aborted, true);
+  final.onFormulaAreas({ width, height, boxes });
   pending.resolve(result);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 6);
   manager.dispose();
   console.log('Formula close-ups passed');
   app.exit(0);

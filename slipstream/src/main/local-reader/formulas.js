@@ -1,20 +1,30 @@
 'use strict';
 
 const { mathRanges } = require('../../shared/reading-math.cjs');
+const { atRight } = require('./layout-agreement');
 
 // Keep image positions separate from recognized text. Close-ups show the
 // original pixels even when the two readings of a symbol disagree.
-function formulaAreas({ size, formulas }) {
+function formulaAreas({ size, formulas, clippedBottomY }, original, padded) {
   const { width, height } = size || {};
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
     || !Array.isArray(formulas) || !formulas.length) return null;
   const boxes = [];
-  for (const { x, y, w, h } of formulas) {
+  for (const formula of formulas) {
+    const { x, y, w, h } = formula;
     if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w < 1 || h < 1
       || x + w > width || y + h > height) continue;
-    if (!boxes.some(b => x === b.x && y === b.y && w === b.w && h === b.h)) boxes.push({ x, y, w, h });
+    if (boxes.some(b => x === b.x && y === b.y && w === b.w && h === b.h)) continue;
+    const box = { x, y, w, h };
+    const number = formula.display && clippedBottomY == null && numberInImage(box, size, original, padded);
+    if (number) box.number = number;
+    boxes.push(box);
   }
   if (!boxes.length) return null;
+  const ids = boxes.map(b => b.number?.text);
+  for (const box of boxes) {
+    if (box.number && ids.indexOf(box.number.text) !== ids.lastIndexOf(box.number.text)) delete box.number;
+  }
   // Neighbouring inline equations rarely have identical top coordinates.
   const rows = [];
   for (const box of boxes.sort((a, b) => a.y - b.y)) {
@@ -31,6 +41,80 @@ function tokens(text) {
 
 function sameTokens(left, right) {
   return left.length === right.length && left.every((token, i) => token[0] === right[i][0]);
+}
+
+// Compare a single scripted glyph with or without braces. Keep token
+// boundaries: x_{1}2 must never become x_{12}. Do not rewrite the body.
+function scriptTokens(tex) {
+  const all = tokens(tex), result = [];
+  for (let i = 0; i < all.length; i++) {
+    result.push(all[i]);
+    if (/^[_^]$/u.test(all[i][0]) && all[i + 1]?.[0] === '{'
+      && /^[A-Za-z0-9]$/u.test(all[i + 2]?.[0] || '') && all[i + 3]?.[0] === '}') {
+      result.push(all[i + 2]);
+      i += 3;
+    }
+  }
+  return result;
+}
+
+// Vision's two views must independently locate the same isolated number.
+// The crop is read directly from the original image, never from model output.
+function numberInImage(f, { width, height }, original, padded) {
+  const region = { x: f.x / width, y: f.y / height, w: f.w / width, h: f.h / height };
+  const pattern = /^\([A-Za-z]?\d+(?:[.-]\d+)*[a-z]?\)$/u;
+  const labels = view => (view?.blocks || []).filter(b => b.text.length <= 18
+    && pattern.test(b.text) && atRight(b.boundingBox, region));
+  const a = labels(original), b = labels(padded);
+  if (a.length !== 1 || b.length !== 1 || a[0].text !== b[0].text
+    || !(a[0].confidence >= .95 && b[0].confidence >= .95)) return null;
+  const box = a[0].boundingBox, other = b[0].boundingBox;
+  const overlap = (x, w, y, h) => Math.min(x + w, y + h) - Math.max(x, y) >= Math.max(w, h) / 2;
+  if (!overlap(box.x, box.w, other.x, other.w) || !overlap(box.y, box.h, other.y, other.h)) return null;
+  const x = Math.floor(box.x * width), y = Math.floor((1 - box.y - box.h) * height);
+  const right = Math.min(width, Math.ceil((box.x + box.w) * width));
+  const bottom = Math.min(height, Math.ceil((1 - box.y) * height));
+  return { text: a[0].text, x, y, w: right - x, h: bottom - y };
+}
+
+// A display annotation only. Do not insert extra tokens into the text used
+// for translation, selection, evidence or a reader's next question.
+function missingEquationNumber(source, { size, formulas = [], clippedBottomY }, areas) {
+  const displays = formulas.filter(f => f.display);
+  if (displays.length !== 1 || !size || clippedBottomY != null) return null;
+  const f = displays[0], { width, height } = size;
+  const number = areas?.boxes.find(b => b.x === f.x && b.y === f.y && b.w === f.w && b.h === f.h)?.number;
+  if (!number || !(f.confidence >= .65) || f.reviewEdge || f.reviewAccent || f.reviewSymbol
+    || !(f.x > 0 && f.y > 0 && f.x + f.w < width && f.y + f.h < height)
+    || !/[=<>]|\\(?:gets|leq|geq|approx|equiv)\b/u.test(f.latex)) return null;
+  const style = /^\s*\\displaystyle\b\s*/u;
+  const candidates = mathRanges(source).filter(r => r.display || style.test(r.tex));
+  if (candidates.length !== 1) return null;
+  const { start, end, tex } = candidates[0];
+  const before = source.slice(0, start), after = source.slice(end);
+  if (!/(?:^|\n)[ \t]*$/u.test(before) || !/^[.,;:!?]?[ \t]*(?:\r?\n|$)/u.test(after)
+    || /^[.,;:!?]?\s*\([A-Za-z]?\d/u.test(after) || /\\(?:tag|label|eqno)\b/u.test(source)
+    || source.includes(number.text)) return null;
+  const body = tex.replace(style, '').trim();
+  if (!sameTokens(scriptTokens(f.latex), scriptTokens(body))) return null;
+  return { text: number.text, literal: source.slice(start, end) };
+}
+
+// Compare printed operator names without changing the expression we show.
+// Bare spaced variables (e x p) are deliberately not operator commands.
+function printedEquation(tex) {
+  const names = tex.replace(/\\(operatorname|mathrm)\s*\{([A-Za-z \t]+)\}/gu,
+    (match, command, chars, index) => {
+      const name = chars.replace(/\s/gu, '');
+      if (command === 'operatorname' && /^(log|exp|ln|sin|cos|tan|max|min)$/u.test(name)) return '\\' + name + ' ';
+      if (name.length > 1 && /^\s*\(/u.test(tex.slice(index + match.length))) return '\\operatorname{' + name + '}';
+      return match;
+    });
+  return scriptTokens(names.trim().replace(/(?<!\\)[,.;]$/u, ''));
+}
+
+function samePrintedEquation(a, b) {
+  return sameTokens(printedEquation(a), printedEquation(b));
 }
 
 // Only add a delimiter around the exact printed characters. Spacing between
@@ -117,4 +201,4 @@ function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
   return { source: text, uncertain: uncertain.slice(0, 20) };
 }
 
-module.exports = { reconcileFormulas, formulaAreas };
+module.exports = { reconcileFormulas, formulaAreas, missingEquationNumber, samePrintedEquation };

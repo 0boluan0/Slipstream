@@ -3,6 +3,7 @@ const { app, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('node:fs/promises');
 const { createOcrEnvironment } = require('./ocr-environment');
+const { createOcrViews, ocrCancellation } = require('./ocr-views');
 const { createLocalFormulaOcr } = require('./local-formula-ocr');
 const { formulaFailure } = require('./formula-errors');
 const { mergeFormulaDocument } = require('./formula-document');
@@ -22,10 +23,6 @@ const formulaOcr = createLocalFormulaOcr(app.isPackaged
 let prepared = false;
 let preparation = null;
 let preparationController = null;
-
-function ocrCancellation() {
-  return Object.assign(new Error('OCR cancelled by user'), { isCancellation: true });
-}
 
 function prepareOCR() {
   if (prepared) return Promise.resolve();
@@ -639,9 +636,10 @@ async function recheckIsolatedProseGlyphs(imagePath, original, padded,
   conflicts, recovered };
 }
 
-async function performReadingOCR(imagePath, { signal, onProgress, detected } = {}) {
+async function performReadingOCR(imagePath, { signal, onProgress, detected, views } = {}) {
+  views ??= createOcrViews(performOCR, imagePath, { signal, onProgress });
   const [textResult, formulaResult] = await Promise.allSettled([
-    performOCR(imagePath, { signal, onProgress, characters: true }), detected ?? formulaOcr.recognize(imagePath, { signal }),
+    views.original(), detected ?? formulaOcr.recognize(imagePath, { signal }),
   ]);
   if (textResult.status === 'rejected') throw textResult.reason;
   let original = textResult.value;
@@ -662,7 +660,7 @@ async function performReadingOCR(imagePath, { signal, onProgress, detected } = {
   const clippedBottom = Number.isFinite(recognized.clippedBottomY);
   if (clippedBottom) original = withoutClippedBottomRows(original, recognized.size, recognized.clippedBottomY);
   if (!recognized.formulas.length) {
-    let padded = await performOCR(imagePath, { signal, characters: true, padEdges: true }).catch((error) => {
+    let padded = await views.padded().catch((error) => {
       if (signal?.aborted || error?.isCancellation) throw error;
       return null;
     });
@@ -688,7 +686,7 @@ async function performReadingOCR(imagePath, { signal, onProgress, detected } = {
       performOCR(maskedPath, { signal, characters: true }),
       // A second layout may recover a clipped edge word, but must not replace
       // whole sentences: padding can also make correct OCR worse elsewhere.
-      performOCR(imagePath, { signal, characters: true, padEdges: true }).catch((error) => {
+      views.padded().catch((error) => {
         if (signal?.aborted || error?.isCancellation) throw error;
         return null;
       }),

@@ -26,9 +26,25 @@ async function until(fn, label) {
 let manager;
 app.whenReady().then(async () => {
   app.dock?.hide();
+  // Exercise a real BrowserWindow against a stable bottom edge. macOS updates
+  // the live work area asynchronously when Dock visibility changes. Drive that
+  // change explicitly below instead of comparing positions across two areas.
+  const point = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(point);
+  const area = { ...display.workArea };
+  assert(area.height >= 500, 'this integration test requires a desktop work area');
+  area.height -= Math.min(16, area.height - 500);
+  const testScreen = {
+    getCursorScreenPoint: () => point,
+    getDisplayNearestPoint: () => ({ ...display, workArea: { ...area } }),
+    getDisplayMatching: bounds => {
+      assert.equal(screen.getDisplayMatching(bounds).id, display.id);
+      return { ...display, workArea: { ...area } };
+    },
+  };
   const requests = [];
   const passage = 'The validation set is used to select the threshold. The test set is used only once, after the threshold is fixed.';
-  manager = createReadingPins({ BrowserWindow: Hidden, ipcMain, screen,
+  manager = createReadingPins({ BrowserWindow: Hidden, ipcMain, screen: testScreen,
     referenceStore: createReadingReferenceStore(path.join(work, 'references')),
     getMainWindow: () => null,
     getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'test' }),
@@ -52,10 +68,9 @@ app.whenReady().then(async () => {
   })()`);
   await until(() => !card.webContents.isLoadingMainFrame() && card.getBounds().height < 500
     && js("document.querySelector('.segment')?.dataset.status === 'done'"), 'first fit');
-  const area = screen.getDisplayMatching(card.getBounds()).workArea;
-  assert(area.height >= 500, 'this integration test requires a desktop work area');
   card.setPosition(card.getBounds().x, area.y + area.height - card.getBounds().height);
   const initial = card.getBounds();
+  assert.equal(initial.y + initial.height, area.y + area.height, 'initially flush with the work area');
   await click('.source-toggle');
   await until(fits, 'English and Chinese above the footer');
   const expanded = card.getBounds();
@@ -72,6 +87,13 @@ app.whenReady().then(async () => {
   await click('.source-toggle');
   await until(() => card.getBounds().height === initial.height, 'compact translation');
   assert.deepEqual(card.getBounds(), initial, 'restore position after fitting at bottom');
+  const refit = () => js(`window.readingPin.act('fit', ${JSON.stringify({ revision: state.revision, height: initial.height })})`);
+  area.height--;
+  await refit();
+  assert.deepEqual(card.getBounds(), { ...initial, y: initial.y - 1 }, 'stay inside a smaller work area');
+  area.height++;
+  await refit();
+  assert.deepEqual(card.getBounds(), initial, 'a changed work area must not lose the original anchor');
   await click('#tab-parallel');
   await until(fits, 'parallel mode with both paragraphs');
   const twoLanguages = card.getBounds();

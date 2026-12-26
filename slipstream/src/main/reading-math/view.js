@@ -26,10 +26,16 @@ function touchesDisplayBoundary(range, previous) {
 
 // Model output enters as text. Only KaTeX may create mathematical markup;
 // external resources and HTML extensions stay disabled.
-window.renderReadingMath = (element, value = '', { append = false, imageMath = false } = {}) => {
-  const sameMode = element.hasAttribute('data-image-math') === imageMath;
+window.renderReadingMath = (element, value = '', { append = false, imageMath = false, annotation } = {}) => {
+  // A verified number in the screenshot belongs only to the identical,
+  // unique expression in this paragraph. Do not change text or offsets.
+  const printedRange = window.readingMath.numberedExpression(value, annotation);
+  const mark = printedRange ? printedRange.start + annotation.text : undefined;
+  const sameMode = element.hasAttribute('data-image-math') === imageMath && element.dataset.equationMark === mark;
   if (sameMode && element.dataset.mathSource === value) return;
   const previous = sameMode ? element.dataset.mathSource : undefined;
+  if (mark) element.dataset.equationMark = mark;
+  else delete element.dataset.equationMark;
   element.toggleAttribute('data-image-math', imageMath);
   const ranges = imageMath ? window.readingMath.imageMathRanges(value) : window.readingMath.mathRanges(value);
   // New prose can turn a provisional unmarked equation back into plain text.
@@ -43,20 +49,22 @@ window.renderReadingMath = (element, value = '', { append = false, imageMath = f
   let afterBlock = false;
   for (const range of ranges) {
     if (range.end <= offset) continue;
-    appendProse(element, value.slice(offset, range.start), afterBlock, range.display);
+    const printed = range.start === printedRange?.start ? annotation.text : null;
+    const display = range.display || Boolean(printed);
+    appendProse(element, value.slice(offset, range.start), afterBlock, display);
     const node = document.createElement('span');
-    node.className = range.display ? 'math-block' : 'math-inline';
+    node.className = display ? 'math-block' : 'math-inline';
     // A display equation occupies its own line. Put an immediately following
     // sentence mark on that line rather than leaving it alone below the tag.
     // Keep the original string and source offsets for selection/copy.
-    const punctuation = range.display ? /^[.,;:!?。，；：！？]/u.exec(value.slice(range.end))?.[0] || '' : '';
-    const { body, label } = range.display
+    const punctuation = display ? /^[.,;:!?。，；：！？]/u.exec(value.slice(range.end))?.[0] || '' : '';
+    const { body, label } = display
       ? window.readingMath.displayEquationParts(range.tex) : { body: range.tex, label: null };
     const end = range.end + punctuation.length;
-    const detached = range.display && label === null && !/\\(?:tag|eqno)\b/u.test(body)
+    const detached = display && label === null && !/\\(?:tag|eqno)\b/u.test(body)
       ? /^[ \t]*(?:\r?\n[ \t]*){0,2}(\(\d{1,4}(?:\.\d{1,4}){0,2}\))(?=[ \t]*(?:\r?\n|$))/u.exec(value.slice(end))
       : null;
-    const equationNumber = label ?? detached?.[1] ?? null;
+    const equationNumber = label ?? detached?.[1] ?? printed;
     const sourceEnd = end + (detached?.[0].length || 0);
     node.dataset.sourceStart = range.start;
     node.dataset.sourceEnd = sourceEnd;
@@ -68,7 +76,7 @@ window.renderReadingMath = (element, value = '', { append = false, imageMath = f
         : `${body}\\;\\text{${punctuation}}`;
       const target = equationNumber !== null ? document.createElement('span') : node;
       if (equationNumber !== null) { node.classList.add('math-tagged'); target.className = 'math-scroll'; }
-      window.katex.render(latex, target, { displayMode: range.display, throwOnError: true,
+      window.katex.render(latex, target, { displayMode: display, throwOnError: true,
         trust: false, strict: 'ignore', maxExpand: 500, maxSize: 10, output: 'htmlAndMathml' });
       if (equationNumber !== null) {
         const label = document.createElement('span');
@@ -83,7 +91,7 @@ window.renderReadingMath = (element, value = '', { append = false, imageMath = f
     }
     element.append(node);
     offset = sourceEnd;
-    afterBlock = range.display;
+    afterBlock = display;
   }
   appendProse(element, value.slice(offset), afterBlock, false);
 };

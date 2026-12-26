@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
+const { verifyTarOverride, TAR_VERSION } = require('./verify-tar-override');
 
 const projectRoot = path.join(__dirname, '..');
 const packageJson = require(path.join(projectRoot, 'package.json'));
@@ -28,13 +29,14 @@ assert.deepEqual(packageJson.overrides, {
   'undici@>=7 <8': UNDICI_PATCH_VERSION,
   'semver@>=7 <8': '7.8.6',
   'semver@>=6 <7': '6.3.2',
-  'tar@>=7 <8': '8.2.1',
+  'tar@>=7 <8': TAR_VERSION,
   'minimatch@>=9 <11': '11.0.26',
 });
 
+verifyTarOverride(projectRoot, packageLock);
 execFileSync(
   process.platform === 'win32' ? 'npm.cmd' : 'npm',
-  ['ls', 'brace-expansion', 'undici', 'fast-uri', 'js-yaml', 'nanoid', 'tar', 'semver', '--all', '--json'],
+  ['ls', 'brace-expansion', 'undici', 'fast-uri', 'js-yaml', 'nanoid', 'semver', '--all', '--json'],
   { cwd: projectRoot, stdio: 'pipe' },
 );
 

@@ -71,6 +71,24 @@ test('incomplete, reordered or contradictory prose and lost regions fall back to
   }
 });
 
+test('two agreeing views still need every occurrence of a negation, condition or quantity', async () => {
+  for (const [before, after] of [
+    ['If the window', 'If the window'],
+    ['does not open, do not retry', 'does not open, do retry'],
+    ['If the signal is steady and if safe', 'If the signal is steady and safe'],
+    ['use 15 trials of 15 seconds', 'use 15 trials of seconds'],
+    ['a rate of 0.3 percent', 'a rate of percent'],
+  ]) {
+    const { plain, edge, detector, positioned } = displaySelection();
+    plain.text = edge.text = before + ' ' + plain.text;
+    const doc = positioned.document;
+    doc.text = after + ' ' + doc.text;
+    doc.formulaRegions[0].start = doc.text.indexOf('$$');
+    const reading = await positionedPassage(plain, edge, detector, async () => positioned);
+    assert.equal(reading?.source || null, before === after ? doc.text : null, before);
+  }
+});
+
 test('recover extensive missing prose, with an explicit warning even when local rows agree', async () => {
   for (const source of ['[]', 'The final count.', '$v=2$']) {
     const recovered = await recoverMissingLines({ ...preview, source }, a, b, detected, async () => rows);

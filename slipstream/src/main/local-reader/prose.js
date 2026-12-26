@@ -1,6 +1,8 @@
 'use strict';
 
-const { mathRanges } = require('../../shared/reading-math.cjs');
+const { mathRanges, displayEquationParts } = require('../../shared/reading-math.cjs');
+const { samePrintedEquation, reconcileFormulas } = require('./formulas');
+const { layoutAgrees, proseForCounting } = require('./layout-agreement');
 
 function proseLayout(reading) {
   const blocks = reading?.blocks;
@@ -48,20 +50,45 @@ function proseCoverage(original, padded) {
 
 // Ignore noisy OCR of the equations, but require the surrounding words and
 // numbers in the same order in both plain views. Never splice the readings.
-function matchingProse(original, padded, source, ranges) {
+function matchingProse(original, padded, { text: source, formulaRegions }, ranges) {
   const prose = ranges.reduceRight((s, { start, end }) => s.slice(0, start) + ' ' + s.slice(end), source);
   const tokens = text => text.toLowerCase().match(/[a-z]{2,}|\d+(?:[.,]\d+)?/gu) || [];
   const expected = tokens(prose);
   if (expected.length < 8) return false;
-  for (const text of [original, padded]) {
+  for (const { text } of [original, padded]) {
     let index = 0;
     for (const token of tokens(text)) if (token === expected[index]) index++;
     if (index !== expected.length) return false;
   }
-  // A subsequence on its own would also accept a dropped word such as "not".
+  // A subsequence on its own also accepts a dropped second "not" or number.
+  const counts = text => {
+    const result = new Map();
+    for (const word of text.match(/\b(?:[a-z]{3,}|[Nn]ot?|[Ii]f|[Oo]r)\b|\d+(?:[.,]\d+)?/gu) || []) {
+      result.set(word, (result.get(word) || 0) + 1);
+    }
+    return result;
+  };
+  const edge = counts(proseForCounting(padded, formulaRegions)), retained = counts(source);
+  const first = counts(proseForCounting(original, formulaRegions));
+  if (![...first].every(([word, n]) => (retained.get(word) || 0) >= Math.min(n, edge.get(word) || 0))) return false;
+  // Retain the independent check for prose inadvertently swallowed by a box.
   const plain = text => new Set(text.match(/\b(?:[a-z]{3,}|no|if|or)\b/gu));
-  const edge = plain(padded), retained = plain(source);
-  return [...plain(original)].every(word => !edge.has(word) || retained.has(word));
+  const all = plain(padded.text), present = plain(source);
+  return [...plain(original.text)].every(word => !all.has(word) || present.has(word));
+}
+
+function checkedLayout(rows, formulas, coverage) {
+  const doc = rows?.document;
+  if (!doc?.text || !(rows.confidence >= .97) || rows.primeReviewConflicts?.length
+    || rows.referenceReviewConflicts?.length || rows.proseGlyphConflicts?.length
+    || doc.layoutReview || doc.interiorUnresolved || doc.proseOrderUnresolved
+    || doc.proseSymbolConflicts?.length
+    || coverage(doc.text) < .9) return null;
+  const info = rows.formulaOcr, ranges = mathRanges(doc.text);
+  if (info?.status !== 'done' || info.clippedBottom || info.unrenderable || info.count < formulas.length
+    || info.count !== ranges.length || doc.formulaRegions?.length !== ranges.length
+    || !ranges.some(range => range.display) || ranges.some((r, i) => doc.formulaRegions[i].start !== r.start)) return null;
+  return ranges;
 }
 
 // For a complete display equation with verifiable surrounding prose, use the
@@ -80,19 +107,70 @@ async function positionedPassage(original, padded, detected, readRows) {
     if (error.name === 'AbortError' || error.isCancellation) throw error;
     return null;
   }
-  const doc = rows?.document;
-  if (!doc?.text || !(rows.confidence >= .97) || rows.primeReviewConflicts?.length
-    || rows.referenceReviewConflicts?.length || rows.proseGlyphConflicts?.length
-    || doc.layoutReview || doc.interiorUnresolved || doc.proseOrderUnresolved
-    || doc.spacedOperatorUnresolved || doc.proseSymbolConflicts?.length
-    || doc.proseSpellingConflicts?.some(({ source, alternative }) => doc.text.includes(source) || doc.text.includes(alternative))
-    || coverage(doc.text) < .9) return null;
-  const info = rows.formulaOcr, ranges = mathRanges(doc.text);
-  if (info?.status !== 'done' || info.clippedBottom || info.unrenderable || info.count < formulas.length
-    || info.count !== ranges.length || doc.formulaRegions?.length !== ranges.length
-    || !ranges.some(range => range.display) || ranges.some((r, i) => doc.formulaRegions[i].start !== r.start)
-    || !matchingProse(original.text, padded.text, doc.text, ranges)) return null;
+  const ranges = checkedLayout(rows, formulas, coverage);
+  if (!ranges || rows.document.spacedOperatorUnresolved) return null;
+  const doc = rows.document;
+  const conflicts = (doc.proseSpellingConflicts || []).filter(({ source, alternative }) =>
+    doc.text.includes(source) || doc.text.includes(alternative));
+  if ((conflicts.length || !matchingProse(original, padded, doc, ranges))
+    && !layoutAgrees(doc, ranges, original, padded, conflicts)) return null;
   return { source: doc.text, uncertain: ['请放大原图核对公式、文中的符号、上下标和字形。'] };
+}
+
+// A corroborating transcript can differ in typography. Compare words,
+// numbers, inline math and punctuation in order. Never use this compact
+// representation as the source or to reconstruct an individual symbol.
+function surroundingText(text) {
+  let visible = text;
+  for (const r of mathRanges(text).reverse()) {
+    visible = visible.slice(0, r.start) + r.tex + visible.slice(r.end);
+  }
+  return visible
+    .replace(/\\(?:left|right)\s*(?=[()])/gu, '')
+    .replace(/\\(?:boldsymbol|mathbf)\s*\{\s*([A-Za-z])\s*\}/gu, '$1')
+    .replace(/\{\s*([A-Za-z])\s*\}(?=\s*[_^])/gu, '$1')
+    .replace(/([_^])\s*\{\s*(\\[A-Za-z]+|[A-Za-z0-9])\s*\}/gu, '$1$2')
+    .replace(/\/\s*\{\s*((?:[A-Za-z \t]|\\\|)+)\}/gu, '/ $1 ')
+    .match(/\\[a-zA-Z]+|\\\S|[\p{L}\p{M}]+|\p{N}+|[^\s]/gu)?.join('\n') || '';
+}
+
+// Sometimes every formula hint comes back verbatim in "uncertain", with
+// bare TeX in the body. Discard that broken output only if a complete
+// local layout and a separately transcribed equation corroborate it.
+async function recoverEchoedFormulas(value, original, padded, detected, readRows) {
+  const { formulas } = detected;
+  const { source } = value;
+  if (/[\b\f\r\t\v]/u.test(source) || detected.clippedBottomY != null || formulas.some(f => f.reviewEdge)) return null;
+  const displays = formulas.filter(f => f.display);
+  if (displays.length !== 1 || !(displays[0].confidence >= .65) || displays[0].reviewAccent
+    || displays[0].reviewSymbol || !(original?.confidence >= .7 && padded?.confidence >= .7)) return null;
+  const coverage = proseCoverage(original, padded);
+  if (!coverage) return null;
+  const lines = source.split('\n');
+  const equation = lines.filter(line => !line.includes('$') && /\\[A-Za-z]+/u.test(line)
+    && samePrintedEquation(line, displays[0].latex));
+  if (equation.length !== 1) return null;
+  const rows = await readRows();
+  const ranges = checkedLayout(rows, formulas, coverage);
+  if (!ranges || ranges.length !== formulas.length) return null;
+  const doc = rows.document, blocks = ranges.filter(r => r.display);
+  if (blocks.length !== 1 || doc.hyphenationReview?.length || doc.proseSpellingConflicts?.length
+    || /\be\s+x\s+p\s*\(/u.test(doc.text)) return null;
+  const block = blocks[0], { body, label } = displayEquationParts(block.tex);
+  if (!samePrintedEquation(body, equation[0])) return null;
+  if (doc.spacedOperatorUnresolved) {
+    // Require every ambiguous name on this line to have an explicit
+    // operator command in the independent transcript. Never infer e*x*p.
+    const spaced = body.match(/\\operatorname\s*\{\s*e\s+x\s+p\s*\}\s*(?=\()/gu);
+    const explicit = equation[0].match(/\\exp\s*(?=\()/gu);
+    if (doc.spacedOperatorUnresolved !== 1 || !spaced || spaced.length !== explicit?.length) return null;
+  }
+  const i = lines.indexOf(equation[0]);
+  const before = lines.slice(0, i).join('\n'), after = lines.slice(i + 1).join('\n');
+  const rest = doc.text.slice(block.end).replace(/^[.,;]/u, '');
+  if (surroundingText(before) !== surroundingText(doc.text.slice(0, block.start))
+    || surroundingText(after) !== surroundingText((label || '') + ' ' + rest)) return null;
+  return { source: doc.text, uncertain: ['公式排版不完整，已在本机逐行补读。请核对符号、运算和字形。'] };
 }
 
 // An image model can return just one formula crop instead of the whole
@@ -113,4 +191,20 @@ async function recoverMissingLines(result, original, padded, detected, readRows)
   return { source: doc.text, uncertain: ['原先漏了几行，已在本机补读。请对照原图核对文字和符号。'] };
 }
 
-module.exports = { agreedProse, positionedPassage, recoverMissingLines };
+async function completeVisualReading(value, original, padded, detected, readRows) {
+  const result = reconcileFormulas(value, detected);
+  const { formulas } = detected;
+  // A malformed display cannot be passed off as prose just because its
+  // list of echoed hints happens to fit the output size limits.
+  const echoed = formulas.some(f => f.display) && formulas.length === value.uncertain.length
+    && formulas.every((f, i) => f.latex === value.uncertain[i]);
+  if (echoed && value.source.split('\n').some(line =>
+    !/[$]|\\[[\]()]/u.test(line) && /\\[A-Za-z]+/u.test(line) && /[=<>]/u.test(line))) {
+    const reading = await recoverEchoedFormulas(value, original, padded, detected, readRows);
+    if (!reading) throw new Error('reading-image-math-mismatch');
+    return reading;
+  }
+  return recoverMissingLines(result, original, padded, detected, readRows);
+}
+
+module.exports = { agreedProse, positionedPassage, completeVisualReading, recoverMissingLines };

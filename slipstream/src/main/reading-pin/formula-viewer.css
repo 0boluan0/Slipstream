@@ -7,7 +7,13 @@
 }
 .formula-bar, #formula-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
 .formula-bar { padding: 3px 5px 3px 10px; color: var(--accent); font-size: 12px; }
-.formula-bar strong { margin-right: auto; white-space: nowrap; }
+.formula-bar strong { display: flex; align-items: center; gap: 7px; margin-right: auto; white-space: nowrap; }
+#formula-label-pixels { max-width: 60px; max-height: 22px; border-radius: 3px; background: white; }
+.math-tag[role="button"] {
+  cursor: pointer; color: var(--accent); text-decoration: underline dotted;
+  text-underline-offset: 3px; border-radius: 4px; padding: 3px 5px;
+}
+.math-tag[role="button"]:hover { background: var(--soft); text-decoration-style: solid; }
 .formula-bar button { padding: 2px 6px; min-width: 28px; min-height: 27px; border-color: transparent; font-weight: 550; }
 .formula-bar button:hover { background: var(--paper); }
 #formula-nav button { font: 18px/1 system-ui; }

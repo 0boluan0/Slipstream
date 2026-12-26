@@ -33,7 +33,11 @@
       const padded = pair[0] === '$' && /^\s|\s$/u.test(tex);
       if (padded && !/(?<![\p{L}\d])(?:\\[a-zA-Z]{2,}\b|[a-zA-Zα-ωΑ-Ω]\s*[_^]\s*[{a-zA-Z0-9])/u.test(tex)) continue;
       const number = /^\d+(?:[.,]\d+)?$/u.test(tex);
-      const coefficient = /^\d+(?:[.,]\d+)?[A-Za-z]$/u.test(tex);
+      // A minus between prices is not mathematical evidence on its own.
+      // Require a closed parenthesized difference with a literal variable.
+      const difference = /^\d+(?:[.,]\d+)?[ \t]*\([ \t]*(?:\d+|[a-zA-Zα-ωΑ-Ω])[ \t]*[-−][ \t]*(?:\d+|[a-zA-Zα-ωΑ-Ω])[ \t]*\)$/u;
+      const coefficient = /^\d+(?:[.,]\d+)?[A-Za-z]$/u.test(tex)
+        || (difference.test(tex) && /[a-zA-Zα-ωΑ-Ω]/u.test(tex) && !/\d/u.test(text[end + 1] || ''));
       if (!tex.trim() || (pair[0] === '$' && (/[\r\n]/u.test(tex)
         || (/^\d/u.test(tex) && !number && !coefficient && !/[\\_^=+*/<>|{}]/u.test(tex))
         || (number && /\d/u.test(text[end + 1] || ''))))) continue;
@@ -124,7 +128,27 @@
     if (eqno) return { body: eqno[1], label: eqno[2].replace(/^\{(.*)\}$/su, '$1') };
     return { body: tex, label: null };
   }
+  // An extra number comes from two local observations of the original
+  // pixels. Scope it to one complete expression, including its delimiters.
+  function numberedExpression(value, annotation) {
+    if (!annotation) return null;
+    const { literal, text } = annotation;
+    if (!literal || typeof text !== 'string' || text.length > 18
+      || !/^\([A-Za-z]?\d+(?:[.-]\d+)*[a-z]?\)$/u.test(text)
+      || value.includes(text) || /\\(?:tag|eqno|label)\b/u.test(value)) return null;
+    const at = value.indexOf(literal);
+    if (at < 0 || at !== value.lastIndexOf(literal)
+      || /^[.,;:!?。，；：！？]?\s*[（(][A-Za-z]?\d/u.test(value.slice(at + literal.length))) return null;
+    return mathRanges(value).find(r => r.start === at && r.end === at + literal.length) ?? null;
+  }
+  function withEquationNumber(value, annotation) {
+    const range = numberedExpression(value, annotation);
+    if (!range) return value;
+    return value.slice(0, range.start) + '$$' + range.tex + ' \\tag{' + annotation.text.slice(1, -1)
+      + '}$$' + value.slice(range.end);
+  }
   const api = { mathRanges, imageMathRanges, firstInvalidMathDelimiter, needsMathReview, isMathOnly, displayEquationParts,
+    numberedExpression, withEquationNumber,
     firstBareFontCommand, repairBareFontCommands };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.readingMath = api;

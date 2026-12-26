@@ -5,6 +5,19 @@ const { mathRanges, isMathOnly } = math;
 import { createReadingProcessor } from '../src/main/reading-service.js';
 import { sameMath } from '../src/main/reading-image.js';
 
+test('preserve a coefficient multiplying a parenthesized difference without absorbing currency or a price range', () => {
+  for (const literal of ['$2 ( N - 1 )$', '$3(x-y)$', '$0.25(1 - p)$', '$10(θ−3)$']) {
+    const source = 'Take ' + literal + ' samples and add $b$.';
+    const spans = mathRanges(source);
+    assert.deepEqual(spans.map(r => source.slice(r.start, r.end)), [literal, '$b$']);
+    assert.ok(!sameMath(source, source.replace(literal, literal.replace(/[-−]/u, '+'))));
+  }
+  for (const source of ['$5 - $15', 'Cost $2 (tax-free) or $4', '$8 (A-B)$12',
+    '$3 (4-8)$', 'The first $15 (A) and the next $10 (B).', '$2.50 (N-1 items) $4.50']) {
+    assert.deepEqual(mathRanges(source), [], source);
+  }
+});
+
 test('whitespace inside the boundary does not hide a TeX equation or shift selection offsets', async () => {
   const formula = '$ C_{k}=\\frac{\\sum_{i=1}^k v_i}{k} $';
   const excerpt = 'For nonempty groups,\n\n' + formula + '.\nNext line.';
