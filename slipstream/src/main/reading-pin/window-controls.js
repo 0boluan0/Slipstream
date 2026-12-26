@@ -28,6 +28,9 @@ window.createReadingWindowControls = function createReadingWindowControls(act) {
     return act(action);
   }
 
+  // A native resize and a zoom change can land in the same frame.
+  // Read the new breakpoint before paint, even if 'change' is still queued.
+  window.addEventListener('resize', layout);
   compact.addEventListener('change', layout);
   window.addEventListener('blur', closeMenu);
   document.addEventListener('keydown', event => {
