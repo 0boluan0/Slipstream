@@ -210,12 +210,14 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
 }
 #clarify-translation {
   max-height: 14em;
+  overflow-anchor: none;
   overflow: auto;
   margin: 4px 0;
   font-size: var(--reading-size);
   line-height: 1.7;
   white-space: pre-wrap;
 }
+#clarify-translation :is(.original-phrase, .original-math) { scroll-margin-block: 6px; }
 #clarify-focus { overflow-wrap: anywhere; max-height: 3.3em; overflow: auto; margin-bottom: 4px; }
 #lookup-panel { border-top: 1px solid var(--line); background: var(--soft); padding: 10px 22px 17px; max-height: 48vh; overflow: auto; min-height: 0; }
 .lookup-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; position: sticky; top: -10px; z-index: 1; background: var(--soft); }
@@ -339,6 +341,9 @@ body:has(#lookup-panel:not([hidden]) #clarify-source:not([hidden])) {
   & #lookup-panel { flex: 1; max-height: none; padding: 5px clamp(9px, 3vw, 18px) 8px; border-top: 0; }
   /* The comparison scrolls its controls with the answer on short cards. */
   & #lookup-panel:has(#compare-translation[open]) { scroll-padding-block: 8px; }
+  & :is(#lookup-panel, #lookup-body):has(#compare-translation[open] :is(.original-phrase, .original-math)) {
+    overflow-anchor: none;
+  }
   & .lookup-heading { top: -5px; }
   & #clarify-source { max-height: clamp(3.75em, 21vh, 11em); padding-block: 5px; margin-bottom: 6px; scroll-margin-top: 36px; overflow-anchor: none; }
   & #clarify-source.keep-source { position: sticky; top: 0; z-index: 1; box-shadow: 0 -6px 0 var(--soft), 0 3px 0 var(--soft); }

@@ -209,7 +209,12 @@ app.whenReady().then(async () => {
   await until(() => run('!!document.getElementById("ask-selection").offsetWidth'), 'ask without reselecting');
   await run('getSelection().removeAllRanges()');
   card.emit('will-resize', {}, card.getBounds());
-  card.setContentSize(434, 680);
+  async function resize(width, height) {
+    card.setContentSize(width, height);
+    await until(() => run(`innerWidth === ${width} && innerHeight === ${height}`), 'card resize');
+    await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+  }
+  await resize(434, 680);
   await run(`(() => {
     const node = document.querySelector('.translation-paragraph').firstChild;
     const at = node.data.indexOf('零件');
@@ -222,12 +227,31 @@ app.whenReady().then(async () => {
   assert.equal(await run('document.getElementById("compare-translation").open'), false);
   await run('document.querySelector("#compare-translation summary").click()');
   await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
-  assert.ok(await run(`(() => {
+  const showsLastWord = () => run(`(() => {
     const paragraph = document.getElementById('clarify-translation');
     const bounds = paragraph.getBoundingClientRect();
     const target = paragraph.querySelector('mark').getBoundingClientRect();
-    return target.top >= bounds.top && target.bottom <= bounds.bottom && target.bottom <= innerHeight;
-  })()`), 'opening a long translation should show the phrase the reader selected');
+    const pane = document.getElementById('lookup-body').getBoundingClientRect();
+    const panel = document.getElementById('lookup-panel').getBoundingClientRect();
+    const source = document.getElementById('clarify-source').getBoundingClientRect();
+    return target.top >= Math.max(bounds.top, pane.top, panel.top, source.bottom)
+      && target.bottom <= Math.min(bounds.bottom, pane.bottom, panel.bottom, innerHeight);
+  })()`);
+  assert.ok(await showsLastWord(), 'opening a long translation should show the phrase the reader selected');
+  await resize(322, 474);
+  assert.ok(await showsLastWord(), 'keep the highlighted word in view when the paragraph wraps');
+  await click('larger');
+  await until(showsLastWord, 'selected word at larger font size');
+  await resize(280, 335);
+  await click('larger');
+  await until(showsLastWord, 'larger font in a short card');
+  await resize(284, 560);
+  await click('larger');
+  await until(showsLastWord, 'selected word after switching back to a tall card');
+  await run('document.getElementById("clarify-translation").scrollTop = 0');
+  await resize(372, 562);
+  assert.equal(await run('document.getElementById("clarify-translation").scrollTop'), 0,
+    'respect scrolling away to read the context');
   manager.dispose();
   console.log('Local source notes passed');
   app.exit(0);

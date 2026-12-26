@@ -22,11 +22,17 @@ function createReadingComparison(markOriginal) {
   new ResizeObserver(translatedMath.refresh).observe(translation);
   let restoreReading, enabled = false, frame = 0;
   let mark, centeredAt, sentenceNote;
+  let translationAnchor;
 
   function centerPhrase(excerpt, phrase) {
     const box = phrase.getBoundingClientRect();
     excerpt.scrollTop += box.top - excerpt.getBoundingClientRect().top
       - Math.max(2, (excerpt.clientHeight - box.height) / 2);
+  }
+
+  function atPosition(node, top) {
+    const limit = node.scrollHeight - node.clientHeight;
+    return Math.abs(Math.min(top, limit) - node.scrollTop) <= 1;
   }
 
   // A reader may deliberately scroll away from the match to read its
@@ -35,8 +41,7 @@ function createReadingComparison(markOriginal) {
   function reflow() {
     math.refresh();
     if (!mark || !source.clientHeight) return;
-    const limit = source.scrollHeight - source.clientHeight;
-    if (centeredAt != null && Math.abs(Math.min(centeredAt, limit) - source.scrollTop) > 1) return;
+    if (centeredAt != null && !atPosition(source, centeredAt)) return;
     centerPhrase(source, mark);
     centeredAt = source.scrollTop;
   }
@@ -83,6 +88,7 @@ function createReadingComparison(markOriginal) {
   }
 
   function prepareTranslation(segment, range, imageMath) {
+    translationAnchor = null;
     details.open = false;
     details.hidden = !segment?.translation || segment.translation === segment.source;
     if (details.hidden) {
@@ -106,21 +112,34 @@ function createReadingComparison(markOriginal) {
 
   details.ontoggle = () => {
     const selection = getSelection();
+    if (!details.open) translationAnchor = null;
     if (!details.open && translation.contains(selection?.anchorNode)) selection.removeAllRanges();
     schedule();
   };
-  // Only a reader opening the disclosure should scroll the answer or change
-  // the position of a translated phrase. A restored comparison keeps its place.
+  // A late window resize can wrap the highlighted words onto new lines.
+  // Follow them only until the reader scrolls the excerpt or the outer pane.
+  function revealTranslation() {
+    if (details.hidden || !details.open) return;
+    update();
+    const focus = translation.querySelector('.original-phrase, .original-math');
+    if (focus) centerPhrase(translation, focus);
+    const fits = details.offsetHeight < scrollPane().clientHeight - 16;
+    (fits ? details : focus || details.querySelector('summary')).scrollIntoView({ block: 'nearest' });
+    // Crossing the compact breakpoint transfers scrolling between two
+    // elements. Only the one the reader could have moved counts here.
+    translationAnchor = focus && [translation, scrollPane()].map(node => [node, node.scrollTop]);
+  }
+
+  const translationSize = new ResizeObserver(() => {
+    if (!translationAnchor) return;
+    if (translationAnchor.every(([node, top]) => atPosition(node, top))) revealTranslation();
+    else translationAnchor = null;
+  });
+  for (const node of [translation, body, panel]) translationSize.observe(node);
+
+  // Restoring a comparison, unlike opening it, keeps its bookmark.
   details.querySelector('summary').onclick = () => {
-    if (details.open) return;
-    requestAnimationFrame(() => {
-      if (details.hidden || !details.open) return;
-      update();
-      const focus = translation.querySelector('.original-phrase, .original-math');
-      if (focus) centerPhrase(translation, focus);
-      const fits = details.offsetHeight < scrollPane().clientHeight - 16;
-      (fits ? details : focus || details.querySelector('summary')).scrollIntoView({ block: 'nearest' });
-    });
+    if (!details.open) requestAnimationFrame(revealTranslation);
   };
 
   function show(segment, { range, translationRange, imageMath, hasNotes, image, answered }) {
