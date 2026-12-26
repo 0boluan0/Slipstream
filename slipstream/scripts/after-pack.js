@@ -54,7 +54,9 @@ exports.default = async function afterPack(context) {
   fs.chmodSync(ocrBinary, 0o755);
   fs.unlinkSync(swiftSource);
   if (context.packager.appInfo.productFilename === require('../src/shared/next-preview.cjs').name) {
-    require('./build-mac-selection').addToPreview(plistPath, runtimeScripts);
+    const { addToPreview, compile } = require('./build-mac-selection');
+    addToPreview(plistPath, runtimeScripts);
+    compile(path.join(runtimeScripts, 'reading-memory.node'), path.join(__dirname, 'ReadingMemory.m'));
   }
 
   for (const key of UNUSED_PRIVACY_KEYS) {

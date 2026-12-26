@@ -1,10 +1,91 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createImageReader } from '../src/main/reading-image.js';
-import { reconcileFormulas } from '../src/main/local-reader/formulas.js';
+import formulas from '../src/main/local-reader/formulas.js';
+const { reconcileFormulas, formulaAreas } = formulas;
 
 const settingsSnapshot = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' };
 const image = 'data:image/png;base64,iVBORw0KGgo=';
+
+test('local display images translate a single masked copy, keeping the original available for definitions', async () => {
+  const original = 'For this group, $b$ is fixed.\n$$a_i = b + c_i$$';
+  const masked = 'For this group, [[SLIPSTREAM_MATH_0]] is fixed.\n[[SLIPSTREAM_MATH_1]]';
+  const calls = [];
+  const read = createImageReader(async (...args) => {
+    calls.push(JSON.parse(args[4]));
+    return JSON.stringify({ translation: '对本组，[[SLIPSTREAM_MATH_0]] 固定。\n[[SLIPSTREAM_MATH_1]]',
+      terms: [], references: [] });
+  });
+  for (const withReferences of [false, true]) {
+    const result = await read({ image, settingsSnapshot, withReferences, transcribedText: original });
+    assert.equal(result.text, original);
+    assert.equal(result.translation, '对本组，$b$ 固定。\n$$a_i = b + c_i$$');
+  }
+  assert.deepEqual(calls, [{ excerpt: masked }, { excerpt: original, translationExcerpt: masked }]);
+});
+
+test('reversed symbols in a local display image cannot enter previews or survive a failed retry', async () => {
+  let attempts = 0;
+  const read = createImageReader(async (...args) => {
+    attempts++;
+    const response = JSON.stringify({ translation: '当前值为 [[SLIPSTREAM_MATH_1]]。上一项为 [[SLIPSTREAM_MATH_0]]。', terms: [] });
+    args.at(-1).onText?.(response);
+    return response;
+  });
+  await assert.rejects(read({ image, settingsSnapshot, withReferences: false,
+    transcribedText: 'The current value is $$a=12$$. The previous value is $$a=11$$.',
+    onPreview: () => assert.fail('unexpected formula order'),
+  }), /reading-image-math-mismatch/u);
+  assert.equal(attempts, 2);
+});
+
+test('local prose can move intact inline terms within a sentence but not across sentences or display equations', async () => {
+  const transcribedText = 'Find $u$ that minimizes $L(u)$. Use $v$ only here.\n$$u = v - w$$';
+  const token = i => '[[SLIPSTREAM_MATH_' + i + ']]';
+  const read = order => createImageReader(async () => {
+    const [a, b, c, d] = order.map(token);
+    return JSON.stringify({ translation: '找出使 ' + a + ' 最小的 ' + b + '。只在这里用 ' + c + '。\n' + d, terms: [] });
+  })({ image, settingsSnapshot, withReferences: false, transcribedText });
+  assert.equal((await read([1, 0, 2, 3])).translation, '找出使 $L(u)$ 最小的 $u$。只在这里用 $v$。\n$$u = v - w$$');
+  for (const bad of [[2, 0, 1, 3], [3, 1, 2, 0], [0, 0, 2, 3], [0, 1, 2, 8]]) {
+    await assert.rejects(read(bad), /reading-image-math-mismatch/u);
+  }
+});
+
+test('formula close-ups keep only bounded local coordinates in reading order', () => {
+  const size = { width: 800, height: 300 };
+  const first = { x: 100, y: 16, w: 45, h: 27 };
+  const second = { x: 248, y: 15, w: 51, h: 29 };
+  const third = { x: 32, y: 200, w: 466, h: 100 };
+  const regions = formulaAreas({ size, formulas: [
+    third, second, { ...first, latex: 'untrusted', score: .76 }, first,
+    { ...first, x: NaN }, { ...first, y: -14 }, { ...first, w: 0 }, { ...third, h: 101 },
+  ] });
+  assert.deepEqual(regions, { ...size, boxes: [first, second, third] });
+  assert.equal(formulaAreas({ size, formulas: [] }), null);
+  assert.equal(formulaAreas({ size: { width: 0, height: 300 }, formulas: [third] }), null);
+});
+
+test('only the device detector can report original pixels before an uncertain translation', async () => {
+  const events = [];
+  const detected = { width: 106, height: 36, boxes: [{ x: 10, y: 4, w: 76, h: 25 }] };
+  const read = createImageReader(async (...args) => {
+    if (Array.isArray(args[4])) {
+      args.at(-1).onLocalFormulaAreas(detected);
+      return JSON.stringify({ source: 'This value is positive.', uncertain: ['请核对'], formulaAreas: { bogus: true } });
+    }
+    events.push('translation');
+    return JSON.stringify({ translation: '该值为正。', terms: [] });
+  });
+  const result = await read({ image, settingsSnapshot,
+    onFormulaAreas: value => events.push(value), onTranslationStart: () => events.push('started'),
+    onTranscription: () => assert.fail('an uncertain reading cannot become a reusable draft'),
+    onPreview: () => assert.fail('do not bypass the uncertainty guard'),
+  });
+  assert.deepEqual(events, [detected, 'started', 'translation']);
+  assert.equal(result.formulaAreas, undefined);
+  assert.deepEqual(result.uncertain, ['请核对']);
+});
 
 test('an unbound image costs only a translation after transcription, a paper can still extract definitions', async () => {
   const calls = [];

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, rename, symlink } from 'node:fs/promises';
+import { renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -28,6 +29,45 @@ test('the executable directory cannot add a library and verification honours can
   await writeFile(path.join(dir, 'side.dylib'), 'abc');
   await assert.rejects(verifyFiles(dir, {}, { exact: true }), /local-reader-integrity/);
   await assert.rejects(verifyFiles(dir, { 'side.dylib': {} }, { signal: AbortSignal.abort() }), { name: 'AbortError' });
+});
+
+test('verification checks the final partial block and later files with different sizes', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'reader-model-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const data = Buffer.alloc(3 * 1024 * 1024 + 17, 31);
+  const files = {};
+  for (const [name, bytes] of [['weights', data], ['other', Buffer.from('vision')]]) {
+    await writeFile(path.join(dir, name), bytes);
+    files[name] = { size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+  }
+  await verifyFiles(dir, files);
+  data[data.length - 1] ^= 1;
+  await writeFile(path.join(dir, 'weights'), data);
+  await assert.rejects(verifyFiles(dir, files), /local-reader-integrity/);
+});
+
+test('an earlier file replaced while the rest of the pack is checked fails verification', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'reader-swap-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const name of ['first', 'last', 'replacement']) {
+    await writeFile(path.join(dir, name), name === 'replacement' ? 'bad' : 'abc');
+  }
+  const sha256 = createHash('sha256').update('abc').digest('hex');
+  let replaced = false;
+  const files = {
+    first: { size: 3, sha256 },
+    last: {
+      // Deterministic hand-off to a second writer without a timer race.
+      get size() {
+        if (!replaced) renameSync(path.join(dir, 'replacement'), path.join(dir, 'first'));
+        replaced = true;
+        return 3;
+      },
+      sha256,
+    },
+  };
+  await assert.rejects(verifyFiles(dir, files), /local-reader-integrity/);
+  assert.equal(replaced, true);
 });
 
 test('independent formula crops restore only unambiguous delimiters, without rewriting letters', async () => {
@@ -73,6 +113,36 @@ test('one card cancelling during loading cannot cancel another card or leak a wa
   engine.close();
   assert.equal(starts, 2);
   assert.equal(closed, 2);
+});
+
+test('memory pressure retires an idle model and never interrupts work on either card', async t => {
+  const { createEngine } = await import('../src/main/local-reader/engine.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let starts = 0, closed = 0;
+  const engine = createEngine({ start: async () => ({ id: ++starts, close: () => closed++ }) });
+  t.after(engine.close);
+  const id = server => server.id;
+  assert.equal(await engine.use(id), 1);
+  engine.setMemoryPressure(true);
+  assert.equal(closed, 1);
+  const finish = Promise.withResolvers();
+  const active = engine.use(() => finish.promise);
+  assert.equal(await engine.use(id), 2);
+  engine.setMemoryPressure(true);
+  t.mock.timers.tick(60000);
+  assert.equal(closed, 1);
+  finish.resolve('transcription');
+  assert.equal(await active, 'transcription');
+  // A translation submitted in the same turn can reuse the transcription slot.
+  assert.equal(await engine.use(id), 2);
+  t.mock.timers.tick(2000);
+  assert.equal(closed, 2);
+  engine.setMemoryPressure(false);
+  assert.equal(await engine.use(id), 3);
+  t.mock.timers.tick(44000);
+  assert.equal(closed, 2);
+  t.mock.timers.tick(1000);
+  assert.equal(closed, 3);
 });
 
 test('a failed start can retry, and quitting aborts a request without waiting for idle', async () => {

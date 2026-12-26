@@ -1,0 +1,22 @@
+#formula-viewer {
+  margin: 8px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--soft);
+}
+.formula-bar, #formula-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.formula-bar { padding: 3px 5px 3px 10px; color: var(--accent); font-size: 12px; }
+.formula-bar strong { margin-right: auto; white-space: nowrap; }
+.formula-bar button { padding: 2px 6px; min-width: 28px; min-height: 27px; border-color: transparent; font-weight: 550; }
+.formula-bar button:hover { background: var(--paper); }
+#formula-nav button { font: 18px/1 system-ui; }
+#formula-number { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+#formula-frame { overflow: auto; background: white; max-height: 146px; }
+#formula-pixels { display: block; margin: auto; }
+#formula-slider { display: flex; align-items: center; gap: 10px; padding: 3px 10px; font-size: 11px; color: var(--accent); }
+#formula-pan { flex: 1; min-width: 0; margin: 0; padding: 0; height: 18px; border: none; background: transparent; accent-color: var(--accent); cursor: ew-resize; }
+@media (max-width: 360px) {
+  .formula-bar strong { flex: 1 0 100%; padding: 3px 0; }
+  #formula-nav { margin-right: auto; }
+}

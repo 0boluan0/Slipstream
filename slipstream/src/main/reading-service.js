@@ -286,17 +286,32 @@ function protectedTranslationMath(text) {
   const parts = mathRanges(text).map((range, index) => ({
     ...range, token: `${prefix}${index}]]`, original: text.slice(range.start, range.end),
   }));
+  // Chinese can invert the order of inline variables within one sentence.
+  // Keep each standalone equation in its own group, including for previews.
+  const groups = new Map();
+  let group = 0;
+  for (const [index, part] of parts.entries()) {
+    const prior = parts[index - 1];
+    if (prior && (part.display || prior.display || /[.?!。？！]|\n\s*\n/u.test(text.slice(prior.end, part.start)))) group++;
+    groups.set(part.token, group);
+  }
+  const misplaced = (token, i) => !groups.has(token) || groups.get(token) !== groups.get(parts[i]?.token);
   let excerpt = text;
   for (const part of [...parts].reverse()) excerpt = excerpt.slice(0, part.start) + part.token + excerpt.slice(part.end);
-  return { excerpt, restorePrefix(translation) {
+  return { excerpt, hasDisplay: parts.some(part => part.display), restorePrefix(translation, inOrder = false) {
     const tokens = translation.match(/\[\[SLIPSTREAM_MATH_[^\]]+\]\]/gu) || [];
-    if (new Set(tokens).size !== tokens.length || tokens.some(token => !parts.some(part => part.token === token))
+    if (new Set(tokens).size !== tokens.length || tokens.some(inOrder ? misplaced : token => !groups.has(token))
       || mathRanges(translation).length) return null;
     let restored = translation;
     for (const part of parts) restored = restored.replaceAll(part.token, () => part.original);
     return restored;
-  }, restore(translation) {
+  }, restore(translation, inOrder = false) {
     if (!parts.length) return translation;
+    if (inOrder) {
+      const tokens = translation.match(/\[\[SLIPSTREAM_MATH_[^\]]+\]\]/gu) || [];
+      if (tokens.length !== parts.length || tokens.some(misplaced) || mathRanges(translation).length)
+        throw new Error('reading-image-math-mismatch');
+    }
     if (!translation.includes(prefix)) {
       // Accept a provider that copied the original equations verbatim instead
       // of using tokens. Translated labels or changed symbols still fail.
@@ -346,6 +361,9 @@ function createReadingProcessor(processBackend) {
     const untranslated = value => requireChinese && !/\p{Script=Han}/u.test(value);
     const messages = readingMessages(text, kind, selection, structuredTranslation, selectionRange);
     const protectedMath = (preserveMath || backend === 'on_device') && structuredTranslation ? protectedTranslationMath(text) : null;
+    // A local image without definition extraction needs only a single copy
+    // of the prose. Keep the original for questions and evidence extraction.
+    const proseOnly = backend === 'on_device' && preserveMath && !withReferences && protectedMath?.hasDisplay;
     if (protectedMath && (backend !== 'on_device' || protectedMath.excerpt !== text)) {
       messages.userMessage = JSON.stringify({ excerpt: text, translationExcerpt: protectedMath.excerpt });
       messages.systemPrompt += ' Translate translationExcerpt, copying each [[SLIPSTREAM_MATH_...]] token exactly once, without changing it or adding formulas. The application restores the original mathematics verbatim, including English labels. Use excerpt only to understand context and to quote terms or definition evidence. Do not translate or regenerate formulas in translation.';
@@ -361,7 +379,7 @@ function createReadingProcessor(processBackend) {
       const field = stringFieldPrefix(raw, kind === 'lookup' ? 'meaning' : 'translation');
       if (!field) return;
       if (protectedMath) {
-        field.text = protectedMath.restorePrefix(field.text);
+        field.text = protectedMath.restorePrefix(field.text, proseOnly);
         if (field.text === null) return;
       }
       if (protectedMath) field.text = withoutRepeatedMarks(field.text);
@@ -373,7 +391,8 @@ function createReadingProcessor(processBackend) {
         : { translation: preview });
     } : undefined;
     const raw = await processBackend(settings, backend, settings.activeModel,
-      messages.systemPrompt, messages.userMessage, 'en', kind === 'lookup' ? selection : text,
+      messages.systemPrompt, proseOnly ? JSON.stringify({ excerpt: protectedMath.excerpt }) : messages.userMessage,
+      'en', kind === 'lookup' ? selection : text,
       signal, structuredTranslation || ['explain', 'references'].includes(kind) || (kind === 'lookup' && backend !== 'free_translate'),
       { maxTokens: ['translate', 'references'].includes(kind) ? 8192 : 2400, ...(onText ? { onText } : {}),
         ...(backend === 'on_device' && (structuredTranslation || kind !== 'translate') ? { task: kind, withReferences } : {}) });
@@ -432,7 +451,7 @@ function createReadingProcessor(processBackend) {
       let retried = false;
       if (protectedMath) {
         try {
-          value.translation = protectedMath.restore(value.translation);
+          value.translation = protectedMath.restore(value.translation, proseOnly);
         } catch (error) {
           if (error.message !== 'reading-image-math-mismatch') throw error;
           retried = true;

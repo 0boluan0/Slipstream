@@ -50,6 +50,9 @@ app.whenReady().then(async () => {
     return card;
   }
   const attach = require(path.join(work, 'provider.node'));
+  const monitor = require(path.join(work, 'memory.node'));
+  assert.throws(() => monitor('invalid'));
+  monitor(active => assert.equal(typeof active, 'boolean'));
   const sendFixture = require(path.join(work, 'sender.node'));
   assert.throws(() => attach('invalid'));
   const received = [];

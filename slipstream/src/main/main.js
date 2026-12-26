@@ -3036,6 +3036,13 @@ app.on('ready', () => {
       },
     });
   }
+  if (app.isPackaged && process.platform === 'darwin' && !uiFixtureMode.enabled
+    && appPackageMetadata.slipstreamNext === true && appPackageMetadata.slipstreamMemoryPressure === true) {
+    try {
+      const monitor = require(path.join(process.resourcesPath, 'scripts', 'reading-memory.node'));
+      monitor(require('./local-reader/reader').setMemoryPressure);
+    } catch { /* The regular idle timer remains active if notifications are unavailable. */ }
+  }
   autoUpdateManager = createAutoUpdateManager({
     updater: autoUpdater,
     enabled: app.isPackaged && !isReadingPreview && runtimeBuildIdentity === BUILD_IDENTITIES.DEVELOPER_ID,

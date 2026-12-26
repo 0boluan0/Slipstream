@@ -2,6 +2,29 @@
 
 const { mathRanges } = require('../../shared/reading-math.cjs');
 
+// Keep image positions separate from recognized text. Close-ups show the
+// original pixels even when the two readings of a symbol disagree.
+function formulaAreas({ size, formulas }) {
+  const { width, height } = size || {};
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
+    || !Array.isArray(formulas) || !formulas.length) return null;
+  const boxes = [];
+  for (const { x, y, w, h } of formulas) {
+    if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w < 1 || h < 1
+      || x + w > width || y + h > height) continue;
+    if (!boxes.some(b => x === b.x && y === b.y && w === b.w && h === b.h)) boxes.push({ x, y, w, h });
+  }
+  if (!boxes.length) return null;
+  // Neighbouring inline equations rarely have identical top coordinates.
+  const rows = [];
+  for (const box of boxes.sort((a, b) => a.y - b.y)) {
+    const row = rows.at(-1), first = row?.[0];
+    if (first && box.y - first.y <= Math.min(first.h, box.h) / 2) row.push(box);
+    else rows.push([box]);
+  }
+  return { width, height, boxes: rows.flatMap(row => row.sort((a, b) => a.x - b.x)) };
+}
+
 function tokens(text) {
   return [...text.matchAll(/\\[a-zA-Z]+|\\\S|\d+|[^\s]/gu)];
 }
@@ -94,4 +117,4 @@ function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
   return { source: text, uncertain: uncertain.slice(0, 20) };
 }
 
-module.exports = { reconcileFormulas };
+module.exports = { reconcileFormulas, formulaAreas };

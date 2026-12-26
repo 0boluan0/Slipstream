@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reconcileFormulas } from '../src/main/local-reader/formulas.js';
-import { recoverMissingLines } from '../src/main/local-reader/prose.js';
+import prose from '../src/main/local-reader/prose.js';
+const { recoverMissingLines, positionedPassage } = prose;
 
 const text = 'The final count excludes late arrivals. Add the remaining scores and divide by ten.';
 const a = { text };
@@ -10,6 +11,65 @@ const detected = { formulas: [{ latex: 'v=2' }] };
 const preview = { source: '$v=2$', uncertain: [] };
 const rows = { document: { text: text + '\n$$v=2$$', layoutReview: false },
   formulaOcr: { status: 'done', count: 1 }, confidence: 1 };
+
+function displaySelection() {
+  const line = 'If the window does not open, retry after 15 seconds using the following limit.';
+  const captured = { text: line + '\nv 2', confidence: .93 };
+  const detector = { size: { width: 500, height: 128 }, formulas: [
+    { latex: 'v=2', display: true, confidence: .8, x: 174, y: 68, w: 136, h: 32 },
+  ] };
+  const document = { text: line + '\n$$v=2$$', formulaCount: 1, formulaRegions: [{ start: line.length + 1 }] };
+  return { plain: captured, edge: { ...captured }, detector, positioned: { ...structuredClone(rows), document } };
+}
+
+test('strong display equations keep their exact positions and a reminder to check the pixels', async () => {
+  const { plain, edge, detector, positioned } = displaySelection();
+  const result = await positionedPassage(plain, edge, detector, async () => positioned);
+  assert.equal(result.source, positioned.document.text);
+  assert.match(result.uncertain[0], /核对/u);
+  assert.equal(await positionedPassage(plain, edge, detector, async () => { throw Error('unavailable'); }), null);
+  const abort = new DOMException('stopped', 'AbortError');
+  await assert.rejects(positionedPassage(plain, edge, detector, async () => { throw abort; }), error => error === abort);
+});
+
+test('inline, isolated, cropped or doubtful equations do not pay for a new layout pass', async () => {
+  for (const edit of [
+    d => d.formulas[0].display = false, d => d.formulas[0].latex = 'w', d => d.formulas[0].confidence = .12,
+    d => d.clippedBottomY = 0, d => d.formulas[0].x = 0, d => d.formulas[0].y = 120,
+    d => d.formulas[0].reviewEdge = true, d => d.formulas = [],
+  ]) {
+    const { plain, edge, detector } = displaySelection();
+    edit(detector);
+    let calls = 0;
+    assert.equal(await positionedPassage(plain, edge, detector, async () => { calls++; }), null);
+    assert.equal(calls, 0);
+  }
+  const { plain, detector } = displaySelection();
+  assert.equal(await positionedPassage(plain, { text: 'Short label', confidence: 1 }, detector, async () => rows), null);
+});
+
+test('incomplete, reordered or contradictory prose and lost regions fall back to visual reading', async () => {
+  for (const edit of [
+    s => s.plain.text = s.plain.text.replace('15', '16'),
+    s => s.edge.text = s.edge.text.replace('window does', 'does window'),
+    s => { for (const t of [s.plain, s.edge]) t.text = t.text.replace('not', 'not always'); },
+    s => s.positioned.primeReviewConflicts = ['symbol'],
+    s => s.positioned.referenceReviewConflicts = ['digit'],
+    s => s.positioned.confidence = .9,
+    s => s.positioned.formulaOcr.count = 0,
+    s => s.positioned.formulaOcr.unrenderable = 1,
+    s => s.positioned.document.layoutReview = true,
+    s => s.positioned.document.spacedOperatorUnresolved = true,
+    s => s.positioned.document.proseOrderUnresolved = true,
+    s => s.positioned.document.formulaRegions[0].start++,
+    s => s.positioned.document.proseSpellingConflicts = [{ source: 'limit', alternative: 'unit' }],
+  ]) {
+    const sample = displaySelection();
+    edit(sample);
+    const { plain, edge, detector, positioned } = sample;
+    assert.equal(await positionedPassage(plain, edge, detector, async () => positioned), null);
+  }
+});
 
 test('recover extensive missing prose, with an explicit warning even when local rows agree', async () => {
   for (const source of ['[]', 'The final count.', '$v=2$']) {

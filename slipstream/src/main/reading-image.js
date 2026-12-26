@@ -67,7 +67,8 @@ function prepareReadingImage(image, nativeImage) {
 }
 
 function createImageReader(processBackend, { nativeImage = require('electron').nativeImage } = {}) {
-  return async ({ image, settingsSnapshot, withReferences = true, signal, onUsage, onTranslation, onPreview, onResponse, transcribedText, transcribedUncertain = [], transcribedCaption = false, onTranscription }) => {
+  return async ({ image, settingsSnapshot, withReferences = true, signal, onUsage, onTranslation, onPreview, onResponse,
+    transcribedText, transcribedUncertain = [], transcribedCaption = false, onTranscription, onFormulaAreas, onTranslationStart }) => {
     if (!imageReadingAvailable(settingsSnapshot)) throw new Error('reading-image-provider-unavailable');
     validateReadingImage(image);
     if (signal?.aborted) throw new Error('reading-cancelled');
@@ -96,7 +97,7 @@ function createImageReader(processBackend, { nativeImage = require('electron').n
       const raw = await request(settings, backend, settings.activeModel,
         IMAGE_READING_PROMPT, content, 'en', undefined, signal, true,
         { maxTokens: 8192, retries: 1, timeoutMs: 90000, onUsage,
-          ...(backend === 'on_device' ? { onLocalCaption: () => { captionOnly = true; } } : {}) });
+          ...(backend === 'on_device' ? { onLocalCaption: () => { captionOnly = true; }, onLocalFormulaAreas: onFormulaAreas } : {}) });
       if (typeof raw !== 'string' || raw.length > 45000) throw new Error('reading-image-invalid-output');
       value = parseReadingJson(raw);
     }
@@ -116,6 +117,8 @@ function createImageReader(processBackend, { nativeImage = require('electron').n
     const scope = captionOnly ? { captionOnly: true } : {};
     if (!value.uncertain.length) onTranscription?.(text, scope);
     if (isMathOnly(text)) return { text, translation: text, uncertain: value.uncertain, terms: [], references: [] };
+    // Report progress independently of whether this is safe to reuse as text.
+    onTranslationStart?.();
     const intact = result => !firstInvalidMathDelimiter(result.translation)
       && !firstBareFontCommand(result.translation) && sameMath(text, result.translation);
     const withSource = result => ({ ...result, ...scope, text, uncertain: value.uncertain, terms: (result.terms || []).slice(0, 3) });

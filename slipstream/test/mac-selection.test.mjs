@@ -70,6 +70,7 @@ test('macOS passes just the selected passage through the native service and card
     const fixture = fileURLToPath(new URL('./helpers/mac-selection.cjs', import.meta.url));
     compile(provider);
     compile(sender, fileURLToPath(new URL('./helpers/SendSelection.m', import.meta.url)));
+    compile(join(directory, 'memory.node'), fileURLToPath(new URL('../scripts/ReadingMemory.m', import.meta.url)));
     const output = execFileSync(require('electron'), [fixture, directory], { timeout: 45_000, encoding: 'utf8' });
     assert.match(output, /Selection cards passed/);
   } finally {

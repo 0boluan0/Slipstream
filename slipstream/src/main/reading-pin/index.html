@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./references.css">
   <link rel="stylesheet" href="./recrop.css">
+  <link rel="stylesheet" href="./formula-viewer.css">
 <link rel="stylesheet" href="../../../node_modules/katex/dist/katex.min.css">
 <link rel="stylesheet" href="../reading-math/style.css">
 </head>
@@ -43,9 +44,26 @@
     <div id="restored" role="status" hidden>窗口已恢复。请检查未提交的输入。<button type="button" class="text-button">知道了</button></div>
     <p id="notice" role="alert" hidden></p>
     <div id="notice-tools" hidden>
+      <button id="formula-reveal" aria-controls="formula-viewer" aria-expanded="false" hidden>放大公式</button>
       <button id="notice-image">对照截图</button><button id="notice-crop" data-crop-open hidden>在原图重选</button><button id="notice-retake" hidden>重新框选</button>
       <details id="notice-detail" hidden><summary>查看疑点</summary><p id="notice-issues"></p></details>
     </div>
+    <section id="formula-viewer" aria-label="公式原图" hidden>
+      <div class="formula-bar">
+        <strong>原图局部</strong>
+        <div id="formula-nav" hidden>
+          <button id="formula-prev" aria-label="上一处公式" title="上一处公式">‹</button>
+          <span id="formula-number" aria-live="polite"></span>
+          <button id="formula-next" aria-label="下一处公式" title="下一处公式">›</button>
+        </div>
+        <button id="formula-zoom" aria-pressed="false">放大</button>
+        <button id="formula-hide" aria-label="收起公式原图">收起</button>
+      </div>
+      <div id="formula-frame" tabindex="0" aria-label="原图局部，放大后可滚动查看">
+        <canvas id="formula-pixels" width="0" height="0" role="img" aria-label="原图中的公式"></canvas>
+      </div>
+      <label id="formula-slider" hidden>左右查看<input id="formula-pan" type="range" min="0" value="0" aria-label="左右查看原图"></label>
+    </section>
     <section id="reference-content" aria-label="本文速查" hidden>
       <div class="reference-intro"><h2>本文速查</h2><p class="muted">记住本文的符号与约定，下次接着读。</p></div>
       <div id="reference-welcome"><p class="muted">为正在读的论文或章节开一份速查。同一文档的截图可以继续使用。</p><button id="paper-create" class="primary">新建阅读</button></div>
@@ -98,7 +116,7 @@
     </div>
     <section id="original" role="tabpanel" aria-labelledby="tab-image" tabindex="0" hidden>
       <img id="source-image" alt="本次框选的原始截图">
-      <div class="source-caption"><button data-crop-open hidden>在原图重选</button><span id="source-caption">原始截图</span><button id="image-zoom" aria-pressed="false">原始尺寸</button></div>
+      <div class="source-caption"><button id="formula-original" aria-controls="formula-viewer" aria-expanded="false" hidden>放大公式</button><button data-crop-open hidden>在原图重选</button><span id="source-caption">原始截图</span><button id="image-zoom" aria-pressed="false">原始尺寸</button></div>
       <p id="source-text" lang="en" hidden></p>
       <button id="edit-source">校正识别文字</button>
     </section>
@@ -168,6 +186,7 @@
 <script src="../reading-math/view.js"></script>
 <script src="./references-view.js"></script>
 <script src="./questions-view.js"></script>
+<script src="./formula-viewer.js"></script>
 <script src="./view.js"></script>
 </body>
 </html>

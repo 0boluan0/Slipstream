@@ -68,6 +68,7 @@ async function startServer(signal) {
   const child = spawn('/bin/sh', ['-c', RUN_UNTIL_EOF, 'slipstream-local', executable,
     '--host', socketPath, '--offline', '--no-ui', '--log-disable', '--no-chat-input-special',
     '--alias', manifest.model, '--parallel', '1', '--ctx-size', '8192', '-m', weights, '--mmproj', vision,
+    '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0', '--flash-attn', 'on',
     '--reasoning', 'off', '--cache-ram', '0', '--no-cache-prompt', '--no-cache-idle-slots',
     '--no-warmup', '--threads', '4',
   ], { cwd: dir, stdio: ['pipe', 'ignore', 'ignore'], env: { PATH: '/usr/bin:/bin', HOME: dir, TMPDIR: dir } });
@@ -121,6 +122,7 @@ function waitForServer(ready, signal) {
 // Releasing the last card schedules an unload even if it cancelled at startup.
 function createEngine({ start = startServer, idleMs = 45000 } = {}) {
   let current = null;
+  let underPressure = false;
   function close() {
     if (!current) return;
     const state = current;
@@ -128,6 +130,11 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
     clearTimeout(state.timer);
     state.controller.abort();
     state.instance?.close();
+  }
+
+  function setMemoryPressure(active) {
+    underPressure = active;
+    if (active && current?.users === 0) close();
   }
 
   function boot() {
@@ -171,12 +178,14 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
     } finally {
       state.users--;
       if (!state.users && current === state) {
-        state.timer = setTimeout(close, idleMs);
+        // Even under pressure leave one short handoff between transcription
+        // and translation. Never abort another card, including during boot.
+        state.timer = setTimeout(close, underPressure ? Math.min(1000, idleMs) : idleMs);
         state.timer.unref();
       }
     }
   }
-  return { use, close };
+  return { use, close, setMemoryPressure };
 }
 
 module.exports = { createEngine, completionEvents };

@@ -517,7 +517,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
       const allowedFiles = ['index.html', 'style.css', 'view.js', 'questions-view.js', 'references-view.js', 'references.css',
-        'recrop.css', 'recrop.mjs', '../../shared/image-selection.mjs',
+        'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
       callback({ cancel: !allowedFiles.includes(details.url) && !mathAssetUrls.includes(details.url)
@@ -1508,6 +1508,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const clearFallbackSource = pin.sourceFallback ? { sourceText: '' } : {};
     pin.sourceFallback = false;
     update(pin, { ...clearFallbackSource, phase: transcribedText === undefined ? 'recognizing' : 'translating', imageReading: true, imageSent: true,
+      formulaAreas: transcribedText === undefined ? null : pin.view.formulaAreas,
       imageTextReady: transcribedText !== undefined,
       captionOnly: transcribedText !== undefined && pin.view.captionOnly === true,
       destination: transcribedText === undefined ? configuration.destination : pin.imageCorrection === null
@@ -1535,7 +1536,15 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     try {
       const result = await readScreenshot({ image: pin.view.image, settingsSnapshot: configuration.settings, transcribedText, transcribedUncertain,
         transcribedCaption: pin.view.captionOnly,
-        withReferences: Boolean(referenceStore && paperId), signal: controller.signal, onTranscription: (text, scope) => {
+        withReferences: Boolean(referenceStore && paperId), signal: controller.signal,
+        onFormulaAreas: areas => {
+          if (active() && pin.view.phase === 'recognizing' && configuration.settings.activeBackend === 'on_device')
+            update(pin, { formulaAreas: areas });
+        },
+        onTranslationStart: () => {
+          if (active() && pin.view.phase === 'recognizing') update(pin, { phase: 'translating' });
+        },
+        onTranscription: (text, scope) => {
           if (!active() || looksLikeOwnReadingUi(text)) return;
           // Edge warnings prevent automatic reuse, but readers may inspect and correct this draft.
           pin.imageTranscription = { text, image: pin.view.image, generation: requestGeneration };

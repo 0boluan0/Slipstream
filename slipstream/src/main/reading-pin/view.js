@@ -7,6 +7,7 @@ let mode = 'translation';
 let fontSize = 16;
 let selected = null;
 const questions = window.createReadingQuestions(requestLookup);
+const formulaViewer = window.createFormulaViewer(scheduleReadingFit);
 let lookupOrigin = null;
 let lookupScrollOrigin = null;
 let lookupRequest = 0;
@@ -427,7 +428,7 @@ function fitReading() {
   if (state.phase !== 'done' || mode === 'image' || state.lookup || state.lookupNotice || state.collapsed) return;
   // Refitting is tied to a deliberate view change. Streaming, copying and
   // late suggestions must not keep moving a window underneath the reader.
-  const layout = JSON.stringify([state.revision, mode, fontSize, [...sourceOpen]]);
+  const layout = JSON.stringify([state.revision, mode, fontSize, [...sourceOpen], formulaViewer.height()]);
   if (lastFit === layout) return;
   lastFit = layout;
   // Include the actual reading toolbar, paper controls, notices and inset,
@@ -463,7 +464,7 @@ function render(next) {
     labels.translating = '正在翻译图注…';
   }
   if (!copyTimer) byId('status').textContent = state.phase === 'recognizing'
-    ? state.imageReading ? '正在读这张截图…' : '正在转写公式…' : labels[state.phase] || '';
+    ? state.formulaAreas ? '正在核对公式和文字…' : state.imageReading ? '正在读这张截图…' : '正在转写公式…' : labels[state.phase] || '';
   byId('card-label').textContent = state.collapsed ? '双击展开' : '阅读';
   document.body.classList.toggle('collapsed', Boolean(state.collapsed));
   byId('collapse').setAttribute('aria-expanded', String(!state.collapsed));
@@ -550,6 +551,7 @@ function render(next) {
     if (state.image) byId(id).src = state.image;
     else byId(id).removeAttribute('src');
   }
+  formulaViewer.render(state, mode, uncertainImage);
   byId('correction-reference').hidden = !state.image;
   byId('source-text').textContent = state.sourceText || '';
   byId('edit-source').hidden = !state.canEditSource;
@@ -779,7 +781,7 @@ document.addEventListener('keydown', (event) => {
     else if (window.readingReferences.isEditing()) window.readingReferences.closeEditor();
     else if (!byId('selection-bar').hidden) clearSelection();
     else if (state?.lookup || state?.lookupNotice) dismissLookup();
-    else act('close');
+    else if (!formulaViewer.escape()) act('close');
   }
 });
 window.readingReferences.init(act);

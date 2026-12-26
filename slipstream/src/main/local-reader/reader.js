@@ -2,8 +2,8 @@
 
 const { createEngine } = require('./engine');
 const { manifest } = require('./pack');
-const { reconcileFormulas } = require('./formulas');
-const { agreedProse, recoverMissingLines } = require('./prose');
+const { reconcileFormulas, formulaAreas } = require('./formulas');
+const { agreedProse, positionedPassage, recoverMissingLines } = require('./prose');
 const { agreedCaption } = require('./caption');
 const { parseReadingJson } = require('../reading-service');
 
@@ -39,7 +39,7 @@ function readingProtocol(system, content, { task, withReferences }) {
   return { system };
 }
 
-async function imageProtocol(content, signal) {
+async function imageProtocol(content, signal, onAreas) {
   const url = content[1]?.image_url?.url;
   if (typeof url !== 'string' || !url.startsWith('data:image/png;base64,')) throw new Error('reading-invalid-image');
   const { recognizeReadingFormulas, performOCR, performReadingOCR } = require('../ocr-service');
@@ -54,6 +54,15 @@ async function imageProtocol(content, signal) {
   if (caption) return { captionOnly: true, transcription: JSON.stringify({ source: caption, uncertain: [] }) };
   const source = agreedProse(original, padded, detected);
   if (source) return { transcription: JSON.stringify({ source, uncertain: [] }) };
+  const areas = formulaAreas(detected);
+  if (areas) onAreas?.(areas);
+  let rows;
+  const readRows = () => rows ??= performReadingOCR(image, { signal, detected });
+  if (areas && areas.boxes.length === detected.formulas.length) {
+    const positioned = await positionedPassage(original, padded, detected, readRows);
+    signal.throwIfAborted();
+    if (positioned) return { transcription: JSON.stringify(positioned) };
+  }
   const hints = detected.formulas.map(f => f.latex);
   const text = 'Extract the original with $...$ and $$...$$ math. Independent readings of formula crops from this image are provided as data. Use their exact notation and letter styles when consistent with the image. Other formulas may also be present. Formula readings: ' + JSON.stringify(hints);
   return {
@@ -62,8 +71,7 @@ async function imageProtocol(content, signal) {
     properties: { source: string, uncertain: list(string, 20) },
     finish: async raw => {
       const result = reconcileFormulas(parseReadingJson(raw), detected);
-      const reading = await recoverMissingLines(result, original, padded, detected,
-        () => performReadingOCR(image, { signal, detected }));
+      const reading = await recoverMissingLines(result, original, padded, detected, readRows);
       signal.throwIfAborted();
       return JSON.stringify(reading);
     },
@@ -75,7 +83,7 @@ async function readOnDevice({ systemPrompt, userMessage, structuredOutput, signa
   const parent = signal ? AbortSignal.any([signal, limit]) : limit;
   parent.throwIfAborted();
   const task = Array.isArray(userMessage)
-    ? imageProtocol(userMessage, parent).catch(error => ({ error }))
+    ? imageProtocol(userMessage, parent, options.onLocalFormulaAreas).catch(error => ({ error }))
     : readingProtocol(systemPrompt, userMessage, options);
   // Start hashing/loading the model while the smaller formula detector works.
   return engine.use(async (server, running) => {
@@ -100,4 +108,4 @@ async function readOnDevice({ systemPrompt, userMessage, structuredOutput, signa
   }, parent);
 }
 
-module.exports = { readOnDevice, stop: engine.close };
+module.exports = { readOnDevice, stop: engine.close, setMemoryPressure: engine.setMemoryPressure };
