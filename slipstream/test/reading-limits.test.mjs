@@ -3,6 +3,17 @@ import test from 'node:test';
 import limits from '../src/shared/reading-limits.cjs';
 const { comparisonAt } = limits;
 
+test('a visible original phrase needs one boundary label, but translations and partial selections keep the source', () => {
+  const bound = match('Choose at least eight records.', 'eight');
+  const label = limits.describeComparison(bound, 'at least eight');
+  assert.equal(label.detail, '≥ 8 · 含 8');
+  assert.equal(label.note, '原文「at least eight」对应 ≥ 8，含 8');
+  assert.equal(limits.describeComparison(bound, 'eight').detail, label.note);
+  assert.equal(limits.describeComparison(bound).detail, label.note);
+  assert.equal(limits.describeComparison(bound, 'at least eight', true).detail, '图中文字「at least eight」对应 ≥ 8，含 8');
+  assert.equal(limits.describeComparison(match('above 3%'), 'above 3%').detail, '> 3% · 不含 3%');
+});
+
 function match(source, quote = source, last = false) {
   const start = last ? source.lastIndexOf(quote) : source.indexOf(quote);
   assert.notEqual(start, -1);

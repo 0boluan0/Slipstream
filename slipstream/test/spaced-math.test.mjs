@@ -47,6 +47,22 @@ test('dollar amounts, shell snippets and prose stay text, including near real Te
   assert.deepEqual(mathRanges(source).map(range => range.tex), [' a_k ']);
 });
 
+test('a padded letter in a screenshot needs the same variable in a display equation', () => {
+  const source = 'As $ p $ varies, $ z $ might be omitted.\n$$F(p) = p(1-p)$$';
+  const standard = mathRanges(source);
+  assert.equal(standard.length, 1);
+  const ranges = math.imageMathRanges(source);
+  assert.equal(ranges.length, 2);
+  assert.deepEqual(ranges[0], { start: 3, end: 8, tex: ' p ', display: false });
+  assert.equal(source.slice(ranges[0].start, ranges[0].end), '$ p $');
+  assert.deepEqual(ranges[1], standard[0]);
+  for (const fragment of ['US$ p $', '$ p $20', '$p $', '$ print $', '$ P $', '\\$ p $',
+    '$ p $value', '$ p $5 and $ 6 $', '`$ p $`', '$ n $']) {
+    const text = fragment + '\n$$f(p) = p + \\sin(q)$$';
+    assert.deepEqual(math.imageMathRanges(text), mathRanges(text), text);
+  }
+});
+
 test('display-only image equations preserve original code units without changing math validation', () => {
   const common = 's_j = p_j^T v + b_j';
   const text = '测量 📐，' + common + '。另有 q_{2}=t_{1}^{2} + 3.';

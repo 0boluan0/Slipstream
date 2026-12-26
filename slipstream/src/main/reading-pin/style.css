@@ -162,6 +162,12 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
 #clarify-compare, #lookup-back { font-size: 12px; min-height: 30px; padding: 3px; }
 #lookup-back { white-space: nowrap; }
 #lookup-back::before { content: '‹ '; }
+#focus-question { display: none; }
+@media (min-width: 238px) and (max-height: 391px) {
+  #lookup-panel[data-asked]:has(#clarify-form:not([hidden])) #focus-question {
+    display: inline-flex; min-height: 30px; padding: 3px; font-size: 12px; white-space: nowrap;
+  }
+}
 .lookup-heading:has(#lookup-back:not([hidden])) { flex-wrap: wrap; }
 #clarify-source { font: calc(var(--reading-size) - 1px)/1.55 Georgia, serif; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--english); padding: 8px 10px; border-left: 2px solid var(--accent); background: var(--paper); margin: 0 0 10px; max-height: 18vh; overflow: auto; }
 @media (max-width: 214px) { .lookup-heading { flex-wrap: wrap; gap: 2px; position: static; } #clarify-source { max-height: 6em; } }
@@ -193,6 +199,17 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
 .term-save-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); margin-top: 13px; padding-top: 10px; position: sticky; bottom: -17px; background: var(--soft); padding-bottom: 8px; }
 .term-save-row button { font-size: 12px; border-color: var(--accent); color: var(--accent); }
 footer { min-height: 43px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding: 5px 10px 5px 17px; font-size: 10px; color: var(--muted); }
+/* A paging button takes the status line's place without changing its
+   footprint. Otherwise a final clipped line can alternate between states. */
+.reading-feedback { position: relative; min-width: 0; }
+#answer-scroll { display: none; }
+@media (min-width: 256px) and (min-height: 261px) {
+  .reading-feedback:has(#answer-scroll:not([hidden])) #status { visibility: hidden; }
+  #answer-scroll {
+    display: inline-flex; position: absolute; inset: 0 auto 0 0; margin-block: auto;
+    height: 28px; white-space: nowrap; font-size: 12px;
+  }
+}
 #status { overflow-wrap: anywhere; font-size: 11px; line-height: 1.4; }
 .footer-actions { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 summary { cursor: pointer; padding: 7px 4px; list-style: none; }
@@ -221,17 +238,18 @@ body.collapsed > :not(.titlebar) { display: none !important; }
     & footer { min-height: 36px; padding-block: 2px; }
   }
 }
+/* On a short card or when comparing, keep the answer next to its source.
+   The original question remains available below, in the same scroll area. */
+#lookup-panel[data-asked] #lookup-body {
+  flex-direction: column;
+  & > * { flex: none; min-width: 0; }
+  & #lookup-result { order: -1; }
+  & #clarify-source { order: -2; }
+  & #lookup-quote::before { content: '你问 · '; }
+}
 @media (max-height: 540px) {
-  /* Show the answer before repeating the question. A reader who opens the
-     source comparison still sees the English selection first. */
-  #lookup-panel[data-asked] #lookup-body {
-    display: flex;
-    flex-direction: column;
-    & > * { flex: none; min-width: 0; }
-    & #lookup-result { order: -1; margin-bottom: 7px; }
-    & #clarify-source { order: -2; }
-    & #lookup-quote::before { content: '你问 · '; }
-  }
+  #lookup-panel[data-asked] #lookup-body { display: flex; }
+  #lookup-panel[data-asked] #lookup-result { margin-bottom: 7px; }
 }
 @media (max-height: 350px) {
   .lookup-heading { position: static; }
@@ -254,6 +272,37 @@ body.collapsed > :not(.titlebar) { display: none !important; }
 @media (max-width: 350px) { main { padding: 16px; } .tabs button { padding: 4px 10px; } #card-label { display: none; } #lookup-panel { padding-inline: 16px; } }
 @media (max-width: 240px) { .titlebar { padding-left: 7px; } .brand { font-size: 10px; } .toolbar { flex-wrap: wrap; padding-inline: 7px; } .icon-button { width: 26px; } .tabs button { padding: 4px 9px; } footer { flex-wrap: wrap; } #selection-bar { flex-wrap: wrap; } }
 @media (max-width: 180px) { .brand { display: none; } .titlebar { justify-content: flex-end; } .tabs { width: 100%; gap: 0; } .tabs button { min-width: 0; flex: 1; padding-inline: 3px; } .toolbar { padding-inline: 4px; } .footer-actions, .term-save-row { flex-wrap: wrap; } main, #lookup-panel { padding-inline: 10px; } .term-chip { flex-wrap: wrap; min-width: 0; } .term-chip > span { max-width: 100%; overflow-wrap: anywhere; } }
+/* Compare in the card, keeping the document and its scroll position intact. */
+body:has(#lookup-panel:not([hidden]) #clarify-source:not([hidden])) {
+  & #scroll-area, & #paper-bar { display: none; }
+  & #lookup-panel { flex: 1; max-height: none; padding: 5px clamp(9px, 3vw, 18px) 8px; border-top: 0; }
+  & .lookup-heading { top: -5px; }
+  & #clarify-source { max-height: clamp(3.75em, 21vh, 11em); padding-block: 5px; margin-bottom: 6px; scroll-margin-top: 36px; overflow-anchor: none; }
+  & #clarify-source.keep-source { position: sticky; top: 0; z-index: 1; box-shadow: 0 3px 0 var(--soft); }
+  & .math-scroll-hint { order: -2; margin: 0 0 5px; }
+  @media (max-width: 220px) {
+    & .math-scroll-hint { gap: 3px; flex-wrap: wrap; }
+    & .math-scroll-hint button { padding-inline: 2px; }
+  }
+  @media (min-height: 392px) {
+    & #lookup-panel[data-question]:not(:has(#previous-turn[open])) #lookup-body {
+      flex: 1;
+      & #clarify-source { max-height: max(clamp(3.75em, 21vh, 11em), min(56vh, var(--source-space, 0px))); }
+    }
+  }
+  & .questions { margin-top: auto; }
+  & #clarify-compare { color: var(--accent); font-weight: 600; }
+  & #lookup-panel[data-asked] #lookup-body { display: flex; }
+  & #lookup-panel[data-asked] #lookup-result { margin-bottom: 7px; }
+  & #lookup-panel[data-asked] #lookup-quote { font-size: max(13px, var(--reading-size) - 2px); margin-bottom: 4px; }
+  & #clarify-source:has(mark, .original-math) ~ #clarify-focus,
+  & #lookup-panel:not([data-asked]) #clarify-source:has(mark, .original-math) ~ #lookup-quote { display: none; }
+  @media (max-height: 380px) { & #clarify-source { max-height: 3.75em; } }
+  @media (max-width: 180px) {
+    & #lookup-panel { padding-inline: 4px; }
+    & #clarify-compare { white-space: nowrap; padding-inline: 1px; }
+  }
+}
 @media (max-width: 180px) {
   .titlebar:has(#more-readers:not([hidden])) { justify-content: space-between; }
   .collapsed #next-reader { display: none; }

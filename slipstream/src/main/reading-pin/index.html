@@ -141,6 +141,7 @@
     <div class="lookup-heading">
       <button id="lookup-back" class="text-button" title="返回刚才的原文对照" aria-label="返回刚才的原文对照" hidden>返回</button>
       <h2 id="lookup-title">术语解释</h2>
+      <button id="focus-question" class="text-button" type="button" aria-controls="clarify-question">写追问</button>
       <button id="clarify-compare" class="text-button" aria-expanded="false" aria-controls="clarify-source" hidden>对照原文</button>
       <button id="lookup-close" class="icon-button" aria-label="收起词句解释"><img src="./icons/X.svg" alt=""></button></div>
     <div id="lookup-body">
@@ -159,7 +160,7 @@
         <label id="turn-option" hidden><input id="include-turn" type="checkbox"><span id="turn-label"></span></label>
       </div>
       <form id="clarify-form" hidden>
-        <input id="clarify-question" type="text" maxlength="300" autocomplete="off" spellcheck="false"
+        <input id="clarify-question" type="text" maxlength="300" autocomplete="off" spellcheck="false" aria-keyshortcuts="Meta+Enter Control+Enter"
           aria-label="结合本段原文追问" placeholder="还有哪里没懂？" required>
         <button type="submit">追问</button>
       </form>
@@ -173,7 +174,10 @@
     </div>
   </aside>
   <footer>
-    <span id="status" role="status" aria-live="polite">正在本机识别…</span>
+    <div class="reading-feedback">
+      <span id="status" role="status" aria-live="polite">正在本机识别…</span>
+      <button id="answer-scroll" class="text-button" aria-controls="lookup-body" hidden>继续读回答 ↓</button>
+    </div>
     <div class="footer-actions">
       <button id="library" class="text-button">卡片盒</button>
       <details id="processing-info"><summary title="查看这张卡片的内容发送到了哪里" aria-label="查看数据去向">数据去向</summary><div class="info-popover"><p id="destination">截图文字识别在本机完成</p><button id="footer-settings"><img src="./icons/GearSix.svg" alt="">打开设置</button></div></details>
@@ -208,6 +212,8 @@
 <script src="../reading-math/view.js"></script>
 <script src="./references-view.js"></script>
 <script src="./questions-view.js"></script>
+<script src="./math-controls.js"></script>
+<script src="./comparison-view.js"></script>
 <script src="./limit-view.js"></script>
 <script src="./window-controls.js"></script>
 <script src="./formula-viewer.js"></script>

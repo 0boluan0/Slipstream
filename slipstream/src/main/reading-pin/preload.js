@@ -7,6 +7,7 @@ const actions = new Set(['ready', 'close', 'show-home', 'toggle-top', 'translate
   'reference-open', 'reference-draft', 'reference-refresh', 'reference-download', 'reference-extract', 'reference-accept',
   'reference-save', 'reference-remove', 'reference-copy']);
 contextBridge.exposeInMainWorld('readingPin', {
+  questionShortcut: process.platform === 'darwin' ? '⌘ ↩' : 'Ctrl + Enter',
   act(action, payload) {
     if (!actions.has(action)) return Promise.reject(new Error('Unsupported card action'));
     return ipcRenderer.invoke('reading-pin:action', action, payload);

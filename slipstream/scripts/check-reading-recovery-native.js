@@ -447,6 +447,31 @@ async function checkDirectQuestions() {
   assert(await run('!!document.getElementById("paper-bar").offsetWidth'));
   await click('#clarify-compare');
   assert(await run(`(() => {
+    const mark = document.querySelector('#clarify-source mark');
+    const answer = document.getElementById('lookup-meaning');
+    return [mark, answer, document.getElementById('clarify-question')].every(el => {
+      const r = el.getBoundingClientRect();
+      return r.height > 0 && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }) && !document.getElementById('clarify-focus').offsetHeight;
+  })()`), 'compare the highlighted occurrence and short answer without scrolling or a duplicate label');
+  await run('document.getElementById("clarify-question").value="这行的时间呢？"');
+  await click('#tab-translation');
+  assert(await run('document.getElementById("clarify-source").hidden && !!document.getElementById("scroll-area").offsetHeight'),
+    'return to the text with one click');
+  assert.equal(await run('document.getElementById("clarify-question").value'), '这行的时间呢？');
+  await click('#clarify-compare');
+  assert(await run(`(() => {
+    const button = document.getElementById('clarify-compare');
+    const field = document.getElementById('clarify-question');
+    button.focus();
+    const press = opts => !document.activeElement.dispatchEvent(new KeyboardEvent('keydown',
+      { bubbles: true, cancelable: true, key: 'Enter', ...opts }));
+    return !press({ metaKey: true, isComposing: true }) && document.activeElement === button
+      && press({ metaKey: true }) && document.activeElement === field
+      && press({ ctrlKey: true, repeat: true }) && field.value === '这行的时间呢？';
+  })()`), 'the shortcut only moves to the current draft, never sends it or interrupts composition');
+  assert.equal(requests.length, 12, 'changing the comparison layout sends nothing');
+  assert(await run(`(() => {
     const body = document.getElementById('lookup-body');
     body.scrollTop = body.scrollHeight;
     const isVisible = el => {
@@ -458,7 +483,57 @@ async function checkDirectQuestions() {
       document.querySelector('#processing-info summary')].every(isVisible);
   })()`), 'the answer, composer and footer must remain reachable together');
   await checkComparisonQuestions({ card, run, click, ready, ask, requests, gate });
+  await checkWideComparison(card);
   console.log('Direct questions passed: no speculative calls, previous answer, retry, recovery, scope and per-request consent.');
+}
+
+async function checkWideComparison(previous) {
+  const passage = 'Consider the following expression for a sum of several terms, '
+    + 'where the first term has been repeated several times and each term has been written out in full. '
+    + '$$' + 'x+'.repeat(40) + 'y\\tag{2}$$';
+  assert(pins.openText(passage).success);
+  const card = cards().find(w => w !== previous);
+  const run = code => js(card, code);
+  await until(async () => (await state(card)).phase === 'done', 'wide source');
+  await run('document.querySelector(".ask-paragraph").click()');
+  await until(async () => (await state(card)).lookupStatus === 'composing', 'wide source question');
+  card.emit('will-resize', {}, card.getBounds());
+  card.setContentSize(300, 335);
+  await until(() => run('innerWidth <= 310 && innerHeight <= 345'), 'narrow formula comparison');
+  await run('document.getElementById("clarify-compare").click()');
+  await until(() => run('!!document.querySelector("#clarify-source .math-scroll")'), 'tagged comparison');
+  assert(await run(`(() => {
+    const source = document.getElementById('clarify-source');
+    const cue = document.querySelector('#lookup-body .math-scroll-hint');
+    if (!cue?.offsetWidth) return false;
+    const line = source.querySelector('.math-scroll');
+    const right = cue.querySelector('button[aria-label^="向右"]');
+    const left = cue.querySelector('button[aria-label^="向左"]');
+    if (!left.disabled || right.disabled || line.scrollLeft || source.scrollHeight <= source.clientHeight) return false;
+    right.click();
+    if (line.scrollLeft <= 0 || left.disabled || source.scrollTop <= 0) return false;
+    const box = line.getBoundingClientRect();
+    if (!line.contains(document.elementFromPoint(box.x + 10, box.y + box.height / 2))) return false;
+    left.click();
+    return left.disabled && line.scrollLeft === 0;
+  })()`), 'comparison must bring a long formula into view and pan it both ways');
+  const offset = await run(`(() => {
+    document.querySelector('#lookup-body button[aria-label^="向右"]').click();
+    const source = document.getElementById('clarify-source');
+    const offset = source.querySelector('.math-scroll').scrollLeft;
+    getSelection().setBaseAndExtent(source.firstChild, 0, source.firstChild, 8);
+    document.dispatchEvent(new Event('selectionchange'));
+    document.getElementById('ask-selection').click();
+    return offset;
+  })()`);
+  await until(() => run('!!document.getElementById("lookup-back").offsetWidth'), 'child question');
+  await run('document.getElementById("lookup-back").click()');
+  await until(() => run('!!document.querySelector("#clarify-source .math-scroll")'), 'return to equation');
+  assert(offset > 0);
+  assert.equal(await run('document.querySelector("#clarify-source .math-scroll").scrollLeft'), offset,
+    'asking within a comparison should not lose the horizontal position in the formula');
+  await run('document.getElementById("clarify-compare").click()');
+  assert(await run('!document.querySelector("#lookup-body .math-scroll-hint").offsetWidth'));
 }
 
 async function checkComparisonQuestions({ card, run, click, ready, ask, requests, gate }) {

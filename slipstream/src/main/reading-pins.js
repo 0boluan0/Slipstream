@@ -565,7 +565,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
       const allowedFiles = ['index.html', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'references-view.js', 'references.css',
-        'limit-view.js', '../../shared/reading-limits.cjs',
+        'math-controls.js', 'comparison-view.js', 'limit-view.js', '../../shared/reading-limits.cjs',
         'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);

@@ -20,11 +20,7 @@ window.createReadingLimitView = function createReadingLimitView() {
     if (!segment || segment.code || !quote || (state.imageReading && state.formulaStatus === 'uncertain')) return null;
     const bound = window.readingLimits.comparisonAt(segment.source, quote, range);
     if (!bound) return null;
-    const { phrase, sign, value } = bound;
-    const includes = sign === '≥' || sign === '≤' ? '含' : '不含';
-    const expression = sign + ' ' + value;
-    const origin = state.imageReading ? '图中文字' : '原文';
-    return { expression, includes, value, note: `${origin}「${phrase}」对应 ${expression}，${includes} ${value}` };
+    return window.readingLimits.describeComparison(bound, range ? quote : undefined, state.imageReading);
   }
 
   function selection(state, segment, quote, range) {
@@ -50,7 +46,9 @@ window.createReadingLimitView = function createReadingLimitView() {
   function explanation(state, segment) {
     const match = segment && describe(state, segment, state.lookup?.quote, state.lookup?.originalRange);
     detail.hidden = !match;
-    if (detail.textContent !== (match?.note || '')) detail.textContent = match?.note || '';
+    if (detail.textContent !== (match?.detail || '')) detail.textContent = match?.detail || '';
+    if (match && match.note !== match.detail) detail.title = match.note;
+    else detail.removeAttribute('title');
   }
 
   return { selection, explanation };

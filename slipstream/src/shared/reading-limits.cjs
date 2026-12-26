@@ -80,5 +80,15 @@
     return result;
   }
 
-  return { comparisonAt };
+  function describeComparison({ phrase, sign, value }, selectedEnglish, image = false) {
+    const includes = sign === '≥' || sign === '≤' ? '含' : '不含';
+    const expression = sign + ' ' + value;
+    const origin = image ? '图中文字' : '原文';
+    const note = `${origin}「${phrase}」对应 ${expression}，${includes} ${value}`;
+    const detail = !image && selectedEnglish?.trim() === phrase
+      ? `${expression} · ${includes} ${value}` : note;
+    return { expression, includes, value, note, detail };
+  }
+
+  return { comparisonAt, describeComparison };
 });

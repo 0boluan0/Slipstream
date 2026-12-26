@@ -58,6 +58,8 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
   get('lookup-retry').onclick = () => {
     if (status === 'error') submit(lastRequest?.question);
   };
+  get('focus-question').onclick = focus;
+  input.title = get('focus-question').title = '跳到输入框 · ' + window.readingPin.questionShortcut;
 
   function render(state, previous) {
     if (state.revision !== previous?.revision) drafts.clear();
@@ -127,9 +129,7 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
       offset = limit;
       if (limit >= end) break;
     }
-    const mark = container.querySelector('mark, .original-math');
-    if (mark) container.scrollTop += mark.getBoundingClientRect().top - container.getBoundingClientRect().top
-      - Math.max(0, (container.clientHeight - mark.offsetHeight) / 2);
+    return container.querySelector('mark, .original-math');
   }
 
   return { begin, render, focus, markOriginal };

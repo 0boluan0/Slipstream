@@ -48,11 +48,35 @@
     }
     return ranges;
   }
+  // Display-only. A padded single letter can be OCR whitespace, but a
+  // price, a shell prompt or ordinary prose must not turn into a formula.
+  function imageDelimitedRanges(text) {
+    const ranges = mathRanges(text);
+    if (text.includes('`') || !/\$[ \t]/u.test(text)) return ranges;
+    const symbols = new Set();
+    for (const { display, tex } of ranges) {
+      if (!display || !/[=<>≤≥]/u.test(tex)) continue;
+      const expression = tex.replace(/\\(?:text\w*|operatorname|mathrm)\s*\{[^{}]*\}/gu, ' ');
+      for (const name of expression.matchAll(/(?<![\\\p{L}])([a-zA-Zα-ωΑ-Ω])(?!\p{L})/gu)) symbols.add(name[1]);
+    }
+    if (!symbols.size) return ranges;
+    const padded = [];
+    let index = 0;
+    for (const m of text.matchAll(/(?<![\\$\w])\$([ \t]+([a-zA-Zα-ωΑ-Ω])[ \t]+)\$(?![$\w])/gu)) {
+      if (!symbols.has(m[2])) continue;
+      const start = m.index, end = start + m[0].length;
+      while (ranges[index]?.end <= start) index++;
+      if (ranges[index]?.start < end) continue;
+      padded.push({ start, end, tex: m[1], display: false });
+    }
+    return padded.length ? ranges.concat(padded).sort((a, b) => a.start - b.start) : ranges;
+  }
+
   // An image transcription may retain subscripts but omit its math markers.
   // Typeset only a complete short equality with indices on both sides. Never
   // use a visual inference to protect, validate, store or rewrite the source.
   function imageMathRanges(text) {
-    if (/[`$\\]/u.test(text) || !text.includes('=')) return mathRanges(text);
+    if (/[`$\\]/u.test(text) || !text.includes('=')) return imageDelimitedRanges(text);
     const formulas = [];
     const atom = /^[A-Za-zα-ωΑ-Ω](?:[_^](?:[A-Za-z0-9α-ωΑ-Ω]|\{[A-Za-z0-9α-ωΑ-Ω]\})){0,2}$/u;
     const equation = /(?:^|[\s，。；：,:])([A-Za-zα-ωΑ-Ω][_^][A-Za-z0-9α-ωΑ-Ω{}^_]{1,13}[ \t]{0,6}=[ \t]{0,6}[A-Za-z0-9α-ωΑ-Ω{}^_+\- \t]{2,120})(?=$|[。！？，：,]|\.(?:$|(?=\s)))/gmu;
