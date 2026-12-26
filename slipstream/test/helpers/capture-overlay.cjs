@@ -29,8 +29,16 @@ app.whenReady().then(async () => {
   const send = async (type, x, y, shift = false) => {
     const modifiers = type === 'mouseUp' ? [] : ['leftButtonDown'];
     if (shift) modifiers.push('shift');
+    // Selection is already visible on pointerdown, before the first move.
+    // Wait for the renderer to handle this exact input, including Shift.
+    const event = type.replace('mouse', 'pointer').toLowerCase();
+    await run(`window.received = null;
+      document.addEventListener('${event}', e => {
+        window.received = [e.clientX, e.clientY, e.shiftKey];
+      }, { once: true })`);
     win.webContents.sendInputEvent({ type, x, y, button: 'left', modifiers, clickCount: 1 });
-    await pause(25);
+    await until(() => run('window.received'), 'missing ' + event);
+    assert.deepEqual(await run('window.received'), [x, y, shift], event);
   };
   const until = async (predicate, label) => {
     const end = Date.now() + 8000;
@@ -49,16 +57,24 @@ app.whenReady().then(async () => {
   await send('mouseDown', 583, 376);
   await send('mouseMove', 96, 241, true);
   await until(selected, 'reverse drag');
-  assert(await run(`(() => {
+  const placement = await run(`(() => {
     const get = id => document.getElementById(id);
     const rect = get('selection').getBoundingClientRect();
     const outside = id => {
       const area = get(id).getBoundingClientRect();
       return area.left >= rect.right || area.right <= rect.left || area.top >= rect.bottom || area.bottom <= rect.top;
     };
-    return !get('guide').offsetWidth && get('lens').offsetWidth > 0 && outside('lens') && outside('size')
-      && get('size').textContent.includes('974 × 270');
-  })()`), 'the enlarged edge and physical dimensions cannot cover selected pixels');
+    return {
+      guideHidden: !get('guide').offsetWidth,
+      magnified: get('lens').offsetWidth > 0,
+      lensOutside: outside('lens'),
+      labelOutside: outside('size'),
+      size: get('size').offsetWidth ? get('size').textContent : null,
+    };
+  })()`);
+  assert.deepEqual(placement, {
+    guideHidden: true, magnified: true, lensOutside: true, labelOutside: true, size: '974 × 270 px',
+  }, 'the enlarged edge and physical dimensions cannot cover selected pixels');
   await send('mouseUp', 96, 241);
   await until(() => calls.length === 2, 'reverse commit');
   assert.deepEqual(calls[1].value, { x: 96, y: 241, width: 487, height: 135 });
