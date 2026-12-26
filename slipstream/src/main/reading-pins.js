@@ -521,7 +521,29 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     });
     window.on('page-title-updated', (event) => event.preventDefault());
     window.on('will-resize', () => { pin.manuallyResized = true; });
-    window.webContents.on('render-process-gone', () => close(pin));
+    window.webContents.on('render-process-gone', (_event, details) => {
+      if (disposed || !alive(pin) || window.webContents.isDestroyed()) return;
+      if (details?.reason === 'clean-exit' && window.webContents.isLoadingMainFrame()) return;
+      const now = Date.now();
+      if (!pin.ready || now - (pin.recoveredAt || 0) < 30_000) {
+        close(pin);
+        onError(pin.recoveredAt ? '阅读窗口多次中断，已停止自动恢复。请重新打开这一小段。' : '阅读窗口加载中断，请重新打开这一小段。');
+        return;
+      }
+      // Only the view was lost. Translation, lookup, source and cancellation
+      // belong to this pin in the main process. Never replay a provider call.
+      pin.ready = false;
+      pin.recoveredAt = now;
+      setImmediate(() => {
+        if (disposed || !alive(pin) || window.webContents.isDestroyed()) return;
+        window.loadFile(ENTRY).catch(() => {
+          if (!disposed && alive(pin)) {
+            close(pin);
+            onError('未能恢复阅读窗口。请重新打开这一小段。');
+          }
+        });
+      });
+    });
     window.once('ready-to-show', () => {
       pin.pendingShow = true;
       showPendingCards();
@@ -952,6 +974,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const selectionRange = english?.selectionRange;
     const target = { segmentId: segment.id, quote, ...(clarify ? { kind: 'clarification', question } : {}) };
     pin.lookupEvidence = english ? segment.source : '';
+    // Retain only validated coordinates for a possible renderer replacement.
+    pin.resumeLookup = { segmentId: segment.id, start: payload.start, end: payload.end,
+      ...(clarify ? { target: focus ? 'translation' : 'paragraph', question } : {}) };
     if (english) {
       const local = referenceLookup(pin, english.symbol);
       if (paperFor(pin) && (local.definitions.length || isNotation(english.symbol))) {
@@ -1416,7 +1441,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     };
     try {
       const result = await readScreenshot({ image: pin.view.image, settingsSnapshot: configuration.settings, transcribedText, transcribedUncertain,
-        signal: controller.signal, onTranscription: text => {
+        withReferences: Boolean(referenceStore && paperId), signal: controller.signal, onTranscription: text => {
           if (!active() || looksLikeOwnReadingUi(text)) return;
           // Edge warnings prevent automatic reuse, but readers may inspect and correct this draft.
           pin.imageTranscription = { text, image: pin.view.image, generation: requestGeneration };
@@ -1484,9 +1509,15 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       || event.senderFrame !== pin.window.webContents.mainFrame
       || event.senderFrame.url !== ENTRY_URL) throw new Error('Untrusted reading card');
     if (action === 'ready') {
+      const restored = !pin.ready && Boolean(pin.recoveredAt);
       pin.ready = true;
       setImmediate(() => { if (alive(pin)) maybeStart(pin); });
-      return { state: state(pin) };
+      const snapshot = state(pin);
+      if (restored) {
+        snapshot.rendererRestored = true;
+        if (pin.view.lookup) snapshot.resumeLookup = pin.resumeLookup;
+      }
+      return { state: snapshot };
     }
     if (action === 'close') { close(pin); return true; }
     if (action.startsWith('reference-') || action.startsWith('paper-')) return referenceAction(pin, action, payload);

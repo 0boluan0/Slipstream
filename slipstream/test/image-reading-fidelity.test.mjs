@@ -6,6 +6,19 @@ import { reconcileFormulas } from '../src/main/local-reader/formulas.js';
 const settingsSnapshot = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' };
 const image = 'data:image/png;base64,iVBORw0KGgo=';
 
+test('an unbound image costs only a translation after transcription, a paper can still extract definitions', async () => {
+  const calls = [];
+  const read = createImageReader(async (...args) => {
+    calls.push(args.at(-1).withReferences);
+    return JSON.stringify({ translation: '该规则只适用一次。', terms: [], references: [] });
+  });
+  for (const withReferences of [false, true]) {
+    const result = await read({ image, settingsSnapshot, transcribedText: 'This rule applies once.', withReferences });
+    assert.equal(result.translation, '该规则只适用一次。');
+  }
+  assert.deepEqual(calls, [false, true]);
+});
+
 test('empty structured placeholders never become the source of a successful image translation', async () => {
   for (const source of ['[]', ' [ ] ', '{}', '""', '[ ]\n[ ]']) {
     let calls = 0;

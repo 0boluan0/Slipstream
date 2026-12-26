@@ -48,6 +48,7 @@ p { margin: 0; }
 .term-chip { min-height: 27px; padding: 4px 8px; font-size: 11px; border-color: transparent; background: var(--soft); color: var(--accent); max-width: 100%; overflow-wrap: anywhere; text-align: left; }
 .term-chip[aria-pressed="true"] { border-color: var(--accent); }
 .term-chip .term-english { font-family: Georgia, serif; font-size: 12px; }
+#restored { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
 #notice { padding: 11px; border-radius: 7px; background: var(--soft); color: var(--muted); font-size: 12px; line-height: 1.65; margin-bottom: 16px; overflow-wrap: anywhere; }
 #notice:has(+ #notice-tools:not([hidden])) { margin-bottom: 3px; }
 #notice-tools { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 10px; margin-bottom: 12px; }

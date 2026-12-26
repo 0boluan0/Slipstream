@@ -105,7 +105,7 @@ function renderSourcePreview() {
       : unrenderable ? '有公式无法排版，已显示 LaTeX 原文。请点击该处并对照截图校正。'
         : canLocate ? `${text === state.sourceText ? '点击公式' : '未改动的公式'}可定位原始截图并校正；长公式可在公式上左右滚动。`
           : '点击有误的公式可定位校正；长公式可在公式上左右滚动，查看完整内容。';
-  const nodes = [...byId('source-preview').children];
+  const nodes = byId('source-preview').querySelectorAll(':scope > [data-source-start]');
   nodes.forEach((node, index) => {
     const range = ranges[index];
     const match = linked.get(range.start);
@@ -401,6 +401,10 @@ function fitTranslation() {
 }
 
 function render(next) {
+  if (next.rendererRestored) {
+    byId('restored').hidden = false;
+    lastRequest = next.resumeLookup || null;
+  }
   const previousLookupStatus = state?.lookupStatus;
   const previousLookup = state?.lookup;
   if (state?.revision !== next.revision) {
@@ -626,6 +630,7 @@ byId('recognize-formulas').onclick = async () => {
 };
 byId('retry').onclick = () => act('translate', { revision: state?.revision, retryFailed: true });
 byId('review-retake').onclick = () => act('retake');
+byId('restored').querySelector('button').onclick = () => { byId('restored').hidden = true; };
 byId('notice-image').onclick = () => setMode('image', true);
 byId('notice-retake').onclick = () => act('retake');
 byId('retake').onclick = () => act('retake');

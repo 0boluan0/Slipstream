@@ -67,7 +67,7 @@ function prepareReadingImage(image, nativeImage) {
 }
 
 function createImageReader(processBackend, { nativeImage = require('electron').nativeImage } = {}) {
-  return async ({ image, settingsSnapshot, signal, onUsage, onTranslation, onPreview, onResponse, transcribedText, transcribedUncertain = [], onTranscription }) => {
+  return async ({ image, settingsSnapshot, withReferences = true, signal, onUsage, onTranslation, onPreview, onResponse, transcribedText, transcribedUncertain = [], onTranscription }) => {
     if (!imageReadingAvailable(settingsSnapshot)) throw new Error('reading-image-provider-unavailable');
     validateReadingImage(image);
     if (signal?.aborted) throw new Error('reading-cancelled');
@@ -118,7 +118,7 @@ function createImageReader(processBackend, { nativeImage = require('electron').n
     // Image fidelity and translation are separate requests to the same service.
     // Internal formula agreement is only a display guard, never image verification.
     const result = await createReadingProcessor(request)({ text, kind: 'translate', withTerms: true, preserveMath: true,
-      withReferences: true, settingsSnapshot: settings, signal,
+      withReferences, settingsSnapshot: settings, signal,
       onPreview: onPreview ? result => { if (!value.uncertain.length) onPreview(withSource(result)); } : undefined,
       onTranslation: result => { if (intact(result)) onTranslation?.(withSource(result)); } });
     if (signal?.aborted) throw new Error('reading-cancelled');

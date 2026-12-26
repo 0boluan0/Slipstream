@@ -285,6 +285,7 @@ app.whenReady().then(async () => {
   const capture = manager.capture();
   await until(() => images.length === 1, 'screenshot reader');
   const imageCard = BrowserWindow.getAllWindows()[0], imageJob = images[0];
+  assert.equal(imageJob.options.withReferences, false, 'temporary screenshots do not collect paper definitions');
   assert.equal(typeof imageJob.options.onPreview, 'function');
   imageJob.options.onPreview({ text: source, translation: '截图首句已经出现。', uncertain: [] });
   await until(async () => (await state(imageCard)).segments[0]?.preview === '截图首句已经出现。', 'screenshot preview');

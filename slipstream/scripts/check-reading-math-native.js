@@ -118,6 +118,33 @@ app.whenReady().then(async () => {
   })()`);
   assert.equal(numbered.source, numberedSource); assert.equal(numbered.title, numberedSource);
   assert.equal(numbered.label, '(7.3)'); assert.equal(numbered.rendered, true); assert.equal(numbered.fallback, false);
+  const detached = 'We obtain\n\n$$x=y$$\n\n(2.1)\n\nwhere y is fixed.';
+  const reflow = await js(`(() => {
+    const element = document.createElement('p');
+    document.body.append(element);
+    const value = ${JSON.stringify(detached)};
+    window.renderReadingMath(element, value.split('(')[0], { append: true });
+    window.renderReadingMath(element, value, { append: true });
+    const block = element.querySelector('.math-block');
+    const after = element.lastChild;
+    const range = new Range();
+    range.setStart(after, after.textContent.indexOf('where'));
+    range.setEnd(after, after.textContent.length);
+    const tail = window.readingMathSelection(element, range);
+    range.selectNodeContents(element);
+    const result = { source: window.readingMathSelection(element, range), tail, title: block.title,
+      number: block.querySelector('.math-tag')?.textContent, breaks: element.innerText.includes('\\n\\n\\n') };
+    window.renderReadingMath(element, '$$x=y$$\\n(2) Next step');
+    result.isList = !element.querySelector('.math-tag') && element.innerText.includes('(2) Next');
+    window.renderReadingMath(element, ${JSON.stringify(numberedSource)} + '\\n(8)');
+    result.preserved = element.querySelector('.math-tag').textContent === '(7.3)' && element.innerText.includes('(8)');
+    element.remove(); return result;
+  })()`);
+  assert.equal(reflow.number, '(2.1)');
+  assert.equal(reflow.title, '$$x=y$$\n\n(2.1)');
+  assert.deepEqual(reflow.source, { text: detached, start: 0, end: detached.length });
+  assert.deepEqual(reflow.tail, { text: 'where y is fixed.', start: detached.indexOf('where'), end: detached.length });
+  assert(reflow.isList && reflow.preserved && !reflow.breaks);
   await js('document.getElementById("tab-parallel").click()');
   assert.equal(await js('document.querySelectorAll(".source-paragraph .katex").length'), 2, 'the original formulas must be readable in the parallel view');
   const selectionSource = String.raw`The mean $\bar{x}=\frac{1}{n}\sum_{i=1}^{n}x_i$ is a sample statistic. Its scale is $1$.`;
@@ -267,7 +294,7 @@ app.whenReady().then(async () => {
     return marker.getBoundingClientRect().width <= frame.clientWidth * .95;
   })()`), 'the whole highlighted formula should fit the default narrow correction frame');
   if (output) fs.writeFileSync(path.join(output, 'reading-math-source-position.png'), (await markedPin.webContents.capturePage()).toPNG());
-  await markedPin.webContents.executeJavaScript('document.getElementById("source-preview").children[1].click()');
+  await markedPin.webContents.executeJavaScript('document.querySelectorAll("#source-preview > [role=button]")[1].click()');
   await markedPin.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   assert(await markedPin.webContents.executeJavaScript(`(() => {
     const editor = document.getElementById('source-editor');
@@ -283,7 +310,7 @@ app.whenReady().then(async () => {
     document.getElementById('source-editor').dispatchEvent(new Event('input'))`);
   assert.equal(await markedPin.webContents.executeJavaScript('document.getElementById("formula-source-marker").hidden'), true,
     'editing the recognized source must clear its old pixel highlight');
-  await markedPin.webContents.executeJavaScript('document.getElementById("source-preview").children[1].click()');
+  await markedPin.webContents.executeJavaScript('document.querySelectorAll("#source-preview > [role=button]")[1].click()');
   assert.equal(await markedPin.webContents.executeJavaScript('document.getElementById("formula-source-marker").style.top'), '55%',
     'a different unchanged formula keeps its own source pixels after the first formula is edited');
   assert.match(await markedPin.webContents.executeJavaScript('document.getElementById("formula-edit-hint").textContent'), /公式无法排版.*校正/u,
@@ -295,7 +322,7 @@ app.whenReady().then(async () => {
     document.getElementById('source-editor').dispatchEvent(new Event('input'))`);
   assert.equal(await markedPin.webContents.executeJavaScript('document.querySelectorAll("#source-preview .math-needs-review").length'), 0,
     'ambiguous duplicate formulas must not inherit an old review position');
-  await markedPin.webContents.executeJavaScript('document.getElementById("source-preview").children[1].click()');
+  await markedPin.webContents.executeJavaScript('document.querySelectorAll("#source-preview > [role=button]")[1].click()');
   assert.equal(await markedPin.webContents.executeJavaScript('document.getElementById("formula-source-marker").hidden'), true,
     'a newly duplicated formula must not point to an unrelated source region');
   await markedPin.webContents.executeJavaScript(`document.getElementById('source-editor').value = 'The vectors satisfy $$x=1$.';

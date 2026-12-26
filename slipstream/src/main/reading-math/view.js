@@ -1,5 +1,29 @@
 'use strict';
 
+// A block already supplies its own line breaks. Keep adjacent source
+// whitespace in the offset map without adding empty lines to the card.
+function appendProse(element, text, afterBlock, beforeBlock) {
+  const addGap = gap => {
+    if (!gap) return;
+    const span = document.createElement('span');
+    span.hidden = true;
+    span.textContent = gap;
+    element.append(span);
+  };
+  const left = afterBlock ? text.length - text.trimStart().length : 0;
+  const right = beforeBlock ? Math.max(left, text.trimEnd().length) : text.length;
+  addGap(text.slice(0, left));
+  if (right > left) element.append(document.createTextNode(text.slice(left, right)));
+  addGap(text.slice(right));
+}
+
+function touchesDisplayBoundary(range, previous) {
+  // A later chunk can finish a detached tag, add punctuation, or start
+  // prose on the tag's line, in which case it is no longer an equation tag.
+  return range.display && (range.end >= previous.length ||
+    /^[\s.,;:!?。，；：！？]*(?:\([\d.]*\)?\s*)?$/u.test(previous.slice(range.end)));
+}
+
 // Model output enters as text. Only KaTeX may create mathematical markup;
 // external resources and HTML extensions stay disabled.
 window.renderReadingMath = (element, value = '', { append = false } = {}) => {
@@ -7,26 +31,33 @@ window.renderReadingMath = (element, value = '', { append = false } = {}) => {
   const previous = element.dataset.mathSource;
   const ranges = window.readingMath.mathRanges(value);
   const continuing = append && previous && value.startsWith(previous)
-    && !ranges.some(range => range.start < previous.length && range.end > previous.length);
+    && !ranges.some(range => (range.start < previous.length && range.end > previous.length)
+      || touchesDisplayBoundary(range, previous));
   element.dataset.mathSource = value;
   if (!continuing) element.replaceChildren();
   let offset = continuing ? previous.length : 0;
+  let afterBlock = false;
   for (const range of ranges) {
     if (range.end <= offset) continue;
-    element.append(document.createTextNode(value.slice(offset, range.start)));
+    appendProse(element, value.slice(offset, range.start), afterBlock, range.display);
     const node = document.createElement('span');
     node.className = range.display ? 'math-block' : 'math-inline';
     // A display equation occupies its own line. Put an immediately following
     // sentence mark on that line rather than leaving it alone below the tag.
     // Keep the original string and source offsets for selection/copy.
     const punctuation = range.display ? /^[.,;:!?。，；：！？]/u.exec(value.slice(range.end))?.[0] || '' : '';
-    const sourceEnd = range.end + punctuation.length;
+    const { body, label } = range.display
+      ? window.readingMath.displayEquationParts(range.tex) : { body: range.tex, label: null };
+    const end = range.end + punctuation.length;
+    const detached = range.display && label === null && !/\\(?:tag|eqno)\b/u.test(body)
+      ? /^[ \t]*(?:\r?\n[ \t]*){0,2}(\(\d{1,4}(?:\.\d{1,4}){0,2}\))(?=[ \t]*(?:\r?\n|$))/u.exec(value.slice(end))
+      : null;
+    const equationNumber = label ?? detached?.[1] ?? null;
+    const sourceEnd = end + (detached?.[0].length || 0);
     node.dataset.sourceStart = range.start;
     node.dataset.sourceEnd = sourceEnd;
     node.title = value.slice(range.start, sourceEnd);
     try {
-      const { body, label: equationNumber } = range.display
-        ? window.readingMath.displayEquationParts(range.tex) : { body: range.tex, label: null };
       const alignedEnd = punctuation ? /\\end\{aligned\}\s*$/u.exec(body) : null;
       const latex = !punctuation ? body : alignedEnd
         ? `${body.slice(0, alignedEnd.index).replace(/\s*\\\\\s*$/u, '')}\\;\\text{${punctuation}}${alignedEnd[0]}`
@@ -48,8 +79,9 @@ window.renderReadingMath = (element, value = '', { append = false } = {}) => {
     }
     element.append(node);
     offset = sourceEnd;
+    afterBlock = range.display;
   }
-  element.append(document.createTextNode(value.slice(offset)));
+  appendProse(element, value.slice(offset), afterBlock, false);
 };
 
 // KaTeX contains both visual markup and MathML. DOM text lengths therefore do

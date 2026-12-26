@@ -68,9 +68,9 @@ export default function HelpTip({ label, children }) {
         onClick={reveal}
       ><span aria-hidden="true">?</span></button>
       {createPortal(
-        <span ref={tipRef} id={id} role="tooltip" hidden={!open} className="help-tip__content"
-          style={position}
-        >{children}</span>, document.body,
+        <span className="help-tip__bounds" hidden={!open} style={position}>
+          <span ref={tipRef} id={id} role="tooltip" hidden={!open} className="help-tip__content">{children}</span>
+        </span>, document.body,
       )}
     </span>
   );
