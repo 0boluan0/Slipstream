@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { completeVisualReading } from '../src/main/local-reader/prose.js';
+import { reconcileFormulas } from '../src/main/local-reader/formulas.js';
 import math from '../src/shared/reading-math.cjs';
 const { mathRanges } = math;
 
@@ -71,4 +72,36 @@ test('reject conflicts in the display, quantities, prose, label and uncertain ro
   }
   const aborted = new DOMException('stop', 'AbortError');
   await assert.rejects(recover(fixture(), async () => { throw aborted; }), e => e === aborted);
+});
+
+const labelled = String.raw`\operatorname { S c o r e }(t)=\frac{\mathrm{L e v e l}(t)}{1+\vert t \vert}`;
+const lineText = String.raw`Score(t) = \frac{Level(t)}{1 + |t|}`;
+
+function restore(source, options, extra) {
+  return reconcileFormulas({ source, uncertain: ['先前的疑点'] },
+    { formulas: [{ display: true, confidence: .82, latex: labelled, ...options }], ...extra });
+}
+
+test('wrap a matching isolated function equation but keep original characters and uncertainty', () => {
+  const source = 'Keep both signs.\n\n' + lineText + '\nDo not round.';
+  const result = restore(source);
+  assert.equal(result.source, 'Keep both signs.\n\n$$' + lineText + '$$\nDo not round.');
+  assert.equal(result.uncertain[0], '先前的疑点');
+  assert.match(result.uncertain.at(-1), /核对/u);
+  const product = 'Score(x, y) = 2 * Scale(x) + Offset(y)';
+  const latex = String.raw`\mathrm{S c o r e}(x,y)=2\ast\operatorname{Scale}\left(x\right)+\mathrm{Offset}(y)`;
+  assert.equal(restore(product, { latex }).source, '$$' + product + '$$');
+});
+
+test('a bare display must match exactly one line, including case, commands, operands and grouping', () => {
+  for (const source of [
+    lineText + '\n' + lineText, 'We used ' + lineText, lineText + ' in each pass.',
+    '`' + lineText + '`', '$' + lineText + '$', lineText.replace('1', '10'), lineText.replace('=', '=='),
+    lineText.replace('Score', 'score'), lineText.replace('Level', 'L e v e l'),
+    lineText.replace('t|', 'T|'), lineText.replace('+', '-'), lineText.replace('frac', 'sqrt'),
+    lineText.replace('t)', 't_1)'), lineText.replace('1', '1/2'), lineText.replace('{1 + |t|}', '{1} + |t|'),
+  ]) assert.equal(restore(source).source, source);
+  for (const change of [{ display: false }, { reviewSymbol: true }, { confidence: .35 },
+    { reviewEdge: true }, { reviewAccent: true }]) assert.equal(restore(lineText, change).source, lineText);
+  assert.equal(restore(lineText, {}, { clippedBottomY: 200 }).source, lineText);
 });

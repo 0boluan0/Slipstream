@@ -63,3 +63,18 @@ test('preserve literal spaces, adjacent digits and code where compaction could c
   const digits = (await answer({ text: String.raw`Read $$\frac { 1 2 } { 4 }$$ now.` })).data.excerpt;
   assert.equal(digits, String.raw`Read $$\frac{1 2}{4}$$ now.`);
 });
+
+test('give a standalone display question additional guidance only on the original image turn', async () => {
+  const text = 'Use this rule.\n\n$$Factor(t) = 2 Scale(t) + Offset(t)$$';
+  const base = await answer({ text, imageReading: false });
+  const display = await answer({ text });
+  assert.notEqual(display.system, base.system);
+  assert.deepEqual(display.data, base.data);
+  for (const text of [
+    'Read $y = f(x)$ with care.',
+    'Use $x$ in the display.\n\n$$y = f(x)$$',
+    'The rules:\n$$y = f(x)$$\n$$z = g(y)$$',
+    String.raw`See $$f(x)=\begin{cases}0 & x < 1 \\ 2 & x \geq 1\end{cases}$$.`,
+    'Write $$y = x +\n 1$$ here.',
+  ]) assert.equal((await answer({ text })).system, (await answer({ text, imageReading: false })).system);
+});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { positionedPassage } from '../src/main/local-reader/prose.js';
+import { positionedPassage, completeVisualReading } from '../src/main/local-reader/prose.js';
 
 // These bounds describe the same pixels in opposite vertical coordinates.
 function line(text, x, top, w = .85) {
@@ -61,5 +61,98 @@ test('geometric agreement cannot excuse missing words, duplicate numbers, a fals
     change(sample);
     for (const a of [sample.a, sample.b]) a.text = a.blocks.map(row => row.text).join('\n');
     assert.equal(await read(sample), null, String(change));
+  }
+});
+
+function namedDisplay({ indexed = false } = {}) {
+  const before = 'Reset the signal only after each recorded sample.';
+  const tex = indexed
+    ? String.raw`D ( t ) = \operatorname* { m a x } ( m _ { j } - q _ { j } + \mathrm { s c a l e }, 0 )`
+    : String.raw`\mathrm { S h i f t }(t)=t \ast \operatorname { G a i n }(\mathrm { L e v e l }(t))`;
+  const formula = indexed ? 'D(t) = max(mj - Qj + scale, 0)' : 'Shift(t) = t * Gain(Level(t))';
+  const view = () => {
+    const blocks = [line(before, .05, .05), line(formula, .22, .45, .5)];
+    return { text: blocks.map(row => row.text).join('\n'), blocks, confidence: .88 };
+  };
+  const doc = { text: before + '\n\n$$' + tex + '$$',
+    formulaRegions: [{ start: before.length + 2, x: .20, y: .4, w: .55, h: .2 }] };
+  const detector = { size: { width: 1000, height: 600 }, formulas: [
+    { x: 200, y: 240, w: 550, h: 120, display: true, confidence: .81, latex: tex },
+  ] };
+  const result = { document: doc, formulaOcr: { status: 'done', count: 1 }, confidence: 1 };
+  return { a: view(), b: view(), doc, detector, result, formula, value: { source: '$$' + tex + '$$', uncertain: [] } };
+}
+
+function revise(view, row, text) {
+  view.blocks[row] = row === 0 ? line(text, .05, .05) : line(text, .22, .45, .5);
+  view.text = view.blocks.map(b => b.text).join('\n');
+}
+
+test('printed names in a complete display do not count as missing words outside the formula', async () => {
+  const s = namedDisplay();
+  const answer = await read(s);
+  assert.equal(answer?.source, s.doc.text);
+  assert.match(answer.uncertain[0], /核对/u);
+});
+
+test('touching commands still represent distinct printed symbols', async () => {
+  const s = namedDisplay();
+  const f = s.detector.formulas[0];
+  const compact = f.latex.replace('\\ast \\operatorname { G', '\\ast\\operatorname{G');
+  s.doc.text = s.doc.text.replace(f.latex, compact);
+  f.latex = compact;
+  assert.equal((await read(s))?.source, s.doc.text);
+});
+
+test('read the entire expression and the exact surrounding sentence from both views', async () => {
+  for (const change of [
+    s => revise(s.b, 1, s.formula.replace('*', '+')),
+    s => revise(s.a, 1, s.formula.replace('t *', 'T *')),
+    s => revise(s.a, 1, s.formula.replace('Gain', 'gain')),
+    s => revise(s.b, 1, s.formula.replace('Level', 'Other')),
+    s => revise(s.b, 1, s.formula.replace('t *', '7 *')),
+    s => revise(s.a, 0, s.a.blocks[0].text.replace('only', 'not only')),
+    s => revise(s.a, 0, s.a.blocks[0].text.replace('after', 'before')),
+    s => { s.doc.formulaRegions[0].w /= 2; },
+    s => { s.a.blocks[0].characters = []; },
+    s => { s.detector.formulas[0].reviewSymbol = true; },
+    s => { s.detector.formulas[0].latex = s.detector.formulas[0].latex.replace('ast', 'times'); },
+    s => { s.doc.proseSpellingConflicts = [{ source: 'signal', alternative: 'single' }]; },
+    s => { s.result.formulaOcr.uncertain = 1; },
+    s => { s.result.confidence = .95; },
+  ]) {
+    const s = namedDisplay();
+    change(s);
+    assert.equal(await read(s), null, String(change));
+  }
+});
+
+const complete = s => completeVisualReading(s.value, s.a, s.b, s.detector, async () => s.result);
+
+test('a case disagreement near an index needs a corroborating whole formula and a visible warning', async () => {
+  const s = namedDisplay({ indexed: true });
+  assert.equal(await read(s), null);
+  const result = await complete(s);
+  assert.equal(result.source, s.doc.text);
+  assert.match(result.uncertain[0], /大小写/u);
+  for (const change of [
+    s => { s.value.source = s.value.source.replace('q _', 'Q _'); },
+    s => { s.value.source = s.value.source.replace('m _', 'n _'); },
+    s => { s.value.source = s.value.source.replace('+', '-'); },
+    s => { s.value.source = 'Lost. ' + s.value.source; },
+    s => { s.value.uncertain = ['review']; },
+    s => { s.detector.formulas[0].reviewEdge = true; },
+    s => { s.detector.formulas[0].confidence = .61; },
+    s => { s.detector.formulas[0].y = 0; },
+    s => { s.doc.spacedOperatorUnresolved = 1; },
+    s => revise(s.a, 1, s.formula.replace('0', '1')),
+    s => revise(s.b, 1, s.formula.replace('-', '+')),
+    s => { for (const v of [s.a, s.b]) revise(v, 1, s.formula.replace('Qj', 'rj')); },
+    s => { for (const v of [s.a, s.b]) revise(v, 1, s.formula.replace('D(t)', 'd(t)')); },
+    s => revise(s.a, 0, 'Do not reset the signal after each recorded sample.'),
+  ]) {
+    const sample = namedDisplay({ indexed: true });
+    change(sample);
+    await assert.rejects(complete(sample), /reading-image-no-text/u, String(change));
   }
 });

@@ -18,8 +18,7 @@ function compact(tex) {
   });
 }
 
-function equationExcerpt(text) {
-  const parts = mathRanges(text);
+function equationExcerpt(text, parts = mathRanges(text)) {
   if (!parts.some(part => part.display && /\\[a-zA-Z]+[ \t]+\{/u.test(part.tex))) return null;
   const chunks = [];
   let start = 0;

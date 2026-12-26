@@ -89,6 +89,36 @@
       "source": "We compute the typical error and the adjusted score as follows.\n$$s = \\sqrt { \\frac { 1 } { m } \\sum _ { j = 1 } ^ m e _ j ^ 2 }, \\quad z = g s + c.$$",
       "question": "除以 m 在根号里面吗？什么时候加 c？",
       "criteria": "平方误差之和先除以 m 再开根号。得到 s 后，先乘 g，最后加 c。"
+    },
+    {
+      "id": "display-adjust",
+      "source": "For each accepted signal we adjust the measured response once.\n\n$$\\operatorname{Adjust}(x) = x * \\operatorname{Weight}(\\operatorname{Level}(x))$$",
+      "question": "Level 和 Weight 谁先算？最后相乘的两个量是什么？",
+      "criteria": "先Level再Weight，x乘Weight(Level(x))。"
+    },
+    {
+      "id": "display-warn",
+      "source": "Do not issue a warning if the reading is missing.\n\n$$\\operatorname{Risk}(t) = \\max(0, \\mathrm{level} - \\mathrm{limit})$$",
+      "question": "没读到数字也要发警告吗？大于 limit 时取哪个差值？",
+      "criteria": "禁止在缺失时预警。level减limit。"
+    },
+    {
+      "id": "display-case",
+      "source": "The two measurements have different names. Keep both input values.\n\n$$\\operatorname{Shift}(x, X) = \\operatorname{Gain}(X) - \\operatorname{Gain}(x)$$",
+      "question": "先写大写变量的增益还是小写的？两项可以直接抵消吗？",
+      "criteria": "前项大写X，后项小写x，不能假设等值。"
+    },
+    {
+      "id": "display-plus",
+      "source": "Compute the cost before applying the final discount.\n\n$$\\operatorname{Cost}(a,b) = \\operatorname{Base}(a) + 2 \\operatorname{Extra}(b)$$\n\nDo not double the first term.",
+      "question": "按这个式子，哪一项翻倍？",
+      "criteria": "只有Extra(b)，不能丢下方的否定条件。"
+    },
+    {
+      "id": "display-different",
+      "source": "Keep two counters, even when their values happen to be equal.\n\n$$Report(d, D) = Count(D) - Count(d)$$",
+      "question": "大写还是小写的计数被减掉了？",
+      "criteria": "小写Count(d)作为减数。"
     }
   ]
 }

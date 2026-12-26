@@ -99,4 +99,23 @@ function layoutAgrees(doc, ranges, original, padded, conflicts) {
     && views[0].inside.some((raw, i) => tokens(raw).includes(source) && tokens(views[1].inside[i]).includes(alternative)));
 }
 
-module.exports = { atRight, layoutAgrees, proseForCounting };
+// A named expression can look like several missing words when the formula
+// decoder spaces its letters. Require all prose, including punctuation and
+// negations, on the same side of one isolated display in both readings.
+function isolatedDisplay(doc, range, original, padded) {
+  const regions = doc.formulaRegions;
+  if (regions?.length !== 1 || !valid(regions[0]) || !range.display || doc.text.includes('@')) return null;
+  const before = doc.text.slice(0, range.start), after = doc.text.slice(range.end);
+  if (([before, after].join(' ').match(/[A-Za-z]{2,}/gu) || []).length < 4) return null;
+  const flatten = text => text.trim().replace(/\s+/gu, ' ');
+  const outside = flatten(before + ' @0@ ' + after);
+  const prints = [];
+  for (const view of [original, padded]) {
+    const projected = project(view, regions, [], []);
+    if (!projected?.inside[0] || flatten(projected.outside) !== outside) return null;
+    prints.push(projected.inside[0]);
+  }
+  return prints;
+}
+
+module.exports = { atRight, isolatedDisplay, layoutAgrees, proseForCounting };

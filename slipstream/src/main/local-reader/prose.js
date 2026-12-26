@@ -3,6 +3,7 @@
 const { mathRanges, displayEquationParts } = require('../../shared/reading-math.cjs');
 const { samePrintedEquation, reconcileFormulas } = require('./formulas');
 const { layoutAgrees, proseForCounting } = require('./layout-agreement');
+const { verifiedDisplay } = require('./named-display');
 
 function proseLayout(reading) {
   const blocks = reading?.blocks;
@@ -77,13 +78,12 @@ function matchingProse(original, padded, { text: source, formulaRegions }, range
   return [...plain(original.text)].every(word => !all.has(word) || present.has(word));
 }
 
-function checkedLayout(rows, formulas, coverage) {
+function checkedLayout(rows, formulas) {
   const doc = rows?.document;
   if (!doc?.text || !(rows.confidence >= .97) || rows.primeReviewConflicts?.length
     || rows.referenceReviewConflicts?.length || rows.proseGlyphConflicts?.length
     || doc.layoutReview || doc.interiorUnresolved || doc.proseOrderUnresolved
-    || doc.proseSymbolConflicts?.length
-    || coverage(doc.text) < .9) return null;
+    || doc.proseSymbolConflicts?.length) return null;
   const info = rows.formulaOcr, ranges = mathRanges(doc.text);
   if (info?.status !== 'done' || info.clippedBottom || info.unrenderable || info.count < formulas.length
     || info.count !== ranges.length || doc.formulaRegions?.length !== ranges.length
@@ -91,14 +91,18 @@ function checkedLayout(rows, formulas, coverage) {
   return ranges;
 }
 
+function hasDisplay(original, padded, { size, formulas, clippedBottomY }) {
+  return size && clippedBottomY == null && original?.confidence >= .7 && padded?.confidence >= .7
+    && formulas.some(f => f.display && !f.reviewEdge && f.confidence >= .65
+      && f.x > 0 && f.y > 0 && f.w > 0 && f.h > 0 && f.x + f.w < size.width && f.y + f.h < size.height
+      && /[=<>]|\\(?:gets|leq|geq|approx|equiv)\b/u.test(f.latex));
+}
+
 // For a complete display equation with verifiable surrounding prose, use the
 // already detected glyphs in page order. Position is not proof of glyph identity.
 async function positionedPassage(original, padded, detected, readRows) {
-  const { size, formulas, clippedBottomY } = detected;
-  if (!size || clippedBottomY != null || !(original?.confidence >= .7 && padded?.confidence >= .7)
-    || !formulas.some(f => f.display && !f.reviewEdge && f.confidence >= .65
-      && f.x > 0 && f.y > 0 && f.w > 0 && f.h > 0 && f.x + f.w < size.width && f.y + f.h < size.height
-      && /[=<>]|\\(?:gets|leq|geq|approx|equiv)\b/u.test(f.latex))) return null;
+  if (!hasDisplay(original, padded, detected)) return null;
+  const { formulas } = detected;
   const coverage = proseCoverage(original, padded);
   if (!coverage) return null;
   let rows;
@@ -107,12 +111,15 @@ async function positionedPassage(original, padded, detected, readRows) {
     if (error.name === 'AbortError' || error.isCancellation) throw error;
     return null;
   }
-  const ranges = checkedLayout(rows, formulas, coverage);
+  const ranges = checkedLayout(rows, formulas);
   if (!ranges || rows.document.spacedOperatorUnresolved) return null;
   const doc = rows.document;
   const conflicts = (doc.proseSpellingConflicts || []).filter(({ source, alternative }) =>
     doc.text.includes(source) || doc.text.includes(alternative));
-  if ((conflicts.length || !matchingProse(original, padded, doc, ranges))
+  if (coverage(doc.text) < .9) {
+    if (formulas.length !== 1 || ranges.length !== 1
+      || !verifiedDisplay({ rows, range: ranges[0], formula: formulas[0], original, padded, coverage })) return null;
+  } else if ((conflicts.length || !matchingProse(original, padded, doc, ranges))
     && !layoutAgrees(doc, ranges, original, padded, conflicts)) return null;
   return { source: doc.text, uncertain: ['请放大原图核对公式、文中的符号、上下标和字形。'] };
 }
@@ -151,8 +158,8 @@ async function recoverEchoedFormulas(value, original, padded, detected, readRows
     && samePrintedEquation(line, displays[0].latex));
   if (equation.length !== 1) return null;
   const rows = await readRows();
-  const ranges = checkedLayout(rows, formulas, coverage);
-  if (!ranges || ranges.length !== formulas.length) return null;
+  const ranges = checkedLayout(rows, formulas);
+  if (!ranges || ranges.length !== formulas.length || coverage(rows.document.text) < .9) return null;
   const doc = rows.document, blocks = ranges.filter(r => r.display);
   if (blocks.length !== 1 || doc.hyphenationReview?.length || doc.proseSpellingConflicts?.length
     || /\be\s+x\s+p\s*\(/u.test(doc.text)) return null;
@@ -187,7 +194,13 @@ async function recoverMissingLines(result, original, padded, detected, readRows)
     || rows.formulaOcr.unrenderable || rows.formulaOcr.count < count) throw invalid();
   const doc = readingTextFromOcr(rows);
   if (!doc.text || doc.layoutReview || doc.interiorUnresolved || doc.proseOrderUnresolved
-    || coverage(doc.text) < .9 || mathRanges(doc.text).length < count) throw invalid();
+    || mathRanges(doc.text).length < count) throw invalid();
+  if (coverage(doc.text) < .9) {
+    const ranges = checkedLayout(rows, detected.formulas);
+    if (count !== 1 || ranges?.length !== 1 || !hasDisplay(original, padded, detected)
+      || !verifiedDisplay({ rows, range: ranges[0], formula: detected.formulas[0], original, padded, coverage, result })) throw invalid();
+    return { source: doc.text, uncertain: ['已补读公式旁的文字。字母大小写或下标可能有误，请对照原图核对。'] };
+  }
   return { source: doc.text, uncertain: ['原先漏了几行，已在本机补读。请对照原图核对文字和符号。'] };
 }
 

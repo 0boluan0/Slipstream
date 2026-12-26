@@ -146,6 +146,27 @@ function simpleScript(wanted) {
   return match ? tokens(match[1] + (match[2] || match[3])) : null;
 }
 
+// An image model can leave a complete function definition on a line of
+// its own without math delimiters. Compare typed names to contiguous words,
+// never to spaced variables, and only wrap the original line.
+function locateFunction(text, { latex, display, confidence }) {
+  if (!display || !(confidence >= .5) || text.length > 12000 || /[$\x60]|\\[()[\]]/u.test(text)) return null;
+  const name = /\\(?:operatorname\*?|mathrm)\s*\{([A-Za-z \t]+)\}\s*(?=(?:\\left\s*)?\()/gu;
+  const plain = latex.replace(name, (_, word) => ' ' + word.replace(/\s/gu, '') + ' ');
+  if (plain === latex) return null;
+  const symbols = s => [...s.replace(/\\(?:left|right)\s*(?=[()])/gu, '')
+    .replace(/\\vert\b/gu, '|').replace(/\\ast\b/gu, '*')
+    .matchAll(/\\[A-Za-z]+|\\\S|[A-Za-z]+|\d+|[^\s]/gu)];
+  const expected = symbols(plain);
+  let location;
+  for (const line of text.matchAll(/^[ \t]*[A-Za-z]{2,}[ \t]*\([A-Za-z0-9, ]+\)[ \t]*=[^=\n]+$/gmu)) {
+    if (!sameTokens(symbols(line[0]), expected)) continue;
+    if (location) return null;
+    location = { start: line.index, end: line.index + line[0].length };
+  }
+  return location ? [location] : null;
+}
+
 function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
   if (typeof value?.source !== 'string' || value.source.length > 45000
     || !Array.isArray(value.uncertain) || value.uncertain.length > 20) throw new Error('reading-image-invalid-output');
@@ -183,6 +204,8 @@ function reconcileFormulas(value, { formulas = [], clippedBottomY } = {}) {
       mismatch = true;
       const withoutStyle = !group.blocked && group.delimiter === '$' && simpleScript(group.wanted);
       if (withoutStyle) positions = find(withoutStyle);
+      if (!positions && !group.blocked && !ranges.length && formulas.length === 1 && clippedBottomY == null)
+        positions = locateFunction(source, formulas[0]);
     }
     if (positions) for (const place of positions) additions.push({ ...place, delimiter: group.delimiter });
   }
