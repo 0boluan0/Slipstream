@@ -21,6 +21,7 @@ function createArguments(output, revision) {
     '-c.extraMetadata.main=' + next.entry, '-c.extraMetadata.slipstreamReadingPreview=true',
     '-c.extraMetadata.slipstreamMacSelection=true',
     '-c.extraMetadata.slipstreamMemoryPressure=true',
+    '-c.extraMetadata.slipstreamDocumentAvailability=true',
     '-c.extraMetadata.slipstreamNext=true', '-c.extraMetadata.slipstreamBuildIdentity=local-adhoc',
     '-c.extraMetadata.slipstreamSourceRevision=' + revision,
     '-c.mac.identity=-', '-c.mac.notarize=false',
@@ -51,6 +52,7 @@ function checkBundle(app, revision) {
   const nativeModules = [];
   if (data.slipstreamMacSelection === true) nativeModules.push('reading-selection.node');
   if (data.slipstreamMemoryPressure === true) nativeModules.push('reading-memory.node');
+  if (data.slipstreamDocumentAvailability === true) nativeModules.push('reading-documents.node');
   for (const file of nativeModules) {
     const native = path.join(app, 'Contents/Resources/scripts', file);
     assert(fs.statSync(native).isFile());
@@ -81,6 +83,7 @@ function build() {
     const metadata = checkBundle(app, source.sourceRevision);
     assert.equal(metadata.slipstreamMacSelection, true);
     assert.equal(metadata.slipstreamMemoryPressure, true);
+    assert.equal(metadata.slipstreamDocumentAvailability, true);
     execFileSync(require('electron'), [path.join(__dirname, 'check-packaged-formula-ocr.js'), app],
       { stdio: 'inherit', cwd: root });
     fs.symlinkSync('/Applications', path.join(contents, 'Applications'));

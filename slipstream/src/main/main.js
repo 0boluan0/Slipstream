@@ -2972,9 +2972,15 @@ app.on('ready', () => {
   if (uiFixtureMode.enabled) return;
   if (process.platform === 'darwin') OCRService.prepareOCR().catch(() => {});
   const documents = path.join(app.getPath('documents'), 'Slipstream');
+  // Only the installed Mac preview ships this helper. Loading it lazily keeps
+  // Documents access behind the same intentional first use as the stores.
+  const inspectDocuments = app.isPackaged && process.platform === 'darwin'
+    && appPackageMetadata.slipstreamNext && appPackageMetadata.slipstreamDocumentAvailability === true
+    ? (files, download) => require(path.join(process.resourcesPath, 'scripts', 'reading-documents.node'))(files, download)
+    : undefined;
   const { cards: termCardStore, references: referenceStore } = require('./reading-documents').createReadingDocuments({
-    cards: createTermCardStore(path.join(documents, '术语卡片')),
-    references: createReadingReferenceStore(path.join(documents, '本文速查')),
+    cards: createTermCardStore(path.join(documents, '术语卡片'), inspectDocuments),
+    references: createReadingReferenceStore(path.join(documents, '本文速查'), inspectDocuments),
     profile: appPackageMetadata.slipstreamNext ? app.getPath('userData') : null,
     revision: appPackageMetadata.slipstreamSourceRevision,
   });

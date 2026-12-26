@@ -9,11 +9,28 @@
 </head>
 <body>
 <header><div><span class="eyebrow">SLIPSTREAM</span><h1>术语卡片盒 <span id="count">0</span></h1></div><div class="actions"><button id="refresh">重新载入</button><button id="folder">打开本地文件夹</button></div></header>
+<div id="pending-cards" hidden>
+  <span id="availability" role="status"></span>
+  <button id="download-cards">下载到本机</button>
+</div>
 <p id="message" role="status" aria-live="polite" hidden></p>
-<button id="discard" hidden>放弃当前编辑并重新载入</button>
+<div id="recovery-actions" hidden><button id="compare-card" class="primary" hidden>对照最新卡片</button>
+<button id="discard" hidden>放弃当前编辑并重新载入</button></div>
+<dialog id="card-review" aria-labelledby="review-title" aria-describedby="review-description">
+  <div class="review-intro">
+    <h2 id="review-title">对照最新卡片</h2>
+    <p id="review-description"></p>
+  </div>
+  <div id="review-fields"></div>
+  <div class="review-tools">
+    <button id="cancel-review" autofocus>返回编辑</button>
+    <button id="apply-review" class="primary" disabled>合并到草稿</button>
+  </div>
+</dialog>
 <div class="workspace">
 <aside><label for="search">查找概念</label><input id="search" type="search" placeholder="英文、中文、解释或笔记" autocomplete="off"><div id="card-list" aria-label="已保存的术语"></div><p class="storage-note">每张卡片都是一个 Markdown 文件。<br>保存的卡片可离线阅读。</p></aside>
 <main>
+<div id="pending-empty" hidden><h2>卡片还在云端</h2><p>点上方「下载到本机」。下载完成后，卡片会在这里显示。</p></div>
 <div id="empty"><span class="eyebrow">从一次阅读，积累一个概念</span><h2>把遇见的术语留下来</h2><p>框选英文，点开译文下面的术语，再选择“存为卡片”。概念解释和当时的原文会一起保存在这里。</p></div>
 <article id="card" hidden>
 <div class="card-heading"><div><p class="eyebrow" id="card-kind">概念卡片</p><h2 id="term" lang="en"></h2><p id="date" class="muted"></p></div><div class="actions"><button id="edit">编辑卡片</button><button id="reveal">显示文件</button></div></div>
@@ -29,5 +46,6 @@
 </div><script src="../../../node_modules/katex/dist/katex.min.js"></script>
 <script src="../../shared/reading-math.cjs"></script>
 <script src="../reading-math/view.js"></script>
+<script src="./review.js"></script>
 <script src="./view.js"></script>
 </body></html>

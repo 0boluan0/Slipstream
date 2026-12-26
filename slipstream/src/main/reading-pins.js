@@ -24,6 +24,7 @@ const { clockReadings } = require('./reading-times');
 const { resolveCardQuestion } = require('./reading-clarification');
 const { resolveTurn, withReplyOption } = require('./reading-turn');
 const comparison = require('./reading-comparison');
+const { createReferenceReader } = require('./reference-reader');
 
 const ENTRY = path.join(__dirname, 'reading-pin', 'index.html');
 const ENTRY_URL = pathToFileURL(ENTRY).href;
@@ -309,6 +310,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   let referenceData = { papers: [], activePaperId: null };
   let referenceError = '';
   let referencesLoaded = !referenceStore;
+  const referenceReader = createReferenceReader(referenceStore, syncReferences,
+    () => [...pins.values()].some(pin => pin.view.referenceOnly));
 
   const paperFor = (pin) => referenceData.papers.find((paper) => paper.id === pin.view.paperId);
   function candidatesFor(pin) {
@@ -325,25 +328,29 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     return preferExplicitReferenceCandidates([...candidates.values()]);
   }
 
-  async function refreshReferences() {
-    if (!referenceStore) return;
-    try { referenceData = await referenceStore.read(); referenceError = ''; }
-    catch { referenceError = '本文速查未能读取。请检查本地文件后重试，已有文件会保留。'; }
+  function syncReferences(data) {
+    if (disposed) return;
+    if (data) referenceData = data;
+    referenceError = referenceReader.status === 'error' ? '本文速查未能读取。请检查本地文件后重试，已有文件会保留。' : '';
     for (const pin of pins.values()) {
-      if (!referencesLoaded && !pin.paperChosen) {
+      const previousPaperId = pin.view.paperId;
+      if (data && !referencesLoaded && !pin.paperChosen) {
         pin.view.paperId = pin.fromScreen ? paperForCapture(referenceData, pin.captureSource) : referenceData.activePaperId;
+        // The originating card and its viewer can both start before the file
+        // arrives. Keep their binding when they acquire their first paper.
+        if (pin.referenceOrigin && pin.referenceOrigin.paperId === previousPaperId) {
+          pin.referenceOrigin.paperId = pin.view.paperId;
+        }
         if (pin.fromScreen && pin.view.paperId) pin.referenceNotice = '';
       }
       if (pin.view.paperId && !paperFor(pin)) pin.view.paperId = null;
+      if (pin.view.paperId !== previousPaperId) pin.comparison = null;
       if (pin.view.lookup?.reference) pin.view.lookup = referenceLookup(pin, pin.view.lookup.quote);
       publish(pin);
     }
-    referencesLoaded = true;
+    if (data) referencesLoaded = true;
   }
-  let firstRead;
-  function loadReferences() {
-    return firstRead ??= refreshReferences();
-  }
+  const { load: loadReferences, refresh: refreshReferences } = referenceReader;
   function preloadReferences() {
     if (referenceStore?.allowAutomaticRead?.() === false) return;
     void loadReferences();
@@ -381,7 +388,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         sameSymbolCount: entries.filter((other) => referenceKey(other.symbol) === referenceKey(entry.symbol)).length })) } : null,
         papers: referenceData.papers.map(({ id, title, entries: saved }) => ({ id, title, count: saved.length })),
         activePaperId: referenceData.activePaperId, candidates: candidatesFor(pin),
-        notice: pin.referenceNotice || referenceError, status: pin.referenceStatus || '',
+        notice: referenceError || pin.referenceNotice, status: pin.referenceStatus || '',
+        availability: referenceReader.status,
         undoAvailable: Boolean(pin.referenceUndo), draft: pin.referenceDraft || null } };
   };
   function showPendingCards() {
@@ -468,6 +476,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
 
   function close(pin) {
     if (!pins.delete(pin.id)) return;
+    if (pin.view.referenceOnly) referenceReader.closeViewer();
     if (lastFocusedReader === pin.id) lastFocusedReader = null;
     if (!pin.view.referenceOnly) onReadingCount(readers().length);
     pin.imageTranscription = null;
@@ -595,14 +604,17 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
 
   async function openReferences(paperId, draft, source = null, origin = null) {
     if (!referenceStore || disposed || !canCapture()) return false;
-    await loadReferences();
+    if (referenceReader.status && referenceReader.status !== 'requested') await refreshReferences();
+    else await loadReferences();
     if (disposed) return false;
-    const selectedPaper = paperId === undefined ? referenceData.activePaperId : paperId;
+    const selectedPaper = origin && alive(origin) ? origin.view.paperId
+      : paperId === undefined ? referenceData.activePaperId : paperId;
     let pin = [...pins.values()].find((item) => item.view.referenceOnly && item.view.paperId === selectedPaper);
     if (!pin) {
       if (pins.size >= MAX_PINS) { onError('请先关闭一张不用的卡片，再打开本文速查。'); return false; }
       pin = createPin(null, true, selectedPaper, source);
-      pin.paperChosen = true;
+      pin.paperChosen = referencesLoaded || Boolean(origin?.paperChosen || selectedPaper);
+      pin.fromScreen = Boolean(origin?.fromScreen);
     }
     pin.referenceOrigin = origin && alive(origin)
       ? { id: origin.id, paperId: origin.view.paperId, sourceKey: origin.captureSource?.key || null } : null;
@@ -632,7 +644,16 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
           evidence: lookup?.quote && pin.lookupEvidence?.includes(lookup.quote) ? pin.lookupEvidence : '',
           scope: '', origin: 'manual' }, pin.captureSource, pin);
       }
-      if (action === 'reference-refresh') { await refreshReferences(); return true; }
+      if (action === 'reference-refresh') {
+        pin.referenceNotice = '';
+        await refreshReferences();
+        return true;
+      }
+      if (action === 'reference-download') {
+        if (!pin.view.referenceOnly || !['deferred', 'retry'].includes(referenceReader.status)) return false;
+        await refreshReferences(true);
+        return true;
+      }
       if (action === 'paper-undo') {
         if (!pin.referenceUndo) return false;
         await referenceStore.restorePaper(pin.referenceUndo);
@@ -747,8 +768,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     } catch (error) {
       if (alive(pin)) {
         pin.referenceStatus = '';
+        if (referenceReader.interrupted(error)) return false;
         pin.referenceNotice = error?.message === 'reference-conflict'
-          ? '这条定义已在另一窗口修改。你的输入已保留，请重新打开最新条目后合并。'
+          ? '本文速查在别处有改动，未覆盖已有内容。你的输入已保留，请刷新后核对。'
           : error?.message === 'reference-evidence-mismatch'
             ? '原文依据与截图识别文字对不上。请核对引句或重新框选；已输入内容不会丢失。'
           : '这次操作未完成，输入和已保存的定义会保留。请重试。';
@@ -1083,11 +1105,16 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       && sequence === pin.lookupSequence && pin.revision === revision
       && generation === requestGeneration && pin.generation === requestGeneration;
     try {
-      let localNotice = '';
+      let localNotice = '', localStatus = '';
       if (english && findTermCard) {
         let card;
         try { card = await findTermCard({ term: quote, source: requestSource, kind: 'concept', selectionRange }); }
-        catch { localNotice = '本地卡片未能读取，下面显示模型生成的解释。'; }
+        catch (error) {
+          localStatus = error?.message === 'card-not-downloaded' ? 'pending' : 'inaccessible';
+          localNotice = localStatus === 'pending'
+            ? '部分旧卡还没下载。这里先显示本次解释。'
+            : '本地卡片未能读取。这里先显示本次解释。';
+        }
         if (!active()) return;
         if (card) {
           update(pin, { lookup: { ...target, meaning: card.meaning, note: card.context, kind: card.kind || 'concept', selectionRange, contextual: true, localCard: true },
@@ -1095,7 +1122,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
           return;
         }
       }
-      if (cached) { update(pin, { lookup: complete(cached), lookupStatus: 'done', lookupNotice: localNotice }); return; }
+      if (cached) { update(pin, { lookup: complete(cached), lookupStatus: 'done', lookupNotice: localNotice, saveStatus: localStatus }); return; }
       const result = await processReadingText({ ...(task || { text: requestSource, kind: 'lookup', selection: quote, selectionRange }),
         settingsSnapshot: configuration.settings, signal: controller.signal,
         onPreview: early => { if (active()) update(pin, { lookupPreview: early.lookup }); } });
@@ -1105,7 +1132,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         : { ...result.lookup, ...target, selectionRange, kind: configuration.settings.activeBackend === 'free_translate' ? 'translation' : 'concept' };
       if (!question) pin.lookupCache.set(key, lookup);
       if (pin.lookupCache.size > 30) pin.lookupCache.delete(pin.lookupCache.keys().next().value);
-      update(pin, { lookup: complete(lookup), lookupPreview: null, lookupStatus: 'done', lookupNotice: localNotice });
+      update(pin, { lookup: complete(lookup), lookupPreview: null, lookupStatus: 'done', lookupNotice: localNotice, saveStatus: localStatus });
     } catch (error) {
       if (!active()) return;
       update(pin, { lookupPreview: null, lookupStatus: 'error', lookupNotice: error?.message === 'reading-invalid-output' || error instanceof SyntaxError
@@ -1680,10 +1707,19 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         ...(!lookup.reference && lookup.selectionRange ? { selectionRange: lookup.selectionRange } : {}) };
       update(pin, { saveStatus: 'saving' });
       return saveTermCard(input).then((result) => {
-        if (alive(pin) && pin.lookupSequence === sequence) update(pin, { saveStatus: 'saved', savedCardId: result.card.id });
+        if (alive(pin) && pin.lookupSequence === sequence) {
+          update(pin, { saveStatus: 'saved', savedCardId: result.card.id,
+            lookupNotice: result.existing ? '这处已有卡片，原来的解释和笔记都已保留。' : '' });
+        }
         return true;
-      }).catch(() => {
-        if (alive(pin) && pin.lookupSequence === sequence) update(pin, { saveStatus: 'error', lookupNotice: '卡片未能保存到本地，请重试。' });
+      }).catch(error => {
+        if (alive(pin) && pin.lookupSequence === sequence) {
+          update(pin, error?.message === 'card-not-downloaded'
+            ? { saveStatus: 'deferred', lookupNotice: '为免重复保存，请先从卡片盒下载旧卡，再重试。' }
+            : error?.message === 'card-status-unavailable'
+            ? { saveStatus: 'inaccessible', lookupNotice: '有旧卡暂时无法读取。请到卡片盒检查原文件，再重试保存。' }
+            : { saveStatus: 'error', lookupNotice: '卡片未能保存到本地，请重试。' });
+        }
         return false;
       });
     }
@@ -1887,7 +1923,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   }
   return { capture, cancelCapture, openText, openImage, openReferences, showLatest, invalidateProcessing, clear,
     openSelection: text => openText(text, true),
-    dispose() { disposed = true; clear(); ipcMain.removeHandler('reading-pin:action'); },
+    dispose() { disposed = true; referenceReader.dispose(); clear(); ipcMain.removeHandler('reading-pin:action'); },
   };
 }
 

@@ -682,7 +682,12 @@ function render(next) {
     byId('lookup-settings').textContent = state.lookupStatus === 'error' ? '打开设置' : '配置模型，获取概念与上下文解释';
     byId('save-term').disabled = state.lookupStatus !== 'done' || state.saveStatus === 'saving' || !lookup?.meaning;
     byId('save-term').parentElement.hidden = clarification || Boolean(lookup?.reference && (!lookup.meaning || !lookup.referenceSource));
-    byId('save-term').textContent = state.saveStatus === 'saving' ? '正在保存…' : state.saveStatus === 'saved' ? '打开卡片' : lookup?.reference ? '存为知识卡片' : '存为卡片';
+    const blocked = ['pending', 'deferred', 'inaccessible'].includes(state.saveStatus);
+    byId('pending-library').hidden = !blocked;
+    byId('pending-library').textContent = state.saveStatus === 'inaccessible' ? '检查卡片盒' : '去卡片盒下载';
+    byId('save-note').hidden = blocked;
+    byId('save-term').textContent = state.saveStatus === 'saving' ? '正在保存…' : state.saveStatus === 'saved' ? '打开卡片'
+      : state.saveStatus === 'deferred' ? '重试保存' : lookup?.reference ? '存为知识卡片' : '存为卡片';
     byId('save-note').textContent = state.saveStatus === 'saved' ? '已保存在本地' : state.saveStatus === 'error' ? '保存失败，可重试' : lookup?.reference ? '保留为长期知识' : '保留解释与这段原文';
   }
   scheduleReadingFit();
@@ -791,6 +796,7 @@ byId('lookup-back').onclick = returnToComparison;
 byId('clarify-compare').onclick = () => compareClarification(byId('clarify-source').hidden);
 byId('save-term').onclick = () => act(state?.saveStatus === 'saved' ? 'library' : 'save-term');
 byId('library').onclick = () => act('library');
+byId('pending-library').onclick = byId('library').onclick;
 function clearSelection() {
   window.getSelection()?.removeAllRanges();
   selected = null;

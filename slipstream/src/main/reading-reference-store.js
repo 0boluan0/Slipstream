@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { requireLocalFile } = require('./document-availability');
 const { referenceCandidateKey, referenceOccurrences, referenceSymbol } = require('./reading-references');
 
 const bounded = (value, limit) => typeof value === 'string' && value.length <= limit;
@@ -35,42 +36,68 @@ function validateEntry(input) {
   }
 }
 
-function createReadingReferenceStore(directory) {
+function createReadingReferenceStore(directory, inspect) {
   const file = path.join(directory, 'references.json');
   let writes = Promise.resolve();
-  async function read() {
+  async function contents({ download = false } = {}) {
+    let present = false;
     try {
       if ((await fs.lstat(directory)).isSymbolicLink()) throw new Error('reference-unsafe-directory');
       const stat = await fs.lstat(file);
+      present = true;
       if (!stat.isFile() || stat.size > 32 * 1024 * 1024) throw new Error('reference-invalid-file');
-      const data = JSON.parse(await fs.readFile(file, 'utf8'));
-      if (data.version !== 1 || !Array.isArray(data.papers) || (data.activePaperId !== null && !validId(data.activePaperId))) throw new Error('reference-invalid-file');
-      const ids = new Set();
-      const sources = new Set();
-      for (const paper of data.papers) {
-        if (!validId(paper.id) || ids.has(paper.id) || !bounded(paper.title, 120) || !paper.title.trim()
-          || !Array.isArray(paper.entries) || (paper.sourceKey !== undefined && !validSourceKey(paper.sourceKey))
-          || (paper.sourceKey && sources.has(paper.sourceKey))) throw new Error('reference-invalid-file');
-        ids.add(paper.id);
-        if (paper.sourceKey) sources.add(paper.sourceKey);
-        const entries = new Set();
-        for (const entry of paper.entries) {
-          validateEntry(entry);
-          if (!validId(entry.id) || entries.has(entry.id) || !Number.isSafeInteger(entry.revision)) throw new Error('reference-invalid-file');
-          entries.add(entry.id);
-          if (entry.origin === 'excerpt') entry.symbol = referenceSymbol(entry.symbol);
-        }
-      }
-      if (data.activePaperId && !ids.has(data.activePaperId)) throw new Error('reference-invalid-file');
-      return data;
+      await requireLocalFile(inspect, file, 'reference', download);
+      return await fs.readFile(file);
     } catch (error) {
-      if (error.code === 'ENOENT') return { version: 1, activePaperId: null, papers: [] };
-      throw error;
+      if (error.code === 'EDEADLK') throw new Error('reference-not-downloaded');
+      if (error.code !== 'ENOENT') throw error;
+      if (present) throw new Error('reference-conflict');
+      return null;
+    }
+  }
+  function decode(bytes) {
+    if (bytes === null) return { version: 1, activePaperId: null, papers: [] };
+    const data = JSON.parse(bytes.toString('utf8'));
+    if (data.version !== 1 || !Array.isArray(data.papers) || (data.activePaperId !== null && !validId(data.activePaperId))) throw new Error('reference-invalid-file');
+    const ids = new Set();
+    const sources = new Set();
+    for (const paper of data.papers) {
+      if (!validId(paper.id) || ids.has(paper.id) || !bounded(paper.title, 120) || !paper.title.trim()
+        || !Array.isArray(paper.entries) || (paper.sourceKey !== undefined && !validSourceKey(paper.sourceKey))
+        || (paper.sourceKey && sources.has(paper.sourceKey))) throw new Error('reference-invalid-file');
+      ids.add(paper.id);
+      if (paper.sourceKey) sources.add(paper.sourceKey);
+      const entries = new Set();
+      for (const entry of paper.entries) {
+        validateEntry(entry);
+        if (!validId(entry.id) || entries.has(entry.id) || !Number.isSafeInteger(entry.revision)) throw new Error('reference-invalid-file');
+        entries.add(entry.id);
+        if (entry.origin === 'excerpt') entry.symbol = referenceSymbol(entry.symbol);
+      }
+    }
+    if (data.activePaperId && !ids.has(data.activePaperId)) throw new Error('reference-invalid-file');
+    return data;
+  }
+  async function read(options) {
+    return decode(await contents(options));
+  }
+  async function installFirstFile(temporary) {
+    // An independent first save must not replace an item that arrived mid-write.
+    try { await fs.link(temporary, file); }
+    catch (error) {
+      if (error.code === 'EEXIST') throw new Error('reference-conflict');
+      if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV'].includes(error.code)) throw error;
+      try { await fs.copyFile(temporary, file, fs.constants.COPYFILE_EXCL); }
+      catch (failure) {
+        if (failure.code === 'EEXIST') throw new Error('reference-conflict');
+        throw failure;
+      }
     }
   }
   function mutate(operation) {
     const next = writes.then(async () => {
-      const data = await read();
+      const original = await contents();
+      const data = decode(original);
       const result = operation(data);
       const text = JSON.stringify(data, null, 2) + '\n';
       if (Buffer.byteLength(text) > 32 * 1024 * 1024) throw new Error('reference-store-full');
@@ -79,7 +106,12 @@ function createReadingReferenceStore(directory) {
       const temporary = path.join(directory, `.${randomUUID()}.tmp`);
       try {
         await fs.writeFile(temporary, text, { flag: 'wx', mode: 0o600 });
-        await fs.rename(temporary, file);
+        if (original === null) await installFirstFile(temporary);
+        else {
+          const current = await contents();
+          if (!current?.equals(original)) throw new Error('reference-conflict');
+          await fs.rename(temporary, file);
+        }
       } finally { await fs.unlink(temporary).catch(() => {}); }
       return result;
     });

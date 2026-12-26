@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { documentStates, requireLocalFile } = require('./document-availability');
 const { normalizeSelection: normalize, validatedSelectionRange, repeatedSelection } = require('./reading-selection');
 
 const ID = /^[a-f0-9-]{36}$/u;
@@ -52,7 +53,7 @@ function matchingCard(card, input) {
     && card.selectionRange?.end === input.selectionRange?.end;
 }
 
-function createTermCardStore(directory) {
+function createTermCardStore(directory, inspect) {
   let writes = Promise.resolve();
   const serialized = (operation) => {
     const next = writes.then(operation, operation);
@@ -63,45 +64,78 @@ function createTermCardStore(directory) {
     await fs.mkdir(directory, { recursive: true, mode: 0o700 });
     if ((await fs.lstat(directory)).isSymbolicLink()) throw new Error('card-unsafe-directory');
   }
-  async function list() {
+  async function inventory(download) {
     await ensureDirectory();
-    const files = await fs.readdir(directory, { withFileTypes: true });
+    const files = (await fs.readdir(directory, { withFileTypes: true }))
+      .filter(entry => entry.isFile() && entry.name.endsWith('.md'));
+    const states = await documentStates(inspect, files.map(file => path.join(directory, file.name)), download);
+    const requested = states.filter(state => state === 'requested').length;
+    const deferred = requested + states.filter(state => state === 'deferred').length;
+    return { files, states, deferred, requested };
+  }
+  async function availability(download = false) {
+    const { deferred, requested } = await inventory(download);
+    return { deferred, requested };
+  }
+  async function list() {
+    const snapshot = await inventory(false);
+    const { files, states } = snapshot;
     const cards = [];
-    let unreadable = 0;
-    for (const file of files) {
-      if (!file.isFile() || !file.name.endsWith('.md')) continue;
+    const seen = new Set();
+    let unreadable = 0, deferred = snapshot.deferred, inaccessible = false;
+    for (const [index, file] of files.entries()) {
+      if (states[index] === 'unavailable') { unreadable++; inaccessible = true; continue; }
+      if (states[index] !== 'local') continue;
       try {
         const filePath = path.join(directory, file.name);
-        if ((await fs.stat(filePath)).size > 512000) throw new Error('card-too-large');
+        const info = await fs.lstat(filePath);
+        if (!info.isFile() || info.size > 512000) throw new Error('card-invalid-file');
         const card = decodeCard(await fs.readFile(filePath, 'utf8'));
-        if (cards.some((other) => other.id === card.id)) throw new Error('card-duplicate-id');
+        if (seen.has(card.id)) throw new Error('card-duplicate-id');
+        seen.add(card.id);
         cards.push({ ...card, fileName: file.name });
-      } catch { unreadable += 1; }
+      } catch (error) {
+        if (error.code === 'EDEADLK') deferred++;
+        else {
+          unreadable++;
+          // A failed file operation may hide an existing match. Ordinary
+          // non-card Markdown in the same folder must not block new saves.
+          if (error.code) inaccessible = true;
+        }
+      }
     }
     cards.sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
-    return { cards, unreadable, directory };
+    return { cards, unreadable, directory, ...(deferred ? { deferred } : {}), ...(inaccessible ? { inaccessible } : {}) };
+  }
+  async function checkRevision(destination, expectedRevision) {
+    if (!(await fs.lstat(destination)).isFile()) throw new Error('card-unsafe-file');
+    await requireLocalFile(inspect, destination, 'card');
+    if (revision(await fs.readFile(destination, 'utf8')) !== expectedRevision) throw new Error('card-conflict');
   }
   async function write(card, fileName, expectedRevision) {
     const destination = path.join(directory, fileName);
-    if (expectedRevision) {
-      if ((await fs.lstat(destination)).isSymbolicLink()) throw new Error('card-unsafe-file');
-      if (revision(await fs.readFile(destination, 'utf8')) !== expectedRevision) throw new Error('card-conflict');
+    if (expectedRevision) await checkRevision(destination, expectedRevision);
+    const references = [];
+    if (card.links.length) {
+      const { cards, deferred } = await list();
+      references.push(...cards.filter(entry => card.links.includes(entry.id)));
+      if (references.length !== card.links.length) throw new Error(deferred ? 'card-not-downloaded' : 'card-not-found');
     }
-    const references = card.links.length ? (await list()).cards.filter((entry) => card.links.includes(entry.id)) : [];
     const text = encodeCard({ ...card, references });
     const temporary = path.join(directory, `.${crypto.randomUUID()}.tmp`);
     try {
       await fs.writeFile(temporary, text, { flag: 'wx', mode: 0o600 });
       // An external editor may have saved while this write was being prepared.
-      if (expectedRevision && revision(await fs.readFile(destination, 'utf8')) !== expectedRevision) throw new Error('card-conflict');
+      if (expectedRevision) await checkRevision(destination, expectedRevision);
       await fs.rename(temporary, destination);
     } finally { await fs.unlink(temporary).catch(() => {}); }
     return { ...card, fileName, revision: revision(text) };
   }
   async function find(id) {
     if (!ID.test(id)) throw new Error('card-invalid-id');
-    const card = (await list()).cards.find((entry) => entry.id === id);
-    if (!card) throw new Error('card-not-found');
+    const { cards, deferred } = await list();
+    const card = cards.find((entry) => entry.id === id);
+    if (!card) throw new Error(deferred ? 'card-not-downloaded' : 'card-not-found');
     return card;
   }
   async function findMatching(input) {
@@ -109,7 +143,11 @@ function createTermCardStore(directory) {
       || !['concept', 'translation'].includes(input.kind)) throw new Error('card-invalid-input');
     if (input.selectionRange !== undefined && !validatedSelectionRange(input.source, input.term, input.selectionRange)) throw new Error('card-invalid-input');
     if (!input.selectionRange && repeatedSelection(input.source, input.term)) return undefined;
-    return (await list()).cards.find((card) => matchingCard(card, input));
+    const { cards, deferred, inaccessible } = await list();
+    const found = cards.find((card) => matchingCard(card, input));
+    if (!found && deferred) throw new Error('card-not-downloaded');
+    if (!found && inaccessible) throw new Error('card-status-unavailable');
+    return found;
   }
   function save(input) {
     return serialized(async () => {
@@ -121,9 +159,11 @@ function createTermCardStore(directory) {
       const selectionRange = range && repeatedSelection(input.source, input.term) ? range : undefined;
       // Markdown source sections trim outer whitespace; never persist offsets that would shift on reload.
       if (selectionRange && input.source !== input.source.trim()) throw new Error('card-invalid-input');
-      const { cards } = await list();
+      const { cards, deferred, inaccessible } = await list();
       const existing = cards.find((card) => matchingCard(card, { ...input, selectionRange }));
       if (existing) return { card: existing, existing: true };
+      if (deferred) throw new Error('card-not-downloaded');
+      if (inaccessible) throw new Error('card-status-unavailable');
       const now = new Date().toISOString();
       const card = { id: crypto.randomUUID(), term: input.term, label: input.label,
         meaning: input.meaning, context: input.context, source: input.source, notes: '',
@@ -141,8 +181,6 @@ function createTermCardStore(directory) {
         || !bounded(input.context, 4000) || !bounded(input.notes, 20000)
         || !Array.isArray(input.links) || input.links.length > 100
         || input.links.some((link) => !ID.test(link) || link === id)) throw new Error('card-invalid-input');
-      const ids = new Set((await list()).cards.map((entry) => entry.id));
-      if (input.links.some((link) => !ids.has(link))) throw new Error('card-not-found');
       return write({ ...card, label: input.label, meaning: input.meaning, context: input.context,
         notes: input.notes, links: [...new Set(input.links)], updated: new Date().toISOString() }, card.fileName, expectedRevision);
     });
@@ -153,7 +191,7 @@ function createTermCardStore(directory) {
     if ((await fs.lstat(file)).isSymbolicLink()) throw new Error('card-unsafe-file');
     return file;
   }
-  return { list, save, edit, filePath, findMatching, directory };
+  return { list, availability, save, edit, filePath, findMatching, directory };
 }
 
 module.exports = { createTermCardStore, encodeCard, decodeCard };

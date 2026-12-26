@@ -55,8 +55,8 @@ function createReadingDocuments({ cards, references, profile, revision }) {
     references: {
       ...references,
       allowAutomaticRead: papers.active,
-      async read() {
-        const data = await references.read();
+      async read(options) {
+        const data = await references.read(options);
         papers.enable();
         return data;
       },

@@ -66,6 +66,10 @@
     </section>
     <section id="reference-content" aria-label="本文速查" hidden>
       <div class="reference-intro"><h2>本文速查</h2><p class="muted">记住本文的符号与约定，下次接着读。</p></div>
+      <div id="pending-references" hidden>
+        <p id="reference-availability" role="status"></p>
+        <button id="download-references" class="primary" type="button">下载到本机</button>
+      </div>
       <div id="reference-welcome"><p class="muted">为正在读的论文或章节开一份速查。同一文档的截图可以继续使用。</p><button id="paper-create" class="primary">新建阅读</button></div>
       <div id="reference-paper-tools" hidden>
         <div class="reference-title-row"><label for="paper-title" class="sr-only">阅读名称</label><input id="paper-title" maxlength="120" placeholder="给这篇阅读起个名字"><button id="paper-rename">改名</button></div>
@@ -85,6 +89,7 @@
       <label for="reference-meaning">在本文里的意思</label><textarea id="reference-meaning" maxlength="1500" required placeholder="例如：第 i 个样本的特征向量"></textarea>
       <details id="reference-editor-details"><summary>适用位置与原文依据</summary><label for="reference-scope">适用位置（选填）</label><input id="reference-scope" maxlength="160" placeholder="例如：第 3 节；实验部分"><label for="reference-evidence">原文依据（选填）</label><textarea id="reference-evidence" maxlength="3000" placeholder="粘贴定义所在的原句"></textarea></details>
       <div id="reference-editor-preview"></div>
+      <p id="reference-newer" role="status" hidden></p>
       <div class="reference-tools"><button id="reference-editor-save" class="primary" type="submit">留下</button><button id="reference-editor-cancel" type="button">取消</button></div>
     </form>
     <p id="reference-notice" role="status" hidden></p><button id="paper-undo" class="text-button" hidden>撤销删除</button><button id="reference-refresh" class="text-button" hidden>刷新本文资料</button>
@@ -152,7 +157,11 @@
     </div>
     <button id="lookup-retry" hidden>重试这一处</button><button id="lookup-settings" class="text-button" hidden>配置模型，获取概念与上下文解释</button>
     <div id="lookup-references"></div><button id="reference-from-lookup" class="text-button" hidden>记入本文速查</button>
-    <div class="term-save-row"><span id="save-note" class="muted">保留解释与这段原文</span><button id="save-term">存为卡片</button></div>
+    <div class="term-save-row">
+      <span id="save-note" class="muted">保留解释与这段原文</span>
+      <button id="pending-library" class="text-button" hidden>去卡片盒下载</button>
+      <button id="save-term">存为卡片</button>
+    </div>
   </aside>
   <footer>
     <span id="status" role="status" aria-live="polite">正在本机识别…</span>

@@ -25,6 +25,12 @@ app.whenReady().then(async () => {
   service = require(path.join(resources, 'app.asar', 'src/main/ocr-service.js'));
   const pkg = require(path.join(resources, 'app.asar/package.json'));
   assert.equal(pkg.version, require('../package.json').version);
+  if (process.platform === 'darwin' && pkg.slipstreamNext) {
+    assert.equal(pkg.slipstreamDocumentAvailability, true);
+    const inspect = require(path.join(resources, 'scripts', 'reading-documents.node'));
+    const files = [path.join(resources, '..', 'Info.plist'), resources, path.join(work, 'missing.md')];
+    assert.deepEqual(await inspect(files, false), ['local', 'unavailable', 'unavailable']);
+  }
   const cases = [];
   for (const { name, file } of await createFormulaFixtures(work)) {
     const started = Date.now();

@@ -6,30 +6,43 @@ let current = null;
 let dirty = false;
 let links = [];
 let saving = false;
+let reviewing = false;
+const editableFields = ['label', 'meaning', 'context', 'notes'];
 let loadSequence = 0;
+let deferred = 0;
+let downloadUntil = 0;
+let checkTimer;
+let checkSequence = 0;
 
-function message(text = '') {
+function message(text = '', needsDownload = false, conflict = false) {
   byId('message').textContent = text;
   byId('message').hidden = !text;
-  byId('discard').hidden = !text || !dirty;
+  byId('message').toggleAttribute('data-waiting', needsDownload);
+  byId('discard').hidden = !text || !dirty || needsDownload;
+  byId('recovery-actions').hidden = byId('discard').hidden;
+  byId('compare-card').hidden = !conflict;
 }
 async function act(action, payload) {
   try {
     const result = await window.termLibrary.act(action, payload);
-    if (result?.error) { message(result.error); return null; }
+    if (result?.error) {
+      message(result.error, result.deferred, result.conflict);
+      if (result.deferred && action === 'edit') void checkAvailable(false);
+      return null;
+    }
     return result;
   } catch { message('暂时无法读取本地卡片，请重试。'); return null; }
 }
 function markDirty() {
   loadSequence += 1;
   dirty = true;
-  byId('save').disabled = saving;
+  byId('save').disabled = saving || reviewing;
   byId('edit-status').textContent = '有未保存的修改';
 }
 function setEditing(editing) {
   byId('card').classList.toggle('read-mode', !editing);
   byId('edit').textContent = editing ? '结束编辑' : '编辑卡片';
-  for (const field of ['label', 'meaning', 'context', 'notes']) {
+  for (const field of editableFields) {
     window.renderReadingMath(byId(`${field}-reading`), current?.[field] || (field === 'notes' ? '写下自己的理解，让这个概念成为你的知识。' : ''));
   }
 }
@@ -37,7 +50,7 @@ function renderList() {
   const query = byId('search').value.trim().toLowerCase();
   const filtered = cards.filter((card) => [card.term, card.label, card.meaning, card.context, card.notes]
     .some((value) => value.toLowerCase().includes(query)));
-  byId('count').textContent = String(cards.length);
+  byId('count').textContent = (deferred ? '本机 ' : '') + cards.length;
   byId('card-list').replaceChildren();
   for (const card of filtered) {
     const button = document.createElement('button');
@@ -55,7 +68,7 @@ function renderList() {
   if (!filtered.length) {
     const empty = document.createElement('p');
     empty.className = 'muted';
-    empty.textContent = cards.length ? '没有匹配的卡片。' : '还没有保存的卡片。';
+    empty.textContent = cards.length ? '没有匹配的卡片。' : deferred ? '等待卡片下载。' : '还没有保存的卡片。';
     byId('card-list').append(empty);
   }
 }
@@ -85,14 +98,15 @@ function selectCard(id) {
   loadSequence += 1;
   if (dirty) { message('先保存当前修改，再切换卡片。'); return; }
   current = cards.find((card) => card.id === id) || cards[0] || null;
-  byId('empty').hidden = Boolean(current);
+  byId('empty').hidden = Boolean(current) || deferred > 0;
+  byId('pending-empty').hidden = Boolean(current) || !deferred;
   byId('card').hidden = !current;
   renderList();
   if (!current) return;
   byId('term').textContent = current.term;
   byId('card-kind').textContent = current.kind === 'concept' ? '概念卡片' : '词句翻译卡片';
   byId('date').textContent = `保存于 ${new Date(current.created).toLocaleDateString('zh-CN')} · Markdown`;
-  for (const field of ['label', 'meaning', 'context', 'notes']) byId(field).value = current[field];
+  for (const field of editableFields) byId(field).value = current[field];
   window.renderReadingMath(byId('source'), current.source);
   links = [...current.links];
   renderConnections();
@@ -106,9 +120,49 @@ function selectCard(id) {
     workspace.scrollTop = main.offsetTop - workspace.offsetTop;
   }
 }
-async function load(id) {
+function showAvailability(count, failed = false) {
+  deferred = count || 0;
+  byId('pending-cards').hidden = !deferred;
+  if (!deferred) {
+    downloadUntil = 0;
+    clearTimeout(checkTimer);
+    if (byId('message').hasAttribute('data-waiting')) message();
+    return;
+  }
+  const waiting = downloadUntil > Date.now();
+  byId('availability').textContent = `还有 ${deferred} 张卡片未下载。` + (failed
+    ? '暂时无法取回，请检查网络或打开本地文件夹。'
+    : waiting ? '已请求下载，可以继续阅读。' : cards.length ? '已在本机的卡片可以照常使用。' : '下载后可以查看和编辑。');
+  byId('download-cards').disabled = waiting;
+  byId('download-cards').textContent = waiting ? '正在等待…' : '下载到本机';
+}
+
+// Poll metadata only after an explicit request. Loading the newly available
+// list must not replace an editor, its links, or its original disk revision.
+async function checkAvailable(download, delay = 1000) {
+  clearTimeout(checkTimer);
+  const sequence = ++checkSequence;
+  byId('download-cards').disabled = true;
+  const result = await act(download ? 'download' : 'availability');
+  if (sequence !== checkSequence) return;
+  if (!result) {
+    downloadUntil = 0;
+    showAvailability(deferred, true);
+    return;
+  }
+  if (download && result.requested) downloadUntil = Date.now() + 240000;
+  if (result.deferred !== deferred) await load(undefined, true);
+  if (sequence !== checkSequence) return;
+  const waiting = Date.now() < downloadUntil;
+  showAvailability(deferred, !waiting && (download || downloadUntil > 0));
+  if (deferred && waiting) {
+    checkTimer = setTimeout(() => checkAvailable(false, Math.min(delay * 2, 10000)), delay);
+  }
+}
+
+async function load(id, background = false) {
   const sequence = ++loadSequence;
-  if (dirty) { message('有未保存的修改。先保存，再重新载入卡片。'); return; }
+  if (dirty && !background) { message('有未保存的修改。先保存，再重新载入卡片。'); return; }
   let result;
   try { result = await window.termLibrary.act('list'); }
   catch {
@@ -119,12 +173,68 @@ async function load(id) {
   if (result?.error) { message(result.error); return; }
   if (!result) return;
   cards = result.cards;
+  showAvailability(result.deferred);
+  if (background && current && (saving || dirty || !byId('card').classList.contains('read-mode')
+      || cards.some(card => card.id === current.id && card.revision === current.revision))) {
+    const link = byId('connect').value;
+    renderList();
+    renderConnections();
+    if (link) byId('connect').value = link;
+    return;
+  }
   message(result.unreadable ? `${result.unreadable} 个 Markdown 文件无法读取。原文件已保留，可在本地文件夹检查。` : '');
   selectCard(id || current?.id || result.selectedId);
 }
-for (const field of ['label', 'meaning', 'context', 'notes']) byId(field).oninput = markDirty;
+function draft() {
+  const values = Object.fromEntries(editableFields.map(field => [field, byId(field).value]));
+  return { ...values, links: [...links] };
+}
+function hasChanges(snapshot) {
+  return editableFields.some(field => byId(field).value !== snapshot[field])
+    || JSON.stringify(links) !== JSON.stringify(snapshot.links);
+}
+byId('compare-card').onclick = async () => {
+  if (!current || !dirty || reviewing || saving) return;
+  const original = current;
+  reviewing = true;
+  byId('save').disabled = byId('discard').disabled = byId('compare-card').disabled = true;
+  try {
+    const snapshot = await act('list');
+    if (!snapshot || original !== current || !dirty) return;
+    const latest = snapshot.cards.find(card => card.id === original.id);
+    if (!latest) {
+      message('暂时找不到这张卡片。请检查原文件，你的输入还在。', snapshot.deferred);
+      if (snapshot.deferred) void checkAvailable(false);
+      return;
+    }
+    if (['source', 'term', 'kind'].some(field => latest[field] !== original[field])
+        || JSON.stringify(latest.selectionRange) !== JSON.stringify(original.selectionRange)) {
+      message('原文或选区在别处改过，无法安全合并。请先复制要保留的输入，再重新载入。');
+      return;
+    }
+    const merged = await window.reviewCardChanges(original, draft(), latest);
+    if (!merged || current !== original) return;
+    loadSequence++;
+    current = latest;
+    cards = snapshot.cards;
+    for (const field of editableFields) byId(field).value = merged[field];
+    links = merged.links;
+    dirty = hasChanges(latest);
+    setEditing(dirty);
+    renderConnections();
+    renderList();
+    message();
+    byId('edit-status').textContent = dirty ? '已合并到草稿，请检查后保存' : '已保存在本地';
+  } finally {
+    reviewing = false;
+    byId('save').disabled = !dirty;
+    byId('discard').disabled = byId('compare-card').disabled = false;
+  }
+};
+for (const field of editableFields) byId(field).oninput = markDirty;
 byId('search').oninput = renderList;
 byId('refresh').onclick = () => load();
+byId('download-cards').onclick = () => checkAvailable(true);
 byId('discard').onclick = () => { dirty = false; byId('save').disabled = true; load(); };
 byId('folder').onclick = () => act('open-folder');
 byId('reveal').onclick = () => current && act('reveal-file', { id: current.id });
@@ -140,12 +250,11 @@ byId('add-link').onclick = () => {
   renderConnections();
 };
 byId('save').onclick = async () => {
-  if (!current || saving || !dirty) return;
+  if (!current || saving || reviewing || !dirty) return;
   saving = true;
   byId('save').disabled = true;
   byId('discard').disabled = true;
-  const changes = Object.fromEntries(['label', 'meaning', 'context', 'notes'].map((field) => [field, byId(field).value]));
-  changes.links = [...links];
+  const changes = draft();
   const result = await act('edit', { id: current.id, changes, revision: current.revision });
   saving = false;
   byId('discard').disabled = false;
@@ -153,8 +262,7 @@ byId('save').onclick = async () => {
   // Preserve edits typed while the disk write was in progress.
   current = result.card;
   cards = cards.map((card) => card.id === current.id ? current : card);
-  dirty = ['label', 'meaning', 'context', 'notes'].some((field) => byId(field).value !== changes[field])
-    || JSON.stringify(links) !== JSON.stringify(changes.links);
+  dirty = hasChanges(changes);
   byId('save').disabled = !dirty;
   byId('edit-status').textContent = dirty ? '有未保存的修改' : '已保存在本地';
   message();

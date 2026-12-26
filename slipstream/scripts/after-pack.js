@@ -57,6 +57,7 @@ exports.default = async function afterPack(context) {
     const { addToPreview, compile } = require('./build-mac-selection');
     addToPreview(plistPath, runtimeScripts);
     compile(path.join(runtimeScripts, 'reading-memory.node'), path.join(__dirname, 'ReadingMemory.m'));
+    compile(path.join(runtimeScripts, 'reading-documents.node'), path.join(__dirname, 'ReadingDocuments.m'));
   }
 
   for (const key of UNUSED_PRIVACY_KEYS) {

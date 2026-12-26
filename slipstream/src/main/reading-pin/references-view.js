@@ -28,6 +28,45 @@ window.readingReferences = (() => {
   };
   const action = (name, payload = {}) => act(name, { paperId: state.paperId, ...payload });
 
+  function editConflict() {
+    if (!editor?.paperId || state.references.availability) return '';
+    if (editor.paperId !== state.paperId) return '原来的阅读已不可用。可以先复制这里的草稿。';
+    if (!editor.id) return '';
+    const current = state.references.paper?.entries.find(entry => entry.id === editor.id);
+    if (current?.revision === editor.revision) return '';
+    const detail = current ? `已有定义在别处更新了。\n${current.symbol} · ${current.meaning}` : '原来的定义已在别处移除。';
+    return detail + '\n可以另存这份草稿，保留原有改动。';
+  }
+
+  function renderAvailability() {
+    const status = state.references.availability;
+    const pending = ['deferred', 'requested', 'retry'].includes(status);
+    const waiting = status === 'requested';
+    const box = $('pending-references');
+    const anchor = editor ? $('reference-editor-save').parentElement : $('reference-welcome');
+    if (box.nextElementSibling !== anchor) anchor.before(box);
+    const wasHidden = box.hidden;
+    box.hidden = !pending || !state.referenceOnly;
+    $('reference-availability').textContent = !pending ? '' : (waiting ? '正在等待云盘下载本文速查。'
+      : status === 'retry' ? '本文速查还没到本机，请检查网络和云盘同步。'
+        : '本文速查还在云端。') + (editor ? '输入已保留，下载后再点「留下」。' : '下载完成后会自动显示。');
+    $('download-references').disabled = waiting;
+    $('download-references').textContent = waiting ? '正在等待…' : '下载到本机';
+    const conflict = editConflict();
+    const missingPaper = editor?.paperId && editor.paperId !== state.paperId;
+    $('reference-newer').textContent = conflict;
+    $('reference-newer').hidden = !conflict;
+    $('reference-editor-save').disabled = busy || Boolean(status || missingPaper);
+    $('reference-editor-save').textContent = conflict && !missingPaper ? '另存一条' : '留下';
+    if (editor && wasHidden && !box.hidden) {
+      // The IPC reply and the window update can arrive in either order.
+      requestAnimationFrame(() => {
+        if (editor && !box.hidden) box.scrollIntoView({ block: 'center' });
+      });
+    }
+    return pending;
+  }
+
   function openEditor(entry = {}) {
     editor = { ...entry, paperId: state.paperId };
     $('paper-select').disabled = true;
@@ -39,13 +78,19 @@ window.readingReferences = (() => {
     $('reference-evidence').value = entry.evidence || '';
     $('reference-editor-details').open = Boolean(entry.evidence || entry.scope);
     previewEditor();
+    renderAvailability();
     $('reference-editor').scrollIntoView({ block: 'nearest' });
     (entry.symbol ? $('reference-meaning') : $('reference-symbol')).focus();
   }
   function previewEditor() {
     math($('reference-editor-preview'), `${symbolText($('reference-symbol').value)}\n${$('reference-meaning').value}`);
   }
-  function closeEditor() { editor = null; $('reference-editor').hidden = true; $('paper-select').disabled = false; }
+  function closeEditor() {
+    editor = null;
+    $('reference-editor').hidden = true;
+    $('paper-select').disabled = Boolean(state.references.availability);
+    renderAvailability();
+  }
 
   function entryNode(entry, candidate = false, lookup = false) {
     const item = node('article', 'reference-entry');
@@ -109,10 +154,12 @@ window.readingReferences = (() => {
       $('paper-select').add(new Option('＋ 新建阅读', '__new__'));
     }
     $('paper-select').value = paper?.id || '';
+    const pending = renderAvailability();
+    $('paper-select').disabled = Boolean(editor || references.availability);
     $('open-references').hidden = only;
-    $('open-references').textContent = paper ? `本文速查 · ${paper.entries.length}` : '本文速查';
+    $('open-references').textContent = pending ? '本文速查 · 待下载' : paper ? `本文速查 · ${paper.entries.length}` : '本文速查';
     $('reference-content').hidden = !only;
-    $('reference-welcome').hidden = Boolean(paper);
+    $('reference-welcome').hidden = Boolean(paper || references.availability);
     $('reference-paper-tools').hidden = !paper;
     if (paperId !== state.paperId) {
       paperId = state.paperId;
@@ -176,7 +223,7 @@ window.readingReferences = (() => {
     if (only) {
       for (const id of ['review', 'reading-content', 'original', 'recovery', 'formula-tools', 'selection-bar', 'lookup-panel']) $(id).hidden = true;
       $('card-label').textContent = state.collapsed ? '双击展开' : '本文速查';
-      $('status').textContent = paper ? `${paper.entries.length} 条 · 本机保存` : '按论文保留';
+      $('status').textContent = pending ? '本文速查待下载' : paper ? `${paper.entries.length} 条 · 本机保存` : '按论文保留';
     }
   }
 
@@ -195,6 +242,11 @@ window.readingReferences = (() => {
     $('reference-from-lookup').onclick = () => action('reference-draft');
     $('reference-extract').onclick = () => action('reference-extract');
     $('reference-refresh').onclick = () => action('reference-refresh');
+    $('download-references').onclick = async () => {
+      $('download-references').disabled = true;
+      try { await action('reference-download'); }
+      finally { $('download-references').disabled = state.references.availability === 'requested'; }
+    };
     $('reference-new').onclick = () => openEditor();
     $('reference-search').oninput = () => render(state);
     $('paper-rename').onclick = () => action('paper-rename', { title: $('paper-title').value });
@@ -220,22 +272,25 @@ window.readingReferences = (() => {
     for (const id of ['reference-symbol', 'reference-meaning']) $(id).oninput = previewEditor;
     $('reference-editor').onsubmit = async (event) => {
       event.preventDefault();
-      if (!editor || busy) return;
+      if (!editor || busy || $('reference-editor-save').disabled) return;
       busy = true;
       $('reference-editor-save').disabled = true;
       const draft = editor;
       const evidence = $('reference-evidence').value.trim();
       try {
+        if (!draft.paperId && !draft.id && state.paperId) draft.paperId = state.paperId;
         if (!draft.paperId) {
           const result = await action('paper-create');
           if (!result) return;
           draft.paperId = state.paperId;
         }
-        const result = await action('reference-save', { paperId: draft.paperId, id: draft.id, revision: draft.revision,
+        const result = await action('reference-save', { paperId: draft.paperId,
+          id: editConflict() ? undefined : draft.id, revision: draft.revision,
           entry: { symbol: $('reference-symbol').value.trim(), meaning: $('reference-meaning').value.trim(),
             scope: $('reference-scope').value.trim(), evidence, source: draft.source || evidence, origin: 'manual' } });
         if (result) closeEditor();
-      } finally { busy = false; $('reference-editor-save').disabled = false; }
+        else if ($('pending-references').hidden && !$('reference-notice').hidden) $('reference-notice').scrollIntoView({ block: 'nearest' });
+      } finally { busy = false; renderAvailability(); }
     };
   }
   return { init, render, symbolText, closeEditor, isEditing: () => Boolean(editor) };

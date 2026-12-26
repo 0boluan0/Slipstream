@@ -32,7 +32,7 @@ function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store }) {
       if (choice === 1) event.preventDefault();
     });
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    const allowed = ['index.html', 'style.css', 'view.js'].map((file) => pathToFileURL(path.join(directory, file)).href);
+    const allowed = ['index.html', 'style.css', 'review.js', 'view.js'].map((file) => pathToFileURL(path.join(directory, file)).href);
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowed.includes(details.url) && !mathAssetUrls.includes(details.url) }));
     window.once('ready-to-show', () => { window?.show(); window?.focus(); });
     window.on('closed', () => { window = null; });
@@ -43,6 +43,9 @@ function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store }) {
       || event.senderFrame.url !== entryUrl) throw new Error('Untrusted term library');
     try {
       if (action === 'list') return { ...await store.list(), selectedId };
+      if (action === 'availability' || action === 'download') {
+        return await store.availability(action === 'download');
+      }
       if (action === 'edit') {
         const card = await store.edit(payload?.id, payload?.changes, payload?.revision);
         return { card };
@@ -58,9 +61,13 @@ function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store }) {
       if (action === 'reveal-file') { shell.showItemInFolder(await store.filePath(payload?.id)); return { success: true }; }
       throw new Error('Unsupported term library action');
     } catch (error) {
-      return { error: error.message === 'card-conflict'
-        ? '这张卡片已在别处修改。你的输入仍保留在这里；重新载入后再决定如何合并。'
-        : '卡片操作没有完成。请检查本地文件夹后重试。' };
+      if (error.message === 'card-not-downloaded') {
+        return { error: '这张卡片或它关联的卡片尚未下载。已保留你的输入，取回卡片后再保存。', deferred: true };
+      }
+      if (error.message === 'card-conflict') {
+        return { error: '这张卡片已在别处修改。你的输入还在，可以对照最新内容。', conflict: true };
+      }
+      return { error: '卡片操作没有完成。请检查本地文件夹后重试。' };
     }
   });
   return { open, dispose() { window?.destroy(); window = null; ipcMain.removeHandler('term-library:action'); } };

@@ -4,6 +4,10 @@
 body.reference-only .toolbar, body.reference-only #processing-info, body.reference-only #copy { display: none; }
 body.reference-only main { padding-top: 15px; }
 .reference-intro { margin-bottom: 15px; }
+#pending-references { background: var(--soft); border-radius: 8px; padding: 14px; margin-bottom: 15px; }
+#reference-availability { line-height: 1.7; margin-bottom: 10px; }
+#reference-editor #pending-references { margin-top: 10px; padding: 10px; }
+#reference-newer { padding: 10px; background: var(--soft); border-radius: 8px; white-space: pre-wrap; line-height: 1.7; overflow-wrap: anywhere; }
 .reference-intro h2 { font-size: 19px; letter-spacing: -.4px; margin-bottom: 4px; }
 #reference-welcome button { margin-top: 14px; }
 input { min-width: 0; width: 100%; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: inherit; }
