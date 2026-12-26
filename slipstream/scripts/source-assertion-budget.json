@@ -1,7 +1,7 @@
 {
   "description": "Per-script count of assertions that inspect product source text. Maintained by scripts/check-source-assertion-budget.mjs; it may only decrease.",
   "baseline": "1629 assertions in 61 scripts at c135033 (v1.4.0)",
-  "total": 1583,
+  "total": 1582,
   "scripts": {
     "check-action-dependencies.mjs": 5,
     "check-action-progress.mjs": 21,
@@ -14,7 +14,7 @@
     "check-clipboard-monitor-collisions.mjs": 17,
     "check-clipboard-monitor-consent.mjs": 33,
     "check-clipboard-monitor-visibility.mjs": 19,
-    "check-clipboard-privacy.mjs": 3,
+    "check-clipboard-privacy.mjs": 2,
     "check-clipboard-quit-safety.mjs": 9,
     "check-clipboard-residue-risk.mjs": 11,
     "check-core-regressions.js": 11,

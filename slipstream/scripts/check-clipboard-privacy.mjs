@@ -517,10 +517,18 @@ assert.doesNotMatch(
   'reset commit must accept only its ticket and never restore legacy clipboard cleanup fields',
 );
 
-// Reading remains legitimate for explicit Option+C capture and optional
-// monitoring. This gate forbids read-to-clear behavior, not those input paths.
-assert.match(mainSource, /clipboard\.readText\(\)/u,
-  'the no-clear contract must not accidentally remove explicit clipboard capture support');
+// Exercise the same entry point as the trusted manual-read handler. Observe
+// every native call, including any unexpected attempt to clear or write.
+const { readManualClipboard } = require('../src/main/reading-image-input');
+for (const input of ['Selected paragraph.', '']) {
+  const calls = [];
+  const device = new Proxy({}, {
+    get: (_target, method) => () => { calls.push(method); return input; },
+  });
+  const result = readManualClipboard(device, { isStoreReady: () => true });
+  assert.deepEqual(result, { text: input, truncated: false, originalLength: input.length });
+  assert.deepEqual(calls, ['readText'], 'explicit text capture must only read once and leave the clipboard intact');
+}
 assert.doesNotMatch(mainSource, /clipboard\.readText\(\)[\s\S]{0,800}?clipboard\s*\.\s*clear\s*\(/u,
   'no clipboard read may feed a conditional cleanup path');
 
