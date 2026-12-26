@@ -12,6 +12,7 @@ let lookupOrigin = null;
 let lookupScrollOrigin = null;
 let lookupRequest = 0;
 let lookupReveal = null;
+let comparisonPosition = null;
 let lastFit = '';
 let fitFrame = 0;
 let copyTimer;
@@ -241,11 +242,16 @@ function compareClarification(open) {
   button.setAttribute('aria-expanded', String(Boolean(segment)));
   button.textContent = segment ? '收起原文' : '对照原文';
   source.hidden = !segment;
+  showReadingStatus();
   if (segment) {
+    source.dataset.segmentId = segment.id;
     window.renderReadingMath(source, segment.source, { imageMath: imageMath(segment) });
     source.scrollTop = byId('lookup-body').scrollTop = byId('lookup-panel').scrollTop = 0;
     if (state.lookup.originalRange) questions.markOriginal(source, state.lookup.originalRange);
-  } else window.renderReadingMath(source, '');
+  } else {
+    delete source.dataset.segmentId;
+    window.renderReadingMath(source, '');
+  }
 }
 
 function requestLookup(selection) {
@@ -254,6 +260,11 @@ function requestLookup(selection) {
     return;
   }
   lookupRequest += 1;
+  if (selection.fromComparison !== undefined) {
+    // On a short card the comparison, answer and page can scroll separately.
+    comparisonPosition = [byId('clarify-source'), byId('lookup-body'), byId('lookup-panel'), document.scrollingElement]
+      .map(element => ({ element, top: element.scrollTop, left: element.scrollLeft }));
+  }
   if (!byId('lookup-panel').contains(document.activeElement)) {
     lookupOrigin = document.activeElement;
     lookupScrollOrigin = { x: window.scrollX, y: window.scrollY,
@@ -283,6 +294,18 @@ async function dismissLookup() {
     window.scrollTo(position.x, position.y);
   }
   if (origin?.isConnected && origin.getClientRects().length) origin.focus({ preventScroll: true });
+}
+
+async function returnToComparison() {
+  if (!state?.canReturnToComparison) return;
+  const request = ++lookupRequest;
+  const position = comparisonPosition;
+  lookupReveal = null;
+  const restored = await act('return-comparison', { revision: state.revision, lookupSequence: state.lookupSequence });
+  if (!restored?.state?.returnedComparison || request !== lookupRequest) return;
+  compareClarification(true);
+  for (const { element, top, left } of position || []) element.scrollTo(left, top);
+  byId('clarify-source').focus({ preventScroll: true });
 }
 
 function renderSegments(segments) {
@@ -440,6 +463,39 @@ function fitReading() {
   act('fit', { revision: state.revision, height: Math.ceil(window.innerHeight - area.clientHeight + content) });
 }
 
+function showReadingStatus() {
+  if (copyTimer || !state) return;
+  const segments = state.segments || [];
+  const single = segments.length === 1;
+  const completed = segments.filter((segment) => segment.status === 'done').length;
+  const labels = {
+    ocr: '正在本机识别…',
+    waiting: '准备翻译…',
+    translating: state.imageReading && !segments.length ? '正在翻译已识别文字…'
+      : single ? '正在翻译…' : `已完成 ${completed} / ${segments.length} 段`,
+    explaining: '正在解释…',
+    review: '等待核对',
+    done: single ? '已完成' : `${segments.length} 段 · 已完成`,
+    partial: single ? '译文未完成，可重试' : '部分段落待重试',
+    error: '需要处理',
+    stopped: '已停止',
+  };
+  if (state.explainSupported && segments.length && !state.lookup && mode !== 'image') {
+    labels.done = mode === 'translation' && !sourceOpen.size
+      ? '选中中文追问 · 展开原文查词' : '划英文查词 · 中英文都能问';
+  }
+  if (state.lookup?.kind === 'clarification' && !byId('clarify-source').hidden) {
+    labels.done = '划选原文可查词或提问';
+  }
+  if (state.imageReading && state.formulaStatus === 'uncertain') labels.done = '请对照截图核对';
+  if (state.captionOnly) {
+    labels.done = '仅依据图注 · 可对照截图';
+    labels.translating = '正在翻译图注…';
+  }
+  byId('status').textContent = state.phase === 'recognizing'
+    ? state.formulaAreas ? '正在核对公式和文字…' : state.imageReading ? '正在读这张截图…' : '正在转写公式…' : labels[state.phase] || '';
+}
+
 function render(next) {
   if (next.rendererRestored) byId('restored').hidden = false;
   questions.render(next, state);
@@ -448,25 +504,17 @@ function render(next) {
     selected = null;
     byId('selection-bar').hidden = true;
   }
+  if (!next.canReturnToComparison) comparisonPosition = null;
+  if (selected?.fromComparison !== undefined && selected.fromComparison !== next.lookupSequence) {
+    selected = null;
+    byId('selection-bar').hidden = true;
+  }
   state = next;
   const segments = state.segments || [];
-  const completed = segments.filter((segment) => segment.status === 'done').length;
   const working = ['ocr', 'waiting', 'translating', 'explaining', 'recognizing'].includes(state.phase);
   // Paragraph counts only help once a card holds more than one paragraph.
   const single = segments.length === 1;
-  const labels = { ocr: '正在本机识别…', waiting: '准备翻译…', translating: state.imageReading && !segments.length ? '正在翻译已识别文字…' : single ? '正在翻译…' : `已完成 ${completed} / ${segments.length} 段`, explaining: '正在解释…', review: '等待核对', done: single ? '已完成' : `${segments.length} 段 · 已完成`, partial: single ? '译文未完成，可重试' : '部分段落待重试', error: '需要处理' };
-  if (state.explainSupported && segments.length && !state.lookup && mode !== 'image') {
-    labels.done = mode === 'translation' && !sourceOpen.size
-      ? '选中中文追问 · 展开原文查词' : '划英文查词 · 中英文都能问';
-  }
-  if (state.imageReading && state.formulaStatus === 'uncertain') labels.done = '请对照截图核对';
-  labels.stopped = '已停止';
-  if (state.captionOnly) {
-    labels.done = '仅依据图注 · 可对照截图';
-    labels.translating = '正在翻译图注…';
-  }
-  if (!copyTimer) byId('status').textContent = state.phase === 'recognizing'
-    ? state.formulaAreas ? '正在核对公式和文字…' : state.imageReading ? '正在读这张截图…' : '正在转写公式…' : labels[state.phase] || '';
+  showReadingStatus();
   byId('card-label').textContent = state.collapsed ? '双击展开' : '阅读';
   document.body.classList.toggle('collapsed', Boolean(state.collapsed));
   byId('collapse').setAttribute('aria-expanded', String(!state.collapsed));
@@ -477,8 +525,7 @@ function render(next) {
   byId('notice').textContent = state.notice || '';
   const uncertainImage = state.imageReading && state.formulaStatus === 'uncertain' && state.phase === 'done';
   const showOriginal = state.imageReading && state.image && mode !== 'image' && ['error', 'stopped'].includes(state.phase);
-  byId('notice-tools').hidden = !uncertainImage && !showOriginal;
-  byId('notice-image').hidden = mode === 'image';
+  byId('notice-image').hidden = mode === 'image' || (!uncertainImage && !showOriginal);
   const canCrop = state.imageReading && state.image && ['done', 'partial', 'error', 'stopped'].includes(state.phase);
   for (const action of document.querySelectorAll('[data-crop-open]')) {
     const stop = state.canStopForCrop && ['stop-crop', 'original-crop'].includes(action.id);
@@ -558,7 +605,7 @@ function render(next) {
     if (state.image) byId(id).src = state.image;
     else byId(id).removeAttribute('src');
   }
-  formulaViewer.render(state, mode, uncertainImage);
+  formulaViewer.render(state, mode);
   byId('correction-reference').hidden = !state.image;
   byId('source-text').textContent = state.sourceText || '';
   byId('edit-source').hidden = !state.canEditSource;
@@ -579,6 +626,7 @@ function render(next) {
   requestAnimationFrame(refreshMathCues);
   const lookup = state.lookup;
   byId('lookup-panel').hidden = !lookup && !state.lookupNotice;
+  byId('lookup-back').hidden = !state.canReturnToComparison;
   if (lookup || state.lookupNotice) {
     if (!previousLookup || previousLookup.quote !== lookup?.quote || previousLookup.segmentId !== lookup?.segmentId
       || previousLookup.question !== lookup?.question || (previousLookup.kind === 'clarification' && lookup?.kind !== 'clarification')) {
@@ -592,6 +640,7 @@ function render(next) {
         || (lookup?.contextual ?? (!lookup?.meaning && state.explainSupported))));
     byId('clarify-compare').hidden = !clarification;
     byId('lookup-panel').toggleAttribute('data-question', clarification && state.lookupStatus !== 'error');
+    byId('lookup-panel').toggleAttribute('data-asked', Boolean(clarification && lookup.question));
     const basis = state.captionOnly ? ' · 仅依据图注' : state.image ? ' · 依据识别文字' : '';
     const composing = state.lookupStatus === 'composing';
     const scope = lookup?.originalRange ? '问选中的英文' : lookup?.quote ? '问选中的中文' : state.captionOnly ? '问这段图注' : single ? '问这一段' : `问第 ${lookup?.segmentId + 1} 段`;
@@ -667,23 +716,32 @@ function captureSelection() {
   }
   const range = selection.getRangeAt(0);
   const element = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement;
-  const paragraph = element?.closest('.source-paragraph, .translation-paragraph');
+  const paragraph = element?.closest('.source-paragraph, .translation-paragraph, #clarify-source');
   if (!paragraph || !paragraph.contains(range.endContainer)) { byId('selection-bar').hidden = true; return; }
+  const comparison = paragraph.id === 'clarify-source';
+  const segmentId = Number(paragraph.dataset.segmentId);
+  const segment = state.segments.find(item => item.id === segmentId);
+  if (!segment || (comparison && (paragraph.hidden || state.lookup?.kind !== 'clarification'
+    || state.lookup.segmentId !== segmentId || paragraph.dataset.mathSource !== segment.source))) {
+    byId('selection-bar').hidden = true;
+    return;
+  }
   const translated = paragraph.classList.contains('translation-paragraph');
-  if (translated && (!state.explainSupported || paragraph.closest('.segment').dataset.status !== 'done')) {
+  if (translated && (!state.explainSupported || segment.status !== 'done')) {
     byId('selection-bar').hidden = true;
     return;
   }
   const sourceSelection = window.readingMathSelection(paragraph, range);
   if (!sourceSelection?.text.trim() || sourceSelection.text.length > 1500) { byId('selection-bar').hidden = true; return; }
   const { start, end, text } = sourceSelection;
-  selected = { segmentId: Number(paragraph.dataset.segmentId), start, end, ...(translated ? { target: 'translation' } : {}) };
+  selected = { segmentId, start, end, ...(translated ? { target: 'translation' } : {}),
+    ...(comparison ? { fromComparison: state.lookupSequence } : {}) };
   byId('selection-preview').lang = translated ? 'zh-CN' : 'en';
   byId('selection-preview').textContent = text;
   byId('lookup-selection').lastChild.textContent = translated ? '讲讲这里' : state.explainSupported ? '解释所选' : '翻译所选';
   byId('ask-selection').setAttribute('aria-label', translated
     ? '问这一处，直接问选中的中文' : '问这一处，直接问选中的英文');
-  byId('ask-selection').hidden = !state.explainSupported || paragraph.closest('.segment').dataset.status !== 'done';
+  byId('ask-selection').hidden = !state.explainSupported || segment.status !== 'done';
   byId('selection-bar').hidden = false;
 }
 
@@ -729,6 +787,7 @@ byId('edit-source').onclick = async () => {
 byId('review-image').onclick = () => setMode('image');
 byId('review-cancel').onclick = async () => { if (await act('cancel-review')) setMode('translation'); };
 byId('lookup-close').onclick = dismissLookup;
+byId('lookup-back').onclick = returnToComparison;
 byId('clarify-compare').onclick = () => compareClarification(byId('clarify-source').hidden);
 byId('save-term').onclick = () => act(state?.saveStatus === 'saved' ? 'library' : 'save-term');
 byId('library').onclick = () => act('library');
@@ -782,8 +841,23 @@ document.querySelectorAll('[role="tab"]').forEach((button) => {
 document.addEventListener('selectionchange', captureSelection);
 window.addEventListener('resize', () => requestAnimationFrame(refreshMathCues));
 document.fonts.ready.then(refreshMathCues);
+function openSelectedQuestion(event) {
+  if (event.repeat && event.target === byId('clarify-question')) {
+    // Holding down the shortcut must not send a previously saved draft.
+    event.preventDefault();
+    return;
+  }
+  if (event.repeat || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey
+    || ![document.body, byId('reading-content'), byId('clarify-source')].includes(event.target)
+    || byId('selection-bar').hidden || byId('ask-selection').hidden) return;
+  captureSelection();
+  if (byId('selection-bar').hidden || byId('ask-selection').hidden) return;
+  event.preventDefault();
+  byId('ask-selection').click();
+}
 document.addEventListener('keydown', (event) => {
   if (event.isComposing || event.defaultPrevented || byId('crop-dialog').open) return;
+  if (event.key === 'Enter') return openSelectedQuestion(event);
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'w') { event.preventDefault(); act('close'); }
   else if (event.key === 'Escape') {
     event.preventDefault();

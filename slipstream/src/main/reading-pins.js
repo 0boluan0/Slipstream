@@ -23,6 +23,7 @@ const { selectionRangeForSegments } = require('./reading-selection');
 const { clockReadings } = require('./reading-times');
 const { resolveCardQuestion } = require('./reading-clarification');
 const { resolveTurn, withReplyOption } = require('./reading-turn');
+const comparison = require('./reading-comparison');
 
 const ENTRY = path.join(__dirname, 'reading-pin', 'index.html');
 const ENTRY_URL = pathToFileURL(ENTRY).href;
@@ -363,6 +364,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const paper = paperFor(pin);
     const entries = paper?.entries || [];
     return { ...pin.view, revision: pin.revision, canEditSource: Boolean(editableSource(pin)), canStopForCrop: canStopForCrop(pin),
+      lookupSequence: pin.lookupSequence, canReturnToComparison: Boolean(comparison.current(pin, generation)),
       segments: deduplicateReadingTerms(pin.view.segments).map((segment) => {
         const seen = new Set();
         const referenceHits = entries.flatMap((entry) => {
@@ -406,6 +408,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (!Object.hasOwn(patch, 'formulaRegions')) pin.view.formulaRegions = [];
     }
     Object.assign(pin.view, patch);
+    if (pin.comparison && (!pin.view.lookup || !comparison.current(pin, generation))) pin.comparison = null;
     const hasLookup = Boolean(pin.view.lookup || pin.view.lookupNotice);
     const clarification = pin.view.lookup?.kind === 'clarification';
     const expandForTerm = hadLookup && hasLookup && wasClarification && !clarification;
@@ -655,6 +658,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         pin.lookupController?.abort();
         pin.lookupSequence += 1;
         pin.lookupCache.clear();
+        pin.comparison = null;
         pin.view.lookup = null;
         pin.view.lookupStatus = '';
         pin.referenceNotice = pin.view.paperId
@@ -672,6 +676,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
           linked.lookupController?.abort();
           linked.lookupSequence += 1;
           linked.lookupCache.clear();
+          linked.comparison = null;
           linked.view.lookup = null;
           linked.view.lookupStatus = '';
           linked.referenceNotice = linked.view.paperId
@@ -1026,6 +1031,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const target = { segmentId: segment.id, quote, ...(clarify ? { kind: 'clarification', question } : {}) };
     if (focus?.original) target.originalRange = { start: focus.start, end: focus.end };
     if (previousTurn) target.previousTurn = previousTurn;
+    pin.comparison = comparison.forRequest(pin, payload, generation);
     pin.lookupEvidence = english ? segment.source : '';
     // Retain only validated coordinates for a possible renderer replacement.
     pin.resumeLookup = { segmentId: segment.id, start: payload.start, end: payload.end,
@@ -1750,6 +1756,23 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       update(pin, { phase: previous.phase, correctionText: null, destination, lookupDestination, explainSupported,
         notice: changed ? (pin.view.sourceText ? '处理服务已改变；后续操作使用当前设置。' : '处理服务已改变，请重新读这张图。') : previous.notice });
       return { state: state(pin) };
+    }
+    if (action === 'return-comparison') {
+      const back = comparison.current(pin, generation);
+      if (!back || payload?.revision !== pin.revision || payload.lookupSequence !== pin.lookupSequence) return false;
+      pin.lookupController?.abort();
+      pin.lookupSequence += 1;
+      pin.comparison = null;
+      pin.lookupEvidence = '';
+      pin.resumeLookup = back.request;
+      // Returning does not attach either answer to a new question. If the
+      // reader opts in again, only this restored exchange may be included.
+      const lookup = withReplyOption(back.lookup, { ...back.request, revision: pin.revision },
+        generation, back.lookup.reply?.local ? 'on_device' : '');
+      if (lookup.reply) lookup.reply.enabled = false;
+      update(pin, { lookup, lookupStatus: back.lookupStatus, lookupDestination: back.lookupDestination,
+        lookupPreview: null, lookupNotice: '', saveStatus: '', savedCardId: null });
+      return { state: { ...state(pin), resumeLookup: pin.resumeLookup, returnedComparison: true } };
     }
     if (action === 'dismiss-lookup') {
       pin.resumeLookup = null;

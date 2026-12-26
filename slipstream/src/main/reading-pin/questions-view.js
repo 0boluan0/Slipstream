@@ -25,6 +25,7 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
     const request = { ...selection };
     delete request.compose;
     delete request.replyTo;
+    delete request.fromComparison;
     lastRequest = request;
     const key = keyFor(request);
     if (request.question) drafts.delete(key);
@@ -64,8 +65,9 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
     if (!lookup && (previous?.lookup || previous?.revision !== state.revision)) {
       lastRequest = null;
       input.value = '';
-    } else if (state.rendererRestored && !previous) {
+    } else if (state.returnedComparison || (state.rendererRestored && !previous)) {
       lastRequest = state.resumeLookup || null;
+      input.value = drafts.get(keyFor(lastRequest)) || '';
     }
     const clarification = lookup?.kind === 'clarification';
     const composing = lookupStatus === 'composing', retry = lookupStatus === 'error';

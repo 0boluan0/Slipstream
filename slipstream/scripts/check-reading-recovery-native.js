@@ -268,11 +268,14 @@ async function checkDirectQuestions() {
   const settings = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' };
   const requests = [];
   let failNext = false;
+  const gate = {};
   pins = createReadingPins({ BrowserWindow: HiddenWindow, ipcMain, screen, getMainWindow: () => null,
+    referenceStore: { read: async () => ({ papers: [], activePaperId: null }) },
     getSettings: () => ({ ...settings }),
     processReadingText: async request => {
       if (request.kind === 'translate') return { translation: '第一间九点开。另一间十点开。', terms: [] };
       requests.push(request);
+      if (gate.pending) return gate.pending;
       if (failNext) { failNext = false; throw new Error('reading-invalid-output'); }
       return { lookup: { meaning: request.previous ? '十点。' : '九点。' } };
     } });
@@ -441,6 +444,7 @@ async function checkDirectQuestions() {
   card.emit('will-resize', {}, card.getBounds());
   card.setContentSize(320, 407);
   await until(() => run('Math.abs(innerWidth - 320) <= 3 && Math.abs(innerHeight - 407) <= 3'), 'manually shortened window');
+  assert(await run('!!document.getElementById("paper-bar").offsetWidth'));
   await click('#clarify-compare');
   assert(await run(`(() => {
     const body = document.getElementById('lookup-body');
@@ -450,9 +454,131 @@ async function checkDirectQuestions() {
       return el.contains(document.elementFromPoint(b.left + b.width / 2, b.bottom - 5));
     };
     return [document.getElementById('lookup-meaning'), document.getElementById('clarify-question'),
-      document.querySelector('#clarify-form button')].every(isVisible);
-  })()`), 'the answer and composer must not cover each other');
+      document.querySelector('#clarify-form button'), document.getElementById('copy'),
+      document.querySelector('#processing-info summary')].every(isVisible);
+  })()`), 'the answer, composer and footer must remain reachable together');
+  await checkComparisonQuestions({ card, run, click, ready, ask, requests, gate });
   console.log('Direct questions passed: no speculative calls, previous answer, retry, recovery, scope and per-request consent.');
+}
+
+async function checkComparisonQuestions({ card, run, click, ready, ask, requests, gate }) {
+  const outer = await state(card);
+  const before = requests.length, previousFocus = requests.at(-1).focus;
+  const excerpt = outer.segments[0].source;
+  assert.equal(await run('document.getElementById("status").textContent'), '划选原文可查词或提问');
+  const originalId = outer.lookup.reply.id;
+  const draft = '接着问原来那一处';
+  await run(`(() => {
+    const field = document.getElementById('clarify-question');
+    field.value = ${JSON.stringify(draft)};
+    field.dispatchEvent(new Event('input'));
+    const node = document.querySelector('#clarify-source mark').firstChild;
+    getSelection().setBaseAndExtent(node, 4, node, 1);
+    document.dispatchEvent(new Event('selectionchange'));
+  })()`);
+  assert(await run('!!document.getElementById("ask-selection").offsetWidth'), 'use the comparison without finding the excerpt again');
+  assert.equal(await run('document.getElementById("selection-preview").textContent'), 'oom',
+    'a selection inside a highlighted word is not an entire formula');
+  const sourceTop = () => run('document.querySelector("#clarify-source mark").getBoundingClientRect().top');
+  await run(`(() => {
+    document.getElementById('lookup-body').scrollTop = 12;
+    const node = document.querySelector('#clarify-source mark').previousSibling;
+    const start = node.textContent.indexOf('room');
+    getSelection().setBaseAndExtent(node, start, node, start + 4);
+    document.dispatchEvent(new Event('selectionchange'));
+  })()`);
+  const position = await sourceTop();
+  await click('#ask-selection');
+  await ready('composing');
+  assert.equal(requests.length, before, 'choosing a new focus does not submit');
+  assert.equal(await run('document.getElementById("clarify-question").value'), '');
+  assert(await run('!!document.getElementById("lookup-back").offsetWidth'));
+  await ask('按这一段的说法，这里说的那间房究竟是几点才开始开放的？');
+  await ready('done');
+  assert(await run(`(() => {
+    const answer = document.getElementById('lookup-meaning');
+    const rect = answer.getBoundingClientRect();
+    return answer.contains(document.elementFromPoint(rect.left + 6, rect.top + 12));
+  })()`), 'a small card must not make readers scroll past their question before seeing the answer');
+  assert.equal(requests.at(-1).focus.start, excerpt.indexOf('room'));
+  assert.equal(requests.at(-1).previous, undefined);
+  assert.equal(requests.at(-1).text, excerpt);
+  await click('#lookup-back');
+  await until(() => run('!!document.getElementById("clarify-source").offsetWidth'), 'return to original comparison');
+  assert(Math.abs(await sourceTop() - position) < 2, 'return to the same line inside the scrolled comparison');
+  const parent = await state(card);
+  assert.equal(parent.lookup.question, outer.lookup.question);
+  assert.equal(parent.lookup.meaning, outer.lookup.meaning);
+  assert.deepEqual(parent.lookup.originalRange, outer.lookup.originalRange);
+  assert.notEqual(parent.lookup.reply.id, originalId);
+  assert.equal(await run('document.getElementById("clarify-question").value'), draft);
+  assert.equal(requests.length, before + 1, 'return is local');
+  assert(!await run('document.getElementById("lookup-back").offsetWidth'));
+  await ask('现在是哪一个？');
+  await ready('done');
+  assert.deepEqual(requests.at(-1).focus, previousFocus, 'the restored question uses the original occurrence');
+  assert.equal(requests.at(-1).previous, undefined, 'do not attach an answer implicitly after returning');
+  const selectFirst = async () => {
+    if (await run('document.getElementById("clarify-source").hidden')) await click('#clarify-compare');
+    await run(`(() => {
+      const source = document.getElementById('clarify-source');
+      source.focus();
+      const node = source.firstChild, start = node.textContent.indexOf('first');
+      getSelection().setBaseAndExtent(node, start, node, start + 5);
+      document.dispatchEvent(new Event('selectionchange'));
+    })()`);
+  };
+  const child = () => run('document.getElementById("lookup-back").offsetWidth > 0');
+  await selectFirst();
+  await click('#lookup-selection');
+  await ready('done');
+  assert.equal(requests.at(-1).selection, 'first');
+  assert(await child(), 'term lookup from a comparison retains a return path');
+  await click('#lookup-back');
+  await until(() => run('!document.getElementById("clarify-source").hidden'), 'restore after lookup');
+  await selectFirst();
+  const enter = (options = {}) => run(`(() => {
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true,
+      ...${JSON.stringify(options)} });
+    document.activeElement.dispatchEvent(event);
+    return event.defaultPrevented;
+  })()`);
+  for (const option of ['shiftKey', 'ctrlKey', 'metaKey', 'altKey', 'isComposing', 'repeat']) {
+    assert.equal(await enter({ [option]: true }), false, 'do not take ' + option);
+  }
+  assert.equal(await enter(), true, 'Return on selected English opens a blank question');
+  await ready('composing');
+  await until(() => run('document.activeElement.id === "clarify-question"'), 'selection shortcut focus');
+  assert.equal((await state(card)).lookup.quote, 'first');
+  assert.equal(requests.length, before + 3);
+  await run('document.activeElement.value = "草稿"');
+  assert(await enter({ repeat: true }), 'holding Return must not send a draft');
+  assert.equal(await enter(), false, 'a new Return in the input still belongs to the form');
+  assert.equal(requests.length, before + 3);
+  const queued = Promise.withResolvers();
+  gate.pending = queued.promise;
+  await ask('请解释这里。');
+  await ready('loading');
+  const active = await state(card);
+  const stale = { revision: active.revision, lookupSequence: active.lookupSequence - 1 };
+  assert.equal(await run(`window.readingPin.act('return-comparison',${JSON.stringify(stale)})`), false);
+  assert(!requests.at(-1).signal.aborted);
+  await click('#lookup-back');
+  await ready('done');
+  assert(requests.at(-1).signal.aborted);
+  gate.pending = null;
+  queued.resolve({ lookup: { meaning: '旧响应' } });
+  await pause(50);
+  assert.equal((await state(card)).lookup.question, '现在是哪一个？');
+  assert(!(await child()));
+  await selectFirst();
+  await click('#ask-selection');
+  await ready('composing');
+  assert(await child());
+  pins.invalidateProcessing();
+  await until(async () => !await child(), 'discard comparison when settings change');
+  assert.equal(requests.length, before + 4);
+  console.log('In-place comparison passed: selection, shortcut, return, drafts and stale replies.');
 }
 
 app.whenReady().then(async () => {

@@ -31,7 +31,7 @@
     <div id="selection-bar" role="group" aria-label="查询所选内容" hidden>
       <span id="selection-preview" lang="en"></span>
       <button id="lookup-selection" class="primary"><img src="./icons/MagnifyingGlass.svg" alt="">解释所选</button>
-      <button id="ask-selection" hidden>问这一处</button>
+      <button id="ask-selection" title="按回车打开提问框" aria-keyshortcuts="Enter" hidden>问这一处</button>
       <button id="clear-selection" class="icon-button" aria-label="取消选择，恢复阅读工具" title="取消选择 · Esc"><img src="./icons/X.svg" alt=""></button>
     </div>
   </div>
@@ -43,9 +43,9 @@
   <main id="scroll-area">
     <div id="restored" role="status" hidden>窗口已恢复。请检查未提交的输入。<button type="button" class="text-button">知道了</button></div>
     <p id="notice" role="alert" hidden></p>
-    <div id="notice-tools" hidden>
+    <div id="notice-tools">
       <button id="formula-reveal" aria-controls="formula-viewer" aria-expanded="false" hidden>放大公式</button>
-      <button id="notice-image">对照截图</button><button id="notice-crop" data-crop-open hidden>在原图重选</button><button id="notice-retake" hidden>重新框选</button>
+      <button id="notice-image" hidden>对照截图</button><button id="notice-crop" data-crop-open hidden>在原图重选</button><button id="notice-retake" hidden>重新框选</button>
       <details id="notice-detail" hidden><summary>查看疑点</summary><p id="notice-issues"></p></details>
     </div>
     <section id="formula-viewer" aria-label="公式原图" hidden>
@@ -125,11 +125,13 @@
     <details id="formula-tools" hidden><summary>公式识别与核对</summary><p id="formula-notice" role="status" class="muted"></p><p class="muted" id="formula-destination">需要重新识别时，可将本次截图交给 DeepSeek 视觉服务。图片只会在点击下方按钮后发送。</p><button id="recognize-formulas">发送截图到 DeepSeek，重新识别</button><p id="formula-unavailable" class="muted" hidden>可以在“校正识别文字”中修改 LaTeX，并实时预览公式。</p></details>
   </main>
   <aside id="lookup-panel" aria-labelledby="lookup-title" hidden>
-    <div class="lookup-heading"><h2 id="lookup-title">术语解释</h2>
+    <div class="lookup-heading">
+      <button id="lookup-back" class="text-button" title="返回刚才的原文对照" aria-label="返回刚才的原文对照" hidden>返回</button>
+      <h2 id="lookup-title">术语解释</h2>
       <button id="clarify-compare" class="text-button" aria-expanded="false" aria-controls="clarify-source" hidden>对照原文</button>
       <button id="lookup-close" class="icon-button" aria-label="收起词句解释"><img src="./icons/X.svg" alt=""></button></div>
     <div id="lookup-body">
-      <blockquote id="clarify-source" lang="en" tabindex="0" hidden></blockquote>
+      <blockquote id="clarify-source" lang="en" tabindex="0" title="划选英文可以查词或提问" hidden></blockquote>
       <p id="clarify-focus" class="muted" hidden></p>
       <blockquote id="lookup-quote" lang="en"></blockquote>
       <div id="lookup-result" aria-live="polite"><p id="lookup-basis" class="muted" hidden></p><p class="lookup-label" id="meaning-label">概念是什么</p><p id="lookup-meaning"></p><p class="lookup-label" id="note-label">放在这段里</p><p id="lookup-note" class="muted"></p><details id="lookup-evidence" hidden><summary>查看相关原文</summary><blockquote id="lookup-evidence-quote" lang="en"></blockquote></details><p id="lookup-notice" role="alert" hidden></p></div>

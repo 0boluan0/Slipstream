@@ -53,7 +53,8 @@ p { margin: 0; }
 .term-chip .term-english { font-family: Georgia, serif; font-size: 12px; }
 #restored { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
 #notice { padding: 11px; border-radius: 7px; background: var(--soft); color: var(--muted); font-size: 12px; line-height: 1.65; margin-bottom: 16px; overflow-wrap: anywhere; }
-#notice:has(+ #notice-tools:not([hidden])) { margin-bottom: 3px; }
+#notice:has(+ #notice-tools > :not([hidden])) { margin-bottom: 3px; }
+#notice-tools:not(:has(> :not([hidden]))) { display: none; }
 #notice-tools { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 10px; margin-bottom: 12px; }
 #notice-tools button, #notice-detail summary { color: var(--accent); font-size: 12px; font-weight: 600; min-height: 28px; padding: 5px 2px; border: 0; }
 #notice-detail { max-width: 100%; }
@@ -114,6 +115,9 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
 #selection-preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--english); font-family: Georgia, serif; }
 #selection-bar button { font-size: 12px; }
 #ask-selection { color: var(--accent); background: var(--soft); }
+@media (min-width: 341px) {
+  #ask-selection::after { content: ' ↵'; }
+}
 #selection-preview:lang(zh-CN) { font-family: inherit; }
 @media (max-width: 340px) {
   #selection-bar { gap: 5px; padding-inline: 9px; }
@@ -127,10 +131,13 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
 }
 #clarify-source :is(mark, .original-math) { color: inherit; background: color-mix(in srgb, var(--accent) 18%, transparent); text-decoration: underline var(--accent); text-underline-offset: 3px; }
 #clarify-focus { overflow-wrap: anywhere; max-height: 3.3em; overflow: auto; margin-bottom: 4px; }
-#lookup-panel { border-top: 1px solid var(--line); background: var(--soft); padding: 10px 22px 17px; max-height: 48vh; overflow: auto; flex-shrink: 0; }
+#lookup-panel { border-top: 1px solid var(--line); background: var(--soft); padding: 10px 22px 17px; max-height: 48vh; overflow: auto; min-height: 0; }
 .lookup-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; position: sticky; top: -10px; z-index: 1; background: var(--soft); }
 #lookup-title { color: var(--muted); font-size: 12px; margin-right: auto; }
-#clarify-compare { font-size: 12px; min-height: 30px; padding: 3px; }
+#clarify-compare, #lookup-back { font-size: 12px; min-height: 30px; padding: 3px; }
+#lookup-back { white-space: nowrap; }
+#lookup-back::before { content: '‹ '; }
+.lookup-heading:has(#lookup-back:not([hidden])) { flex-wrap: wrap; }
 #clarify-source { font: calc(var(--reading-size) - 1px)/1.55 Georgia, serif; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--english); padding: 8px 10px; border-left: 2px solid var(--accent); background: var(--paper); margin: 0 0 10px; max-height: 18vh; overflow: auto; }
 @media (max-width: 214px) { .lookup-heading { flex-wrap: wrap; gap: 2px; position: static; } #clarify-source { max-height: 6em; } }
 #lookup-quote { margin: 0 0 8px; color: var(--accent); font: var(--reading-size)/1.6 Georgia, serif; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -177,7 +184,32 @@ body.collapsed > :not(.titlebar) { display: none !important; }
 /* Keep a short answer and its next action visible as one unit. In a
    manually shortened window prioritise an unobstructed reading area. */
 @media (min-height: 261px) {
+  body:has(#lookup-panel:not([hidden])) main { min-height: clamp(40px, 16vh, 85px); }
   #lookup-panel { max-height: clamp(48vh, 100vh - 238px, 66vh); scroll-padding: 48px 0 95px; }
+}
+@media (min-height: 261px) and (max-height: 540px) {
+  body:has(#lookup-panel:not([hidden])) {
+    & .titlebar { height: 38px; min-height: 38px; padding-block: 3px; }
+    & .toolbar { padding-bottom: 3px; }
+    & #paper-bar { padding-block: 1px; }
+    & main { padding-block: 5px; }
+    & footer { min-height: 36px; padding-block: 2px; }
+  }
+}
+@media (max-height: 540px) {
+  /* Show the answer before repeating the question. A reader who opens the
+     source comparison still sees the English selection first. */
+  #lookup-panel[data-asked] #lookup-body {
+    display: flex;
+    flex-direction: column;
+    & > * { flex: none; min-width: 0; }
+    & #lookup-result { order: -1; margin-bottom: 7px; }
+    & #clarify-source { order: -2; }
+    & #lookup-quote::before { content: '你问 · '; }
+  }
+}
+@media (max-height: 350px) {
+  .lookup-heading { position: static; }
 }
 @media (min-height: 261px) and (max-height: 460px) {
   #lookup-panel { padding-block: 5px 9px; max-height: min(65vh, 100vh - 158px); }

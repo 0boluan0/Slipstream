@@ -11,7 +11,7 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
   const zoom = get('formula-zoom');
   const pan = get('formula-pan');
   let revision, areas, index = 0, zoomed = false, choice = null;
-  let waiting = false, imageTab = false, hasNotice = false;
+  let waiting = false, imageTab = false;
   let drawn = null, origin = null;
 
   function drawNumber(number) {
@@ -64,7 +64,7 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
     const available = areas?.boxes.length && original.naturalWidth === areas.width && original.naturalHeight === areas.height;
     const visible = Boolean(available && (choice ?? (waiting && !imageTab)));
     panel.hidden = !visible;
-    reveal.hidden = !available || !hasNotice || imageTab || visible;
+    reveal.hidden = !available || imageTab || visible;
     fromImage.hidden = !available || !imageTab || visible;
     for (const button of [reveal, fromImage]) button.setAttribute('aria-expanded', String(visible));
     if (!visible) {
@@ -81,7 +81,7 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
     fit();
   }
 
-  function render(state, mode, notice) {
+  function render(state, mode) {
     const next = state.imageReading && state.image && !state.captionOnly && !state.referenceOnly
       && !['review', 'error'].includes(state.phase) ? state.formulaAreas : null;
     if (!next && !areas) return;
@@ -100,7 +100,6 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
     }
     areas = next;
     imageTab = mode === 'image';
-    hasNotice = notice;
     waiting = state.phase === 'recognizing' || (state.phase === 'translating' && !state.segments?.length);
     update();
   }

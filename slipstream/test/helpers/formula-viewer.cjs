@@ -107,6 +107,22 @@ app.whenReady().then(async () => {
   calls[1].onFormulaAreas({ width, height, boxes });
   await until(() => !card.webContents.isLoadingMainFrame() && pixels(0), 'new card');
   await click('formula-next');
+  await until(() => pixels(1), 'next formula during recognition');
+  await click('formula-hide');
+  const canResume = () => run(`(() => {
+    const shown = id => !!document.getElementById(id).offsetWidth;
+    return shown('formula-reveal') && !shown('formula-viewer')
+      && !shown('notice-retake') && !shown('notice-image')
+      && !shown('notice-crop') && shown('stop-crop')
+      && document.activeElement.id === 'formula-reveal';
+  })()`);
+  assert(await canResume(), 'reopen from the current tab during recognition without a new read');
+  calls[1].onTranslationStart();
+  await until(() => run("document.getElementById('status').innerText.includes('翻译')"), 'translation after collapse');
+  assert(await canResume(), 'progress updates preserve the focused button');
+  await click('formula-reveal');
+  await until(() => pixels(1), 'reopen exactly where the reader stopped');
+  assert.equal(calls.length, 2);
   request.resolve(result);
   await until(() => run("!!document.querySelector('.translation-paragraph')"), 'answer');
   assert(await pixels(1), 'a reader inspecting a different formula keeps it open');
