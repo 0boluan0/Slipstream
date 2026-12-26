@@ -26,11 +26,15 @@ function touchesDisplayBoundary(range, previous) {
 
 // Model output enters as text. Only KaTeX may create mathematical markup;
 // external resources and HTML extensions stay disabled.
-window.renderReadingMath = (element, value = '', { append = false } = {}) => {
-  if (element.dataset.mathSource === value) return;
-  const previous = element.dataset.mathSource;
-  const ranges = window.readingMath.mathRanges(value);
+window.renderReadingMath = (element, value = '', { append = false, imageMath = false } = {}) => {
+  const sameMode = element.hasAttribute('data-image-math') === imageMath;
+  if (sameMode && element.dataset.mathSource === value) return;
+  const previous = sameMode ? element.dataset.mathSource : undefined;
+  element.toggleAttribute('data-image-math', imageMath);
+  const ranges = imageMath ? window.readingMath.imageMathRanges(value) : window.readingMath.mathRanges(value);
+  // New prose can turn a provisional unmarked equation back into plain text.
   const continuing = append && previous && value.startsWith(previous)
+    && (!imageMath || !element.querySelector('.math-inline, .math-block') || /[$\\]/u.test(previous))
     && !ranges.some(range => (range.start < previous.length && range.end > previous.length)
       || touchesDisplayBoundary(range, previous));
   element.dataset.mathSource = value;

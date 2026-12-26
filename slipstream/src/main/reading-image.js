@@ -67,7 +67,7 @@ function prepareReadingImage(image, nativeImage) {
 }
 
 function createImageReader(processBackend, { nativeImage = require('electron').nativeImage } = {}) {
-  return async ({ image, settingsSnapshot, withReferences = true, signal, onUsage, onTranslation, onPreview, onResponse, transcribedText, transcribedUncertain = [], onTranscription }) => {
+  return async ({ image, settingsSnapshot, withReferences = true, signal, onUsage, onTranslation, onPreview, onResponse, transcribedText, transcribedUncertain = [], transcribedCaption = false, onTranscription }) => {
     if (!imageReadingAvailable(settingsSnapshot)) throw new Error('reading-image-provider-unavailable');
     validateReadingImage(image);
     if (signal?.aborted) throw new Error('reading-cancelled');
@@ -83,6 +83,8 @@ function createImageReader(processBackend, { nativeImage = require('electron').n
       return raw;
     };
     let value;
+    // The scope comes from local layout analysis, never a provider field.
+    let captionOnly = transcribedText !== undefined && transcribedCaption === true;
     if (transcribedText !== undefined) value = { source: transcribedText, uncertain: transcribedUncertain };
     else {
       const submittedImage = backend === 'on_device' ? image : prepareReadingImage(image, nativeImage);
@@ -93,7 +95,8 @@ function createImageReader(processBackend, { nativeImage = require('electron').n
           : { type: 'image_url', image_url: { url: submittedImage, detail: 'original' } }];
       const raw = await request(settings, backend, settings.activeModel,
         IMAGE_READING_PROMPT, content, 'en', undefined, signal, true,
-        { maxTokens: 8192, retries: 1, timeoutMs: 90000, onUsage });
+        { maxTokens: 8192, retries: 1, timeoutMs: 90000, onUsage,
+          ...(backend === 'on_device' ? { onLocalCaption: () => { captionOnly = true; } } : {}) });
       if (typeof raw !== 'string' || raw.length > 45000) throw new Error('reading-image-invalid-output');
       value = parseReadingJson(raw);
     }
@@ -110,11 +113,12 @@ function createImageReader(processBackend, { nativeImage = require('electron').n
       throw new Error('reading-image-no-text');
     }
     if (firstInvalidMathDelimiter(text) || firstBareFontCommand(text)) throw new Error('reading-image-math-mismatch');
-    if (!value.uncertain.length) onTranscription?.(text);
+    const scope = captionOnly ? { captionOnly: true } : {};
+    if (!value.uncertain.length) onTranscription?.(text, scope);
     if (isMathOnly(text)) return { text, translation: text, uncertain: value.uncertain, terms: [], references: [] };
     const intact = result => !firstInvalidMathDelimiter(result.translation)
       && !firstBareFontCommand(result.translation) && sameMath(text, result.translation);
-    const withSource = result => ({ ...result, text, uncertain: value.uncertain, terms: (result.terms || []).slice(0, 3) });
+    const withSource = result => ({ ...result, ...scope, text, uncertain: value.uncertain, terms: (result.terms || []).slice(0, 3) });
     // Image fidelity and translation are separate requests to the same service.
     // Internal formula agreement is only a display guard, never image verification.
     const result = await createReadingProcessor(request)({ text, kind: 'translate', withTerms: true, preserveMath: true,

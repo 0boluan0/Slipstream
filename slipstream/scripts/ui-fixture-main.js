@@ -10459,6 +10459,7 @@ async function finishUiFixtureRuntimeCheck() {
             writesAfterSettingsClicks === writesBeforeSettingsClicks,
             'A disabled Settings copy action started another clipboard write',
           );
+          window.dispatchEvent(new Event('fixture:reply-guards-checked'));
 
           const retainedNotice = await waitFor(
             () => clipboardSettingsPanel.querySelector(

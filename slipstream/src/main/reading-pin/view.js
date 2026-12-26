@@ -159,6 +159,10 @@ function setMode(next, focus = false) {
   byId('scroll-area').scrollTop = scrollPositions[mode];
 }
 
+function imageMath(segment) {
+  return Boolean(state.imageReading && segment && !segment.code && window.readingMath.needsMathReview(segment.source));
+}
+
 function createSegment(segment) {
   const section = document.createElement('section');
   section.className = 'segment';
@@ -178,15 +182,13 @@ function createSegment(segment) {
   };
   const clarify = document.createElement('button');
   clarify.className = 'clarify-paragraph';
-  clarify.textContent = '讲解这段';
-  clarify.setAttribute('aria-label', `讲解这段，第 ${segment.id + 1} 段`);
   clarify.onclick = () => requestLookup({ target: 'paragraph', segmentId: segment.id });
   tools.append(number, toggle, clarify);
   const source = document.createElement('p');
   source.className = 'source-paragraph';
   source.lang = 'en';
   source.dataset.segmentId = segment.id;
-  window.renderReadingMath(source, segment.source);
+  window.renderReadingMath(source, segment.source, { imageMath: imageMath(segment) });
   const translation = document.createElement('p');
   translation.className = 'translation-paragraph';
   translation.dataset.segmentId = segment.id;
@@ -231,7 +233,7 @@ function compareClarification(open) {
   button.textContent = segment ? '收起原文' : '对照原文';
   source.hidden = !segment;
   if (segment) {
-    window.renderReadingMath(source, segment.source);
+    window.renderReadingMath(source, segment.source, { imageMath: imageMath(segment) });
     source.scrollTop = byId('lookup-panel').scrollTop = 0;
   } else window.renderReadingMath(source, '');
 }
@@ -290,6 +292,11 @@ function renderSegments(segments) {
     node.toggle.hidden = mode === 'parallel' || Boolean(segment.sourceVisible);
     // A paragraph number only helps when the card holds more than one.
     node.number.hidden = segments.length < 2;
+    const explainLabel = state.captionOnly ? '讲解图注' : '讲解这段';
+    if (node.clarify.textContent !== explainLabel) {
+      node.clarify.textContent = explainLabel;
+      node.clarify.setAttribute('aria-label', state.captionOnly ? explainLabel : `讲解这段，第 ${segment.id + 1} 段`);
+    }
     node.clarify.hidden = !state.explainSupported || segment.status !== 'done' || !segment.translation;
     node.clarify.setAttribute('aria-pressed', String(state.lookup?.kind === 'clarification'
       && !state.lookup.quote && state.lookup.segmentId === segment.id));
@@ -303,7 +310,7 @@ function renderSegments(segments) {
       : segment.status === 'error' ? segment.error
         : segment.status === 'translating' ? segment.preview || '正在翻译这一段…' : '等待翻译…';
     node.translation.setAttribute('aria-busy', String(segment.status === 'translating'));
-    window.renderReadingMath(node.translation, value, { append: Boolean(segment.preview) });
+    window.renderReadingMath(node.translation, value, { append: Boolean(segment.preview), imageMath: imageMath(segment) });
     node.scopeNotice.hidden = !segment.scopeNotice || segment.status !== 'done';
     node.scopeNotice.textContent = segment.scopeNotice || '';
     const visibleTerms = segment.terms || [];
@@ -426,6 +433,10 @@ function render(next) {
     labels.done = mode === 'translation' ? '选中中文追问 · 展开原文查词' : '选中英文查词 · 选中中文追问';
   }
   if (state.imageReading && state.formulaStatus === 'uncertain') labels.done = '请对照截图核对';
+  if (state.captionOnly) {
+    labels.done = '仅依据图注 · 可对照截图';
+    labels.translating = '正在翻译图注…';
+  }
   if (!copyTimer) byId('status').textContent = state.phase === 'recognizing'
     ? state.imageReading ? '正在读这张截图…' : '正在转写公式…' : labels[state.phase] || '';
   byId('card-label').textContent = state.collapsed ? '双击展开' : '阅读';
@@ -440,6 +451,11 @@ function render(next) {
   const showOriginal = state.imageReading && state.image && mode !== 'image' && state.phase === 'error';
   byId('notice-tools').hidden = !uncertainImage && !showOriginal;
   byId('notice-image').hidden = mode === 'image';
+  for (const action of document.querySelectorAll('[data-crop-open]')) {
+    action.hidden = !state.imageReading || !state.image || !['done', 'partial', 'error'].includes(state.phase)
+      || (action.id === 'notice-crop' && !uncertainImage);
+    action.dataset.revision = state.revision;
+  }
   byId('notice-retake').hidden = !uncertainImage;
   byId('notice-retake').disabled = working;
   byId('notice-detail').hidden = !uncertainImage || !state.formulaNotice || state.notice?.includes(state.formulaNotice);
@@ -483,7 +499,10 @@ function render(next) {
   byId('retry').lastChild.textContent = state.imageReading
     ? state.imageTextReady ? '重试这段文字' : '重新读这张图' : '重试未完成段落';
   byId('original').hidden = mode !== 'image' || !state.image;
-  for (const id of ['source-image', 'correction-image']) {
+  const figure = Boolean(state.captionOnly && state.image);
+  byId('figure-reading').hidden = !figure;
+  if (!figure) byId('figure-image').removeAttribute('src');
+  for (const id of ['source-image', 'correction-image', ...(figure ? ['figure-image'] : [])]) {
     if (byId(id).getAttribute('src') === state.image) continue;
     if (state.image) byId(id).src = state.image;
     else byId(id).removeAttribute('src');
@@ -517,7 +536,7 @@ function render(next) {
       && (lookup?.reference || lookup?.localCard || ['defined', 'contextual', 'general', 'unverified'].includes(lookup?.basis)
         || (lookup?.contextual ?? (!lookup?.meaning && state.explainSupported))));
     byId('clarify-compare').hidden = !clarification;
-    const basis = state.image ? ' · 依据识别文字' : '';
+    const basis = state.captionOnly ? ' · 仅依据图注' : state.image ? ' · 依据识别文字' : '';
     byId('lookup-title').textContent = clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解') + basis
       : lookup?.reference ? '本文定义 · 本地速查' : lookup?.localCard ? '已存卡片 · 本地解释'
       : concept ? '术语与词句解释' : '词句翻译';
@@ -536,8 +555,9 @@ function render(next) {
     byId('lookup-basis').hidden = !showBasis;
     byId('lookup-basis').textContent = showBasis ? basisLabels[lookup?.basis] || basisLabels.unverified : '';
     const preview = state.lookupStatus === 'loading' && state.lookupPreview?.quote === lookup?.quote ? state.lookupPreview : null;
+    const lookupSegment = clarification && segments.find(segment => segment.id === lookup?.segmentId);
     window.renderReadingMath(byId('lookup-meaning'), state.lookupStatus === 'loading'
-      ? preview?.meaning || '正在结合这段原文解释…' : lookup?.meaning || '', { append: Boolean(preview) });
+      ? preview?.meaning || '正在结合这段原文解释…' : lookup?.meaning || '', { append: Boolean(preview), imageMath: imageMath(lookupSegment) });
     byId('lookup-meaning').setAttribute('aria-busy', String(state.lookupStatus === 'loading'));
     byId('meaning-label').hidden = lookup?.reference || !concept || state.lookupStatus !== 'done';
     byId('lookup-meaning').hidden = Boolean(lookup?.reference);
@@ -633,7 +653,9 @@ byId('recognize-formulas').onclick = async () => {
 byId('retry').onclick = () => act('translate', { revision: state?.revision, retryFailed: true });
 byId('review-retake').onclick = () => act('retake');
 byId('restored').querySelector('button').onclick = () => { byId('restored').hidden = true; };
-byId('notice-image').onclick = () => setMode('image', true);
+for (const id of ['figure-open', 'figure-preview', 'notice-image']) {
+  byId(id).onclick = () => setMode('image', true);
+}
 byId('notice-retake').onclick = () => act('retake');
 byId('retake').onclick = () => act('retake');
 for (const id of ['settings', 'footer-settings', 'lookup-settings']) byId(id).onclick = () => act('settings');
@@ -695,7 +717,7 @@ document.addEventListener('selectionchange', captureSelection);
 window.addEventListener('resize', () => requestAnimationFrame(refreshMathCues));
 document.fonts.ready.then(refreshMathCues);
 document.addEventListener('keydown', (event) => {
-  if (event.isComposing) return;
+  if (event.isComposing || event.defaultPrevented || byId('crop-dialog').open) return;
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'w') { event.preventDefault(); act('close'); }
   else if (event.key === 'Escape') {
     event.preventDefault();

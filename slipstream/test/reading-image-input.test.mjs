@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { cropPixels } from '../src/renderer/utils/imageSelection.mjs';
+import { cropPixels } from '../src/shared/image-selection.mjs';
 import { imageForReading } from '../src/main/reading-image-input.js';
 
 const settings = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local', screenshotReadingMode: 'image' };
@@ -98,4 +98,28 @@ test('manual clipboard reads prefer the full text record and only inspect images
   assert.equal(formatReads, 0);
   readManualClipboard(clipboard, store, { image: true });
   assert.equal(formatReads, 1);
+});
+
+test('reselecting inside a card exports only a strict nonempty subrectangle with the same destination', async () => {
+  const { cropForReading } = await import('../src/main/reading-image-input.js');
+  const image = url(bytes);
+  const region = { x: 3, y: 5, width: 54, height: 24 };
+  const cropped = { isEmpty: () => false, getSize: () => ({ width: 54, height: 24 }), toDataURL: () => 'selected pixels' };
+  const exports = [];
+  const reader = { createFromBuffer: input => ({ ...native.createFromBuffer(input),
+    toDataURL: () => assert.fail('must not encode the entire image'),
+    crop: bounds => { exports.push(bounds); return cropped; } }) };
+  const source = { image, destination };
+  for (const invalid of [null, undefined, {}, { x: 1.5 }, { x: -1 }, { width: 0 }, { x: Infinity }, { height: 5 },
+    { y: 9000000000 }, { width: bytes.readUInt32BE(16) }, { height: 500000 },
+    { x: 0, y: 0, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }]) {
+    assert.throws(() => cropForReading(source, invalid && Object.keys(invalid).length ? { ...region, ...invalid } : invalid,
+      settings, reader), /reading-invalid-crop/u);
+  }
+  assert.throws(() => cropForReading(source, region, { ...settings, activeModel: 'other' }, reader),
+    /reading-destination-changed/u);
+  assert.equal(exports.length, 0);
+  assert.deepEqual(cropForReading(source, { ...region, image: 'ignored', extra: true }, settings, reader),
+    { image: 'selected pixels', decoded: cropped });
+  assert.deepEqual(exports, [region]);
 });

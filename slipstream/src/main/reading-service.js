@@ -315,7 +315,7 @@ function protectedTranslationMath(text) {
 }
 
 function createReadingProcessor(processBackend) {
-  return async function processReadingText({ text, kind = 'translate', selection, selectionRange, focus, question, withTerms = false, withReferences = false, preserveMath = false, settingsSnapshot, signal, onTranslation, onPreview, deferTermReview = false }) {
+  return async function processReadingText({ text, kind = 'translate', selection, selectionRange, focus, question, captionOnly = false, withTerms = false, withReferences = false, preserveMath = false, settingsSnapshot, signal, onTranslation, onPreview, deferTermReview = false }) {
     if (typeof text !== 'string' || !text.trim() || text.length > DEFAULTS.MAX_TEXT_LENGTH
       || !['translate', 'explain', 'lookup', 'references', 'clarify'].includes(kind)) throw new Error('reading-invalid-input');
     if (kind === 'lookup' && (typeof selection !== 'string' || !selection.trim()
@@ -329,7 +329,7 @@ function createReadingProcessor(processBackend) {
     if (['explain', 'references', 'clarify'].includes(kind) && backend === 'free_translate') throw new Error('reading-model-required');
     if (signal?.aborted) throw new Error('reading-cancelled');
     if (kind === 'clarify') {
-      const task = clarification(text, focus, question, backend);
+      const task = clarification(text, focus, question, backend, { captionOnly });
       const onText = onPreview ? raw => {
         if (signal?.aborted || typeof raw !== 'string' || raw.length > 8000) return;
         const preview = task.preview(raw);

@@ -6,7 +6,7 @@
 
 Slipstream helps Chinese readers with English papers, textbooks, software messages and emails. Select a word, a short passage, a formula or a small image region to see Chinese beside the source. Save useful concepts as local Markdown cards if you like.
 
-**[Next 1.5.0 source preview](./docs/next.md)** adds paragraph explanations, follow-up questions on Chinese selections, local image cropping and an optional offline reader for Apple silicon Macs running macOS 14 or later. The downloads and instructions below cover 1.4.0.
+**[Next 1.5.0 source preview](./docs/next.md)** adds paragraph explanations, follow-up questions on Chinese selections, a new selection from the original image in any image-reading card and an optional offline reader for Apple silicon Macs running macOS 14 or later. The downloads and instructions below cover 1.4.0.
 
 ## Download
 

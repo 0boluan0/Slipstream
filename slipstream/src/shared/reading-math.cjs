@@ -44,6 +44,26 @@
     }
     return ranges;
   }
+  // An image transcription may retain subscripts but omit its math markers.
+  // Typeset only a complete short equality with indices on both sides. Never
+  // use a visual inference to protect, validate, store or rewrite the source.
+  function imageMathRanges(text) {
+    if (/[`$\\]/u.test(text) || !text.includes('=')) return mathRanges(text);
+    const formulas = [];
+    const atom = /^[A-Za-zα-ωΑ-Ω](?:[_^](?:[A-Za-z0-9α-ωΑ-Ω]|\{[A-Za-z0-9α-ωΑ-Ω]\})){0,2}$/u;
+    const equation = /(?:^|[\s，。；：,:])([A-Za-zα-ωΑ-Ω][_^][A-Za-z0-9α-ωΑ-Ω{}^_]{1,13}[ \t]{0,6}=[ \t]{0,6}[A-Za-z0-9α-ωΑ-Ω{}^_+\- \t]{2,120})(?=$|[。！？，：,]|\.(?:$|(?=\s)))/gmu;
+    for (const match of text.matchAll(equation)) {
+      const tex = match[1].trimEnd();
+      const [left, right] = tex.split('=').map(side => side.trim());
+      if (!atom.test(left) || !/[_^]/u.test(right) || !/[-+^]/u.test(tex)) continue;
+      const factors = right.split(/[ \t]*[+-][ \t]*|[ \t]+/u);
+      if (factors.some(part => !atom.test(part) && !/^\d{1,6}$/u.test(part))) continue;
+      if (/([_^])(?:[A-Za-z0-9α-ωΑ-Ω]|\{[A-Za-z0-9α-ωΑ-Ω]\})\1/u.test(tex)) continue;
+      const start = match.index + match[0].length - match[1].length;
+      formulas.push({ start, end: start + tex.length, tex, display: false });
+    }
+    return formulas;
+  }
   function firstInvalidMathDelimiter(text, { inline = false } = {}) {
     const complete = inline ? new Map(mathRanges(text).map(range => [range.start, range.end])) : null;
     for (let i = 0; i < text.length; i += 1) {
@@ -104,7 +124,7 @@
     if (eqno) return { body: eqno[1], label: eqno[2].replace(/^\{(.*)\}$/su, '$1') };
     return { body: tex, label: null };
   }
-  const api = { mathRanges, firstInvalidMathDelimiter, needsMathReview, isMathOnly, displayEquationParts,
+  const api = { mathRanges, imageMathRanges, firstInvalidMathDelimiter, needsMathReview, isMathOnly, displayEquationParts,
     firstBareFontCommand, repairBareFontCommands };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.readingMath = api;

@@ -1285,8 +1285,15 @@ function invokeDemo(channel, ...args) {
         if (demoClipboardWriteFailuresRemaining > 0) demoClipboardWriteFailuresRemaining -= 1;
         return Promise.reject(new Error('Previewed clipboard write failure'));
       }
+      // In the isolated slow-renderer test we must observe every guarded
+      // control before the mock write resolves, even on a loaded runner.
       return (demoClipboardWriteCode === 'write-slow'
-        ? new Promise((resolve) => window.setTimeout(resolve, 2500))
+        ? Promise.all([
+          new Promise((resolve) => window.setTimeout(resolve, 2500)),
+          isNativeUiFixture && demoRunCode === 'reply-copy-settlement-native' && demoClipboardWriteRequests === 1
+            ? new Promise((resolve) => window.addEventListener('fixture:reply-guards-checked', resolve, { once: true }))
+            : null,
+        ])
         : Promise.resolve())
         .then(() => {
           if (isNativeUiFixture) {

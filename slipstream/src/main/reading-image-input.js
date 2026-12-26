@@ -4,12 +4,17 @@ const { validateReadingImage, imageReadingAvailable } = require('./reading-image
 
 // A model switch while the local crop was visible must never send the pixels
 // to a different destination. The renderer cannot supply a file path or URL.
-function imageForReading(payload, settings, nativeImage = require('electron').nativeImage) {
-  const target = payload?.destination;
+function imageDestination(settings) {
+  if (!imageReadingAvailable(settings) || settings.screenshotReadingMode !== 'image')
+    throw new Error('reading-destination-changed');
   const endpoint = settings.activeBackend === 'custom' ? settings.customEndpointUrl
     : settings.activeBackend === 'ollama' ? settings.ollamaBaseUrl : '';
-  if (!imageReadingAvailable(settings) || settings.screenshotReadingMode !== 'image'
-    || target?.backend !== settings.activeBackend || target.model !== settings.activeModel || target.endpoint !== endpoint)
+  return { backend: settings.activeBackend, model: settings.activeModel, endpoint };
+}
+
+function decodeSelection(payload, settings, nativeImage = require('electron').nativeImage) {
+  const target = payload?.destination, current = imageDestination(settings);
+  if (target?.backend !== current.backend || target.model !== current.model || target.endpoint !== current.endpoint)
     throw new Error('reading-destination-changed');
   const bytes = Buffer.from(validateReadingImage(payload.image), 'base64');
   if (bytes.length < 33 || bytes.readUInt32BE(8) !== 13 || bytes.toString('ascii', 12, 16) !== 'IHDR')
@@ -20,6 +25,27 @@ function imageForReading(payload, settings, nativeImage = require('electron').na
   const decoded = nativeImage.createFromBuffer(bytes);
   if (decoded.isEmpty() || decoded.getSize().width !== width || decoded.getSize().height !== height)
     throw new Error('reading-invalid-image');
+  return decoded;
+}
+
+function imageForReading(payload, settings, nativeImage) {
+  const decoded = decodeSelection(payload, settings, nativeImage);
+  return { image: decoded.toDataURL(), decoded };
+}
+
+// A card supplies coordinates, never a replacement image. Validate again here
+// so a missing or interrupted selection can never fall back to the full image.
+function cropForReading(source, region, settings, nativeImage) {
+  const { x, y, width, height } = region || {};
+  if (![x, y, width, height].every(Number.isSafeInteger) || x < 0 || y < 0 || width < 6 || height < 6)
+    throw new Error('reading-invalid-crop');
+  const original = decodeSelection(source, settings, nativeImage);
+  const size = original.getSize();
+  if (x + width > size.width || y + height > size.height || (width === size.width && height === size.height))
+    throw new Error('reading-invalid-crop');
+  const decoded = original.crop({ x, y, width, height });
+  if (decoded.isEmpty() || decoded.getSize().width !== width || decoded.getSize().height !== height)
+    throw new Error('reading-invalid-crop');
   return { image: decoded.toDataURL(), decoded };
 }
 
@@ -53,4 +79,4 @@ function addClipboardPreview(payload, settings, clipboard) {
   }
 }
 
-module.exports = { imageForReading, addClipboardPreview, readManualClipboard };
+module.exports = { imageDestination, imageForReading, cropForReading, addClipboardPreview, readManualClipboard };

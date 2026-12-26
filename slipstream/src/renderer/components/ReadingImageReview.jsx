@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { cropPixels } from '../utils/imageSelection.mjs';
+import { cropPixels } from '../../shared/image-selection.mjs';
 import { X } from '../phosphorIcons';
 // Keep the optional dialog and its styles in the same on-demand resource.
 import imageReviewCss from './ReadingImageReview.css?inline';

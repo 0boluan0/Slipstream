@@ -20,7 +20,10 @@ const until = async (predicate, label) => {
   while (Date.now() < end) { if (await predicate()) return; await pause(30); }
   throw new Error('Timed out waiting for ' + label);
 };
-const js = (window, code) => window.webContents.executeJavaScript(code);
+const js = async (window, code) => {
+  try { return await window.webContents.executeJavaScript(code); }
+  catch (cause) { throw new Error('Card fixture failed at ' + code.slice(0, 110), { cause }); }
+};
 const state = window => js(window, 'window.readingPin.act("ready").then(r => r.state)');
 function finish(code) {
   pins?.dispose();
@@ -43,17 +46,119 @@ async function recover(window) {
   await js(window, 'document.querySelector("#restored button").click()');
   assert(await js(window, 'document.getElementById("restored").hidden'));
 }
+function HiddenWindow(options) {
+  const window = new BrowserWindow({ ...options, show: false });
+  window.show = window.showInactive = window.focus = () => {};
+  return window;
+}
+// The bridge may be ready before the initial load promise settles. Force its
+// rejection on renderer loss while keeping both real navigations intact.
+function DelayedFirstLoad(options) {
+  const window = new HiddenWindow(options);
+  const load = window.loadFile.bind(window);
+  window.loadFile = (...args) => {
+    window.loadFile = load;
+    return new Promise((_, reject) => {
+      window.webContents.once('render-process-gone', () => reject(new Error('Interrupted initial navigation')));
+      load(...args).catch(reject);
+    });
+  };
+  return window;
+}
+// Reopen the stored PNG without another system capture, and keep the first card intact.
+async function checkImageRecovery() {
+  const { nativeImage } = require('electron');
+  const fixture = nativeImage.createFromPath(path.join(__dirname, '../src/shared/reading-setup.png'));
+  const images = [], requests = [];
+  const settings = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local', screenshotReadingMode: 'image' };
+  const destination = { backend: 'on_device', model: 'local', endpoint: '' };
+  pins = createReadingPins({ BrowserWindow: HiddenWindow, ipcMain, screen, getMainWindow: () => null,
+    getSettings: () => settings,
+    readScreenshot: async ({ image }) => {
+      images.push(nativeImage.createFromDataURL(image));
+      if (images.length === 1) throw new Error('reading-image-no-text');
+      return { text: 'Figure 3. An example.', translation: '图 3 显示了示例。', captionOnly: true, terms: [] };
+    },
+    processReadingText: async request => {
+      requests.push(request);
+      return { lookup: { meaning: '图注仅说明这是一个例子。' } };
+    } });
+  assert(pins.openImage({ image: fixture.toDataURL(), destination }).success);
+  const original = cards()[0];
+  const invoke = (action, payload) => js(original,
+    'window.readingPin.act(' + JSON.stringify(action) + ',' + JSON.stringify(payload) + ')');
+  await until(() => js(original, 'Boolean(window.readingPin && document.querySelector("#retry")?.offsetWidth)'), 'failed picture');
+  const { revision } = await state(original);
+  assert.equal(images.length, 1);
+  const region = { x: 3, y: 4, width: 84, height: 60 };
+  assert.equal((await invoke('apply-crop', { region })).success, false);
+  const previous = await invoke('prepare-crop', { revision });
+  assert.match(previous.description, /仅在这台 Mac/u);
+  await invoke('cancel-crop', { ticket: previous.ticket });
+  assert.equal((await invoke('apply-crop', { ticket: previous.ticket, region })).success, false);
+  const changed = await invoke('prepare-crop', { revision });
+  settings.activeModel = 'different';
+  assert.equal((await invoke('apply-crop', { ticket: changed.ticket, region })).errorCode, 'reading-destination-changed');
+  settings.activeModel = 'local';
+  const fresh = await invoke('prepare-crop', { revision });
+  assert.equal((await invoke('apply-crop', { ticket: fresh.ticket })).errorCode, 'reading-invalid-crop');
+  assert.equal(images.length, 1);
+  const read = await invoke('apply-crop', { ticket: fresh.ticket, region, image: 'untrusted' });
+  assert(read.pinned);
+  assert.equal((await invoke('apply-crop', { ticket: fresh.ticket, region })).success, false);
+  assert.equal(images.length, 2);
+  assert(images[1].toBitmap().equals(fixture.crop(region).toBitmap()));
+  const child = cards().find(w => w !== original);
+  await until(() => js(child, 'Boolean(document.querySelector("#figure-preview")?.offsetWidth)'), 'original figure alongside caption');
+  assert.match(await js(child, 'document.body.innerText'), /仅依据图注/u);
+  await js(child, 'document.querySelector(".clarify-paragraph").click()');
+  await until(() => requests.length === 1, 'caption explanation');
+  assert.equal(requests[0].captionOnly, true);
+  assert.equal(requests[0].text, 'Figure 3. An example.');
+  assert.equal(requests[0].image, undefined);
+  assert.equal((await state(original)).phase, 'error');
+  assert.equal(cards().length, 2, 'the original selection remains available');
+  await js(original, 'document.getElementById("retry-crop").click()');
+  await until(() => js(original, '!!document.querySelector("#crop-dialog[open]")'), 'reselect dialog');
+  assert(await js(original, 'document.getElementById("crop-submit").disabled'));
+  await js(original, 'document.getElementById("crop-cancel").click()');
+  assert(!await js(original, 'document.getElementById("crop-dialog").open'));
+  assert.equal(images.length, 2, 'only an explicit valid selection can initiate a request');
+  const reselect = async () => {
+    await js(original, 'document.querySelector("#retry-crop").click()');
+    await until(() => js(original, 'document.querySelector("#crop-dialog").open && !document.querySelector("#crop-zoom").disabled'), 'loaded original');
+  };
+  await reselect();
+  await js(original, 'document.querySelector("#crop-cancel").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))');
+  await pause(80);
+  assert(!original.isDestroyed(), 'Esc cancels the crop without closing the card');
+  assert(!await js(original, 'document.getElementById("crop-dialog").open'));
+  await reselect();
+  const enter = rect => js(original, '(() => { const r = ' + JSON.stringify(rect)
+    + '; for (const field of document.querySelectorAll("#crop-exact input")) { field.value = r[field.name]; field.dispatchEvent(new Event("input")); } return !document.querySelector("#crop-submit").disabled; })()');
+  assert(!await enter({ x: 0, y: 0, ...fixture.getSize() }), 'whole image is never a crop');
+  assert(!await enter({ ...region, width: 5 }), 'a missed click must stay inactive');
+  assert(await enter(region));
+  settings.activeModel = 'other';
+  await js(original, 'document.querySelector("#crop-submit").click()');
+  await until(() => js(original, '!document.querySelector("#crop-error").hidden'), 'service changed warning');
+  assert.equal(images.length, 2);
+  assert(await js(original, 'document.getElementById("crop-submit").disabled'));
+  await js(original, 'document.querySelector("#crop-cancel").click()');
+  settings.activeModel = 'local';
+  await reselect();
+  assert(await enter(region));
+  await js(original, 'document.querySelector("#crop-submit").click()');
+  await until(() => images.length === 3 && js(original, '!document.getElementById("crop-dialog").open'), 'keyboard crop delivered');
+  assert(images[2].toBitmap().equals(fixture.crop(region).toBitmap()));
+  console.log('Card image recovery passed: immutable pixels, destination, cancellation, scope and independent windows.');
+}
 app.whenReady().then(async () => {
   app.dock?.hide();
   const jobs = [], errors = [];
-  function HiddenWindow(options) {
-    const window = new BrowserWindow({ ...options, show: false });
-    window.show = window.showInactive = window.focus = () => {};
-    return window;
-  }
   const text = 'Updates appear after the device reconnects.';
   const result = { translation: '设备重新联网后才会显示更新。', terms: [] };
-  pins = createReadingPins({ BrowserWindow: HiddenWindow, ipcMain, screen, getMainWindow: () => null,
+  pins = createReadingPins({ BrowserWindow: DelayedFirstLoad, ipcMain, screen, getMainWindow: () => null,
     getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' }),
     onError: message => errors.push(message),
     processReadingText(options) {
@@ -64,6 +169,7 @@ app.whenReady().then(async () => {
   assert(pins.openText(text).success);
   await until(() => jobs.length === 1, 'translation');
   const a = cards()[0];
+  await until(() => !a.webContents.isLoadingMainFrame(), 'initial renderer');
   await recover(a);
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].options.signal.aborted, false);
@@ -101,5 +207,7 @@ app.whenReady().then(async () => {
   assert.equal(cards().length, 0, 'an explicit close must never reopen a card');
   assert.equal(errors.length, 1);
   console.log('Card recovery passed: in-flight and completed work, selection, no duplicate request, bounded restart, explicit close.');
+  pins.dispose();
+  await checkImageRecovery();
   finish(0);
 }).catch(error => { console.error(error); finish(1); });

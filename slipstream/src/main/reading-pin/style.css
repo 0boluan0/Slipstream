@@ -130,3 +130,12 @@ body.collapsed > :not(.titlebar) { display: none !important; }
 @media (max-width: 180px) { .brand { display: none; } .titlebar { justify-content: flex-end; } .tabs { width: 100%; gap: 0; } .tabs button { min-width: 0; flex: 1; padding-inline: 3px; } .toolbar { padding-inline: 4px; } .footer-actions, .term-save-row { flex-wrap: wrap; } main, #lookup-panel { padding-inline: 10px; } .term-chip { flex-wrap: wrap; min-width: 0; } .term-chip > span { max-width: 100%; overflow-wrap: anywhere; } }
 @media (max-height: 260px) { body:not(.collapsed) { display: block; height: auto; min-height: 100vh; overflow: auto; } main { overflow: visible; } #lookup-panel { max-height: none; } }
 @media (forced-colors: active) { button, textarea, body, .tabs { border: 1px solid CanvasText; } button img { filter: none; } .skeleton { background: GrayText; } }
+
+#figure-reading { margin: 0 0 14px; }
+#figure-preview { border-radius: 8px; width: 100%; min-height: 0; padding: 4px; overflow: hidden; background: #fff; cursor: zoom-in; }
+#figure-preview:hover { border-color: var(--accent); }
+#figure-image { display: block; width: 100%; height: auto; max-height: clamp(86px, 26vh, 194px); object-fit: contain; }
+#figure-reading > div { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+#figure-reading strong { font-size: 12px; color: var(--accent); }
+#figure-reading button.text-button { font-size: 12px; }
+#figure-reading p { font-size: 12px; line-height: 1.55; color: var(--muted); margin: 0; }

@@ -108,6 +108,21 @@ app.whenReady().then(async () => {
   await until(() => js('document.querySelectorAll("#source-preview .katex").length === 2'), 'local equation preview');
   await js('document.getElementById("confirm").click()');
   await until(async () => (await state()).phase === 'done', 'LaTeX translation');
+  const bare = '其中 u_j = v_j^T z。';
+  const inline = await js(`(() => {
+    const node = document.createElement('p');
+    const value = ${JSON.stringify(bare)};
+    window.renderReadingMath(node, value.slice(0, 10), { append: true, imageMath: true });
+    window.renderReadingMath(node, value, { append: true, imageMath: true });
+    const range = new Range();
+    range.selectNodeContents(node);
+    const formula = node.querySelector('.math-inline');
+    const result = { source: window.readingMathSelection(node, range)?.text, tex: formula?.title,
+      scripts: Boolean(formula?.querySelector('msubsup')), count: node.querySelectorAll('.katex').length };
+    window.renderReadingMath(node, value, { imageMath: false });
+    return { ...result, plain: node.textContent };
+  })()`);
+  assert.deepEqual(inline, { source: bare, tex: 'u_j = v_j^T z', scripts: true, count: 1, plain: bare });
   const numberedSource = String.raw`$$f(x)=x^2\eqno(7.3)$$.`;
   const numbered = await js(`(() => {
     const element = document.createElement('div');

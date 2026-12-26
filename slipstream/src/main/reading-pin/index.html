@@ -7,6 +7,7 @@
   <title>Slipstream · 阅读卡片</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./references.css">
+  <link rel="stylesheet" href="./recrop.css">
 <link rel="stylesheet" href="../../../node_modules/katex/dist/katex.min.css">
 <link rel="stylesheet" href="../reading-math/style.css">
 </head>
@@ -36,7 +37,7 @@
     <div id="restored" role="status" hidden>窗口已恢复。请检查未提交的输入。<button type="button" class="text-button">知道了</button></div>
     <p id="notice" role="alert" hidden></p>
     <div id="notice-tools" hidden>
-      <button id="notice-image">对照截图</button><button id="notice-retake" hidden>重新框选</button>
+      <button id="notice-image">对照截图</button><button id="notice-crop" data-crop-open hidden>在原图重选</button><button id="notice-retake" hidden>重新框选</button>
       <details id="notice-detail" hidden><summary>查看疑点</summary><p id="notice-issues"></p></details>
     </div>
     <section id="reference-content" aria-label="本文速查" hidden>
@@ -79,17 +80,22 @@
       </details>
     </section>
     <div id="reading-content" role="tabpanel" aria-labelledby="tab-translation" tabindex="0">
+      <section id="figure-reading" aria-label="原图与图注" hidden>
+        <button id="figure-preview" aria-label="查看完整截图"><img id="figure-image" alt="本次选区中的图与图注"></button>
+        <div><strong>仅依据图注</strong><button class="text-button" id="figure-open">查看原图</button><button class="text-button" data-crop-open hidden>在原图重选</button></div>
+        <p>连线、坐标和符号请对照原图。</p>
+      </section>
       <p id="reading-hint" class="muted" hidden>选中英文词句，查看这一处的意思。</p>
       <div id="loading" aria-hidden="true"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton short"></div></div>
       <div id="translation" lang="zh-CN"></div>
     </div>
     <section id="original" role="tabpanel" aria-labelledby="tab-image" tabindex="0" hidden>
       <img id="source-image" alt="本次框选的原始截图">
-      <div class="source-caption"><span>原始截图 · 可放大核对符号</span><button id="image-zoom" aria-pressed="false">原始尺寸</button></div>
+      <div class="source-caption"><button data-crop-open hidden>在原图重选</button><span id="source-caption">原始截图</span><button id="image-zoom" aria-pressed="false">原始尺寸</button></div>
       <p id="source-text" lang="en" hidden></p>
       <button id="edit-source">校正识别文字</button>
     </section>
-    <div id="recovery" hidden><button id="retry" class="primary"><img src="./icons/ArrowClockwise.svg" alt="">重试未完成段落</button><button id="retake">重新框选</button><button id="settings">设置</button></div>
+    <div id="recovery" hidden><button id="retry" class="primary"><img src="./icons/ArrowClockwise.svg" alt="">重试未完成段落</button><button id="retry-crop" data-crop-open hidden>在原图重选</button><button id="retake">重新框选</button><button id="settings">设置</button></div>
     <details id="formula-tools" hidden><summary>公式识别与核对</summary><p id="formula-notice" role="status" class="muted"></p><p class="muted" id="formula-destination">需要重新识别时，可将本次截图交给 DeepSeek 视觉服务。图片只会在点击下方按钮后发送。</p><button id="recognize-formulas">发送截图到 DeepSeek，重新识别</button><p id="formula-unavailable" class="muted" hidden>可以在“校正识别文字”中修改 LaTeX，并实时预览公式。</p></details>
     <div id="selection-bar" hidden><span id="selection-preview" lang="en"></span><button id="lookup-selection" class="primary"><img src="./icons/MagnifyingGlass.svg" alt="">解释所选</button></div>
   </main>
@@ -117,6 +123,27 @@
       <button id="copy" class="icon-button" title="复制完整译文" aria-label="复制完整译文" disabled><img src="./icons/Copy.svg" alt=""></button>
     </div>
   </footer>
+  <dialog id="crop-dialog" aria-labelledby="crop-heading" aria-describedby="crop-help">
+    <div class="crop-head"><h2 id="crop-heading">在原图重选</h2><button id="crop-zoom" aria-pressed="false">放大</button></div>
+    <p id="crop-help" class="muted">只读框内的内容，请带上必要的前后文。结果另开一张卡。</p>
+    <div id="crop-scroll" tabindex="0" aria-label="原图，可滚动查看">
+      <div id="crop-stage"><img id="crop-image" draggable="false" alt="本次阅读的原图"><span id="crop-box" hidden></span></div>
+    </div>
+    <details id="crop-exact">
+      <summary><span id="crop-size" aria-live="polite">还未框选</span> · 调整范围</summary>
+      <div class="crop-fields">
+        <label>左边距<input name="x" type="number" min="0" step="1"></label>
+        <label>上边距<input name="y" type="number" min="0" step="1"></label>
+        <label>宽度<input name="width" type="number" min="6" step="1"></label>
+        <label>高度<input name="height" type="number" min="6" step="1"></label>
+      </div>
+      <p id="crop-pixels" class="muted"></p>
+    </details>
+    <p id="crop-destination" class="muted"></p>
+    <p id="crop-error" role="alert" hidden></p>
+    <div class="crop-actions"><button id="crop-cancel" autofocus>取消</button><button id="crop-submit" class="primary" disabled>只读选区</button></div>
+  </dialog>
+  <script type="module" src="./recrop.mjs"></script>
   <script src="../../../node_modules/katex/dist/katex.min.js"></script>
 <script src="../../shared/reading-math.cjs"></script>
 <script src="../../shared/reading-notation.cjs"></script>

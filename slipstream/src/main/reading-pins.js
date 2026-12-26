@@ -8,7 +8,7 @@ const { mathAssetUrls } = require('./reading-math-assets');
 const { mathRanges, firstInvalidMathDelimiter, needsMathReview, isMathOnly, firstBareFontCommand } = require('../shared/reading-math.cjs');
 const { formulaRecognitionAvailable } = require('./formula-recognition');
 const { imageReadingAvailable } = require('./reading-image');
-const { imageForReading } = require('./reading-image-input');
+const { imageDestination, imageForReading, cropForReading } = require('./reading-image-input');
 const { canRenderMath } = require('./formula-document');
 const { DEFAULTS } = require('../shared/constants.cjs');
 const { processingLocationForSettings } = require('../shared/endpoint-location.cjs');
@@ -515,6 +515,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
       const allowedFiles = ['index.html', 'style.css', 'view.js', 'references-view.js', 'references.css',
+        'recrop.css', 'recrop.mjs', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
       callback({ cancel: !allowedFiles.includes(details.url) && !mathAssetUrls.includes(details.url)
@@ -542,6 +543,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       // Only the view was lost. Translation, lookup, source and cancellation
       // belong to this pin in the main process. Never replay a provider call.
       pin.ready = false;
+      pin.crop = null;
       pin.recoveredAt = now;
       setImmediate(() => {
         if (disposed || !alive(pin) || window.webContents.isDestroyed()) return;
@@ -558,7 +560,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       showPendingCards();
     });
     window.loadFile(ENTRY).catch(() => {
-      if (alive(pin)) { close(pin); onError('阅读卡片加载失败，请重新截图。'); }
+      // A renderer can request work before the page finishes loading. Its
+      // abandoned navigation must not close a newer recovery navigation.
+      if (alive(pin) && !pin.recoveredAt) { close(pin); onError('阅读卡片加载失败，请重新截图。'); }
     });
     return pin;
   }
@@ -977,6 +981,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const segment = pin.view.segments.find((item) => item.id === payload.segmentId);
     const clarify = payload.target !== undefined && payload.target !== 'source';
     const task = clarify ? resolveCardQuestion(segment, payload) : null;
+    if (task && pin.view.captionOnly) task.captionOnly = true;
     const english = clarify ? null : resolveEnglishSelection(pin, segment, payload);
     if (!clarify && !english) return;
     const { focus, question } = task || {};
@@ -1074,27 +1079,62 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     return touching.length ? `选区${touching.map(edge => names[edge]).join('、')}可能截断了文字。请再框完整这一段。` : '';
   }
 
-  function openImage(payload) {
+  // A one-use ticket binds a crop to this card, source revision and service.
+  // Do not send endpoint configuration or other cards' pixels to the renderer.
+  function cropAction(pin, action, payload) {
+    const stale = { success: false, errorCode: 'reading-destination-changed' };
+    if (action === 'cancel-crop') {
+      if (payload?.ticket === pin.crop?.ticket) pin.crop = null;
+      return true;
+    }
+    if (!pin.view.imageReading || !pin.view.image || disposed
+      || !['done', 'error', 'partial'].includes(pin.view.phase)) return stale;
+    if (action === 'prepare-crop') {
+      pin.crop = null;
+      if (payload?.revision !== pin.revision) return stale;
+      try {
+        const { settings, destination } = settingsForReading();
+        pin.crop = { ticket: require('node:crypto').randomUUID(), destination: imageDestination(settings),
+          revision: pin.revision, generation };
+        return { success: true, ticket: pin.crop.ticket, description: destination };
+      } catch { return stale; }
+    }
+    const crop = pin.crop;
+    if (!crop || crop.ticket !== payload?.ticket || crop.revision !== pin.revision
+      || crop.generation !== generation) return stale;
+    const result = openImage({ image: pin.view.image, destination: crop.destination }, pin, payload.region);
+    if (result.success || result.errorCode === stale.errorCode) pin.crop = null;
+    return result;
+  }
+
+  function openImage(payload, parent, region) {
     if (disposed || !canCapture() || !readScreenshot) return { success: false, errorCode: 'reading-busy' };
     if (selecting) return { success: false, errorCode: 'reading-capture-pending' };
     if (pins.size >= MAX_PINS) return { success: false, errorCode: 'reading-card-limit' };
     let configuration, image, decoded;
     try {
       configuration = settingsForReading();
-      ({ image, decoded } = imageForReading(payload, configuration.settings));
+      ({ image, decoded } = parent ? cropForReading(payload, region, configuration.settings)
+        : imageForReading(payload, configuration.settings));
     } catch (error) {
-      const errorCode = ['reading-image-too-large', 'reading-invalid-image'].includes(error.message)
+      const errorCode = ['reading-image-too-large', 'reading-invalid-image', 'reading-invalid-crop'].includes(error.message)
         ? error.message : 'reading-destination-changed';
       return { success: false, errorCode };
     }
-    // Like pasted text, an image has no frontmost-window association.
     preloadReferences();
-    const pin = createPin(image);
-    pin.view.importedImage = true;
-    const main = getMainWindow();
-    if (main && !main.isDestroyed()) {
-      pin.focusOnOpen = main.isFocused?.();
-      main.hide();
+    const pin = createPin(image, false, parent?.view.paperId, parent?.captureSource);
+    if (parent) {
+      pin.view.importedImage = parent.view.importedImage;
+      pin.fromScreen = parent.fromScreen;
+      pin.paperChosen = parent.paperChosen;
+      pin.focusOnOpen = true;
+    } else {
+      pin.view.importedImage = true;
+      const main = getMainWindow();
+      if (main && !main.isDestroyed()) {
+        pin.focusOnOpen = main.isFocused?.();
+        main.hide();
+      }
     }
     void readImage(pin, { configuration, edgeNotice: imageEdgeNotice(decoded) });
     return { success: true, pinned: true };
@@ -1429,6 +1469,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     pin.sourceFallback = false;
     update(pin, { ...clearFallbackSource, phase: transcribedText === undefined ? 'recognizing' : 'translating', imageReading: true, imageSent: true,
       imageTextReady: transcribedText !== undefined,
+      captionOnly: transcribedText !== undefined && pin.view.captionOnly === true,
       destination: transcribedText === undefined ? configuration.destination : pin.imageCorrection === null
         ? `此前：${configuration.destination}本次只发送已识别文字。`
         : `本次只发送校正文字。${readingDestination({ ...configuration.settings, screenshotReadingMode: undefined })}`,
@@ -1446,16 +1487,19 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const short = detail.length <= 32 && !/[\\_$\n{}]/u.test(detail) && /[\u3400-\u9fff]/u.test(detail);
       const hint = short ? '有地方没看清。' + detail : '有些文字或符号没看清，请对照原图核对。';
       update(pin, { sourceText: result.text, translation: result.translation, segments: [segment], phase: 'done',
+        captionOnly: result.captionOnly === true,
         formulaStatus: detail || edgeNotice ? 'uncertain' : '', formulaNotice: detail,
         notice: edgeNotice || (detail ? hint : '') });
     };
     try {
       const result = await readScreenshot({ image: pin.view.image, settingsSnapshot: configuration.settings, transcribedText, transcribedUncertain,
-        withReferences: Boolean(referenceStore && paperId), signal: controller.signal, onTranscription: text => {
+        transcribedCaption: pin.view.captionOnly,
+        withReferences: Boolean(referenceStore && paperId), signal: controller.signal, onTranscription: (text, scope) => {
           if (!active() || looksLikeOwnReadingUi(text)) return;
           // Edge warnings prevent automatic reuse, but readers may inspect and correct this draft.
           pin.imageTranscription = { text, image: pin.view.image, generation: requestGeneration };
-          update(pin, { imageTextReady: pin.imageCorrection !== null || !edgeNotice, phase: 'translating' });
+          update(pin, { imageTextReady: pin.imageCorrection !== null || !edgeNotice, phase: 'translating',
+            captionOnly: scope?.captionOnly === true });
         }, onPreview: result => {
           if (!active() || edgeNotice || result.uncertain?.length || looksLikeOwnReadingUi(result.text)) return;
           update(pin, { sourceText: result.text, phase: 'translating', segments: [{ id: 0, start: 0,
@@ -1532,6 +1576,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return { state: snapshot };
     }
     if (action === 'close') { close(pin); return true; }
+    if (['prepare-crop', 'apply-crop', 'cancel-crop'].includes(action)) return cropAction(pin, action, payload);
     if (action.startsWith('reference-') || action.startsWith('paper-')) return referenceAction(pin, action, payload);
     if (action === 'library') { yieldToUtility(pin); onOpenLibrary(pin.view.savedCardId); return true; }
     if (action === 'recognize-formulas') {
@@ -1674,6 +1719,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     for (const pin of pins.values()) {
       if (pin.view.referenceOnly) continue;
       pin.imageTranscription = null;
+      pin.crop = null;
       update(pin, { imageTextReady: false, formulaSupported: Boolean(recognizeReadingFormulas && formulaRecognitionAvailable(getSettings())) });
       pin.lookupController?.abort();
       pin.referenceController?.abort();

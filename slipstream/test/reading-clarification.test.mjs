@@ -89,3 +89,20 @@ test('a request resolves only against finished card text and cannot supply an al
     assert.throws(() => resolveCardQuestion(segment, { ...selected, ...bad }), /reading-invalid-input/);
   }
 });
+
+test('a caption addresses the supplied text only, with an independent follow-up and no inferred image', async () => {
+  const instructions = [], messages = [];
+  const read = service.createReadingProcessor(async (_s, _b, _m, system, message) => {
+    instructions.push(system);
+    messages.push(JSON.parse(message));
+    return '{"answer":"图注只给出了对比对象。"}';
+  });
+  const excerpt = 'Figure 1. Prediction errors.';
+  const input = { text: excerpt, kind: 'clarify', settingsSnapshot: { activeBackend: 'on_device' } };
+  await read(input);
+  await read({ ...input, captionOnly: true });
+  await read({ ...input, captionOnly: true, question: '哪种方法更好？' });
+  assert.notEqual(instructions[0], instructions[1]);
+  assert.notEqual(instructions[1], instructions[2]);
+  assert.deepEqual(messages, [{ excerpt }, { excerpt }, { excerpt, question: '哪种方法更好？' }]);
+});

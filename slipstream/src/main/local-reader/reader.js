@@ -4,6 +4,7 @@ const { createEngine } = require('./engine');
 const { manifest } = require('./pack');
 const { reconcileFormulas } = require('./formulas');
 const { agreedProse, recoverMissingLines } = require('./prose');
+const { agreedCaption } = require('./caption');
 const { parseReadingJson } = require('../reading-service');
 
 const engine = createEngine();
@@ -49,6 +50,8 @@ async function imageProtocol(content, signal) {
     performOCR(image, { signal, padEdges: true }).catch(() => null),
   ]);
   signal.throwIfAborted();
+  const caption = agreedCaption(original, padded, detected);
+  if (caption) return { captionOnly: true, transcription: JSON.stringify({ source: caption, uncertain: [] }) };
   const source = agreedProse(original, padded, detected);
   if (source) return { transcription: JSON.stringify({ source, uncertain: [] }) };
   const hints = detected.formulas.map(f => f.latex);
@@ -76,9 +79,10 @@ async function readOnDevice({ systemPrompt, userMessage, structuredOutput, signa
     : readingProtocol(systemPrompt, userMessage, options);
   // Start hashing/loading the model while the smaller formula detector works.
   return engine.use(async (server, running) => {
-    const { system, content, properties, finish, transcription, error } = await task;
+    const { system, content, properties, finish, transcription, captionOnly, error } = await task;
     if (error) throw error;
     running.throwIfAborted();
+    if (captionOnly) options.onLocalCaption?.();
     if (transcription) return transcription;
     const payload = {
       model: manifest.model, temperature: 0, stream: true, stream_options: { include_usage: true },

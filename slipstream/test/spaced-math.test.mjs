@@ -33,3 +33,26 @@ test('dollar amounts, shell snippets and prose stay text, including near real Te
   const source = 'From $ 15 to $ 20, for $ a_k $ only.';
   assert.deepEqual(mathRanges(source).map(range => range.tex), [' a_k ']);
 });
+
+test('display-only image equations preserve original code units without changing math validation', () => {
+  const common = 's_j = p_j^T v + b_j';
+  const text = '测量 📐，' + common + '。另有 q_{2}=t_{1}^{2} + 3.';
+  const ranges = math.imageMathRanges(text);
+  assert.deepEqual(ranges.map(item => item.tex), [common, 'q_{2}=t_{1}^{2} + 3']);
+  for (const range of ranges) {
+    assert.equal(text.slice(range.start, range.end), range.tex);
+    assert.equal(range.display, false);
+  }
+  assert.deepEqual(mathRanges(text), []);
+  assert.equal(isMathOnly(common), false);
+  assert.deepEqual(math.imageMathRanges('already $' + common + '$'), mathRanges('already $' + common + '$'));
+});
+
+test('ordinary names, incomplete expressions, prices and code cannot acquire guessed typesetting', () => {
+  for (const text of ['item_x = file_x', 's_j', 's_j = p', 's_j = p_j^', 's_j = p_j^2 +', 's_j = p_j^2.png',
+    's_j = p_j^2 /tmp/a', 'FLAG_J = p_j^2', '/root/s_j = q_i^T', 'a_2 = b_3', 's_j == p_i^2',
+    'values at $4, s_j = p_j^T v and $20', 'https://host/s_j=p_j^2', 'a_10 = b_20^T',
+    '`s_j = p_j^T v`', '```\ns_j = p_j^2\n```', 'r_j = p_j^T v;', 's_j = arr[i] * j']) {
+    assert.deepEqual(math.imageMathRanges(text), mathRanges(text), text);
+  }
+});
