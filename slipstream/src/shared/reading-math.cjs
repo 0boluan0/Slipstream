@@ -21,18 +21,25 @@
       const pair = text.startsWith('$$', i) ? ['$$', '$$', true]
         : text.startsWith('\\[', i) ? ['\\[', '\\]', true]
           : text.startsWith('\\(', i) ? ['\\(', '\\)', false]
-            : text[i] === '$' && !/\s/u.test(text[i + 1] || ' ') ? ['$', '$', false] : null;
+            : text[i] === '$' ? ['$', '$', false] : null;
       if (!pair) continue;
       let end = text.indexOf(pair[1], i + pair[0].length);
       while (end >= 0 && escaped(text, end)) end = text.indexOf(pair[1], end + pair[1].length);
       if (end < 0) continue;
       const tex = text.slice(i + pair[0].length, end);
+      // OCR sometimes pads a single-dollar formula. Only accept padding
+      // with positive evidence of TeX. Preserve every character for copying
+      // and for mapping a click in the preview back to the editor.
+      const padded = pair[0] === '$' && /^\s|\s$/u.test(tex);
+      if (padded && !/(?<![\p{L}\d])(?:\\[a-zA-Z]{2,}\b|[a-zA-Zα-ωΑ-Ω]\s*[_^]\s*[{a-zA-Z0-9])/u.test(tex)) continue;
       const number = /^\d+(?:[.,]\d+)?$/u.test(tex);
       const coefficient = /^\d+(?:[.,]\d+)?[A-Za-z]$/u.test(tex);
-      if (!tex.trim() || (pair[0] === '$' && (/\n|\s$/u.test(tex)
+      if (!tex.trim() || (pair[0] === '$' && (/[\r\n]/u.test(tex)
         || (/^\d/u.test(tex) && !number && !coefficient && !/[\\_^=+*/<>|{}]/u.test(tex))
         || (number && /\d/u.test(text[end + 1] || ''))))) continue;
-      ranges.push({ start: i, end: end + pair[1].length, tex, display: pair[2] });
+      const ownLine = padded && /(?:^|\n)[ \t]*$/u.test(text.slice(0, i))
+        && /^[.,;:!?。，；：！？]?[ \t]*(?:\r?\n|$)/u.test(text.slice(end + 1));
+      ranges.push({ start: i, end: end + pair[1].length, tex, display: pair[2] || ownLine });
       i = end + pair[1].length - 1;
     }
     return ranges;
