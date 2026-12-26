@@ -25,6 +25,7 @@ const { resolveCardQuestion } = require('./reading-clarification');
 const { resolveTurn, withReplyOption } = require('./reading-turn');
 const comparison = require('./reading-comparison');
 const { createReferenceReader } = require('./reference-reader');
+const { createReadingLevels, followReadingWindow } = require('./reading-window-levels');
 
 const ENTRY = path.join(__dirname, 'reading-pin', 'index.html');
 const ENTRY_URL = pathToFileURL(ENTRY).href;
@@ -299,10 +300,14 @@ async function captureStep(operation, signal, timeoutMs, fallback) {
 function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMainWindow,
   captureRegion, getCaptureWindow = async () => null, performOCR, processReadingText, readScreenshot, recognizeReadingFormulas, requestCapturePermission, canCapture = () => true,
   captureAppName = 'Slipstream', onCaptureBlocked, captureSupported = true, localOcrSupported = true,
-  onReadingCount = () => {}, copyText = () => {}, saveTermCard, findTermCard, referenceStore, onOpenLibrary = () => {}, onOpenSettings = () => {}, onError = () => {}, classifyError = () => '处理没有完成，请重试或检查设置。' }) {
+  onOpenHome, onReadingCount = () => {}, copyText = () => {}, saveTermCard, findTermCard, referenceStore, onOpenLibrary = () => {}, onOpenSettings = () => {}, onError = () => {}, classifyError = () => '处理没有完成，请重试或检查设置。' }) {
   const pins = new Map();
-  let lastFocusedReader = null;
-  const readers = () => [...pins.values()].filter(pin => !pin.view.referenceOnly);
+  const levels = createReadingLevels({ pins, getFocusedWindow: () => BrowserWindow.getFocusedWindow?.() });
+  const recent = new Set();
+  function remember(pin) {
+    recent.delete(pin);
+    recent.add(pin);
+  }
   let selecting = null;
   const captureTasks = new Map();
   let generation = 0;
@@ -371,6 +376,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const paper = paperFor(pin);
     const entries = paper?.entries || [];
     return { ...pin.view, revision: pin.revision, canEditSource: Boolean(editableSource(pin)), canStopForCrop: canStopForCrop(pin),
+      homeShortcut: onOpenHome && !pin.view.referenceOnly ? (process.platform === 'darwin' ? '⌘1' : 'Ctrl+1') : '',
       lookupSequence: pin.lookupSequence, canReturnToComparison: Boolean(comparison.current(pin, generation)),
       segments: deduplicateReadingTerms(pin.view.segments).map((segment) => {
         const seen = new Set();
@@ -462,23 +468,45 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     update(pin, { collapsed });
   }
 
-  function showLatest() {
-    if (disposed || selecting) return false;
-    const pin = pins.get(lastFocusedReader) || readers().at(-1);
-    if (!pin || !alive(pin)) return false;
+  // Switching follows opening order. Returning from home follows focus order.
+  // Neither sends a source preview or forces a re-render of the reading text.
+  const readers = () => [...pins.values()].filter(pin => !pin.view.referenceOnly && alive(pin));
+  function publishPositions() {
+    const open = readers();
+    open.forEach(({ window, ready }, index) => {
+      if (ready && !window.webContents.isDestroyed()) {
+        window.webContents.send('reading-pin:position', { index: index + 1, total: open.length });
+      }
+    });
+  }
+
+  function switchReader(pin, step) {
+    const open = readers();
+    const current = open.indexOf(pin);
+    if (current < 0 || open.length < 2) return false;
+    return showReader(open[(current + step + open.length) % open.length]);
+  }
+
+  function showReader(pin) {
+    if (disposed || selecting || !pin || !alive(pin)) return false;
+    remember(pin);
     pin.focusOnOpen = true;
     if (pin.window.isMinimized()) pin.window.restore();
     if (pin.view.collapsed) setCollapsed(pin, false);
     pin.window.show();
     pin.window.focus();
+    levels.arrange(pin.window);
     return true;
   }
 
   function close(pin) {
     if (!pins.delete(pin.id)) return;
     if (pin.view.referenceOnly) referenceReader.closeViewer();
-    if (lastFocusedReader === pin.id) lastFocusedReader = null;
-    if (!pin.view.referenceOnly) onReadingCount(readers().length);
+    recent.delete(pin);
+    if (!pin.view.referenceOnly) {
+      onReadingCount(recent.size);
+      publishPositions();
+    }
     pin.imageTranscription = null;
     pin.imageCorrection = null; pin.reviewReturn = null;
     pin.controller?.abort();
@@ -525,8 +553,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         formulaStatus: '', formulaNotice: '', formulaUncertainStarts: [], formulaRegions: [], imageSent: false, imageReading: false, imageTextReady: false } };
     pins.set(pin.id, pin);
     if (!referenceOnly) {
-      lastFocusedReader = pin.id;
-      onReadingCount(readers().length);
+      remember(pin);
+      onReadingCount(recent.size);
+      publishPositions();
     }
     window.setAlwaysOnTop(pin.view.topmost, 'floating');
     window.setVisibleOnAllWorkspaces(pin.view.topmost, { visibleOnFullScreen: true });
@@ -535,7 +564,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     window.webContents.on('will-attach-webview', (event) => event.preventDefault());
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
-      const allowedFiles = ['index.html', 'style.css', 'view.js', 'questions-view.js', 'references-view.js', 'references.css',
+      const allowedFiles = ['index.html', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'references-view.js', 'references.css',
         'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
@@ -544,11 +573,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         && !details.url.startsWith('data:image/png;base64,') });
     });
     window.on('closed', () => close(pin));
+    followReadingWindow(window, levels.arrange);
     window.on('focus', () => {
-      if (alive(pin) && !pin.view.referenceOnly) lastFocusedReader = pin.id;
-      if (alive(pin) && window.isAlwaysOnTop() !== pin.view.topmost) {
-        window.setAlwaysOnTop(pin.view.topmost, 'floating');
-      }
+      if (alive(pin) && !pin.view.referenceOnly) remember(pin);
     });
     window.on('page-title-updated', (event) => event.preventDefault());
     window.on('will-resize', () => { pin.manuallyResized = true; });
@@ -1676,7 +1703,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       || event.senderFrame.url !== ENTRY_URL) throw new Error('Untrusted reading card');
     if (action === 'ready') {
       const restored = !pin.ready && Boolean(pin.recoveredAt);
+      const firstRender = !pin.ready;
       pin.ready = true;
+      if (firstRender && !pin.view.referenceOnly) publishPositions();
       setImmediate(() => { if (alive(pin)) maybeStart(pin); });
       const snapshot = state(pin);
       if (restored) {
@@ -1686,6 +1715,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return { state: snapshot };
     }
     if (action === 'close') { close(pin); return true; }
+    if (action === 'show-home') return !selecting && !pin.view.referenceOnly && Boolean(onOpenHome?.());
+    if (action === 'next-reader' || action === 'previous-reader') return switchReader(pin, action === 'next-reader' ? 1 : -1);
     if (['prepare-crop', 'apply-crop', 'cancel-crop'].includes(action)) return cropAction(pin, action, payload);
     if (action.startsWith('reference-') || action.startsWith('paper-')) return referenceAction(pin, action, payload);
     if (action === 'library') { yieldToUtility(pin); onOpenLibrary(pin.view.savedCardId); return true; }
@@ -1825,6 +1856,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       pin.window.setAlwaysOnTop(!pin.view.topmost, 'floating');
       pin.window.setVisibleOnAllWorkspaces(!pin.view.topmost, { visibleOnFullScreen: true });
       update(pin, { topmost: !pin.view.topmost });
+      if (pin.window.isFocused()) levels.arrange(pin.window);
       return { state: state(pin) };
     }
     if (action === 'translate' || action === 'explain') {
@@ -1921,7 +1953,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     for (const task of captureTasks.values()) task.controller.abort();
     for (const pin of [...pins.values()]) close(pin);
   }
-  return { capture, cancelCapture, openText, openImage, openReferences, showLatest, invalidateProcessing, clear,
+  return { capture, cancelCapture, openText, openImage, openReferences, invalidateProcessing, clear,
+    showLatest: () => showReader([...recent].at(-1)),
+    arrange: levels.arrange,
+    get readerCount() { return recent.size; },
     openSelection: text => openText(text, true),
     dispose() { disposed = true; referenceReader.dispose(); clear(); ipcMain.removeHandler('reading-pin:action'); },
   };

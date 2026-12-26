@@ -254,10 +254,7 @@ assert.ok(exampleHandler, 'the safe example handler must remain statically inspe
 assert.match(exampleHandler, /const sampleText = LEGACY_WORKSPACE_DEMO \? PREVIEW_SOURCE_TEXT : READING_SAMPLE_SOURCE_TEXT;[\s\S]*setInputText\(sampleText\)/,
   'the example must use the grounded preview source');
 assert.match(exampleHandler, /setSourceType\('sample'\)/);
-assert.match(exampleHandler, /setSelectionRange\(0, 0\)[\s\S]*?scrollTop = 0/,
-  'the loaded example must begin at the first line when focus moves into the editor');
-assert.match(exampleHandler, /focus\(\{ preventScroll: true \}\)/,
-  'loading the safe example should not jump the surrounding capture page');
+// The native home check verifies focus, scroll offset and the selection across a round trip.
 assert.doesNotMatch(exampleHandler, /triggerProcessing|IPC_CHANNELS\.LLM_PROCESS/,
   'loading the example must never submit or process it automatically');
 assert.match(safeSampleSource, /Please generate the eVisa share code within one day of this email/,

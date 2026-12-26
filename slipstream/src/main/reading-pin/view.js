@@ -6,6 +6,7 @@ let previousPhase = '';
 let mode = 'translation';
 let fontSize = 16;
 let selected = null;
+const renderWindowControls = window.createReadingWindowControls(act);
 const questions = window.createReadingQuestions(requestLookup);
 const formulaViewer = window.createFormulaViewer(scheduleReadingFit);
 let lookupOrigin = null;
@@ -517,12 +518,7 @@ function render(next) {
   // Paragraph counts only help once a card holds more than one paragraph.
   const single = segments.length === 1;
   showReadingStatus();
-  byId('card-label').textContent = state.collapsed ? '双击展开' : '阅读';
-  document.body.classList.toggle('collapsed', Boolean(state.collapsed));
-  byId('collapse').setAttribute('aria-expanded', String(!state.collapsed));
-  byId('collapse').setAttribute('aria-label', state.collapsed ? '展开卡片' : '收起卡片');
-  byId('collapse').title = state.collapsed ? '展开卡片 · 双击顶部' : '收起卡片 · 双击顶部';
-  byId('collapse').querySelector('img').src = state.collapsed ? './icons/ArrowsOutSimple.svg' : './icons/Minus.svg';
+  renderWindowControls(state);
   byId('notice').hidden = !state.notice;
   byId('notice').textContent = state.notice || '';
   const uncertainImage = state.imageReading && state.formulaStatus === 'uncertain' && state.phase === 'done';
@@ -550,8 +546,6 @@ function render(next) {
     : state.destination || '截图文字识别在本机完成';
   byId('destination').textContent = state.lookupDestination
     ? `本卡原处理位置：${originalDestination}\n${state.lookupDestination}` : originalDestination;
-  byId('pin').setAttribute('aria-pressed', String(state.topmost));
-  byId('pin').title = state.topmost ? '取消置顶' : '置顶';
   byId('loading').hidden = !working || segments.length > 0;
   byId('review').hidden = state.phase !== 'review' || mode === 'image';
   byId('review-retake').hidden = !state.imageReading;
@@ -764,11 +758,6 @@ function captureSelection() {
   byId('selection-bar').hidden = false;
 }
 
-byId('close').onclick = () => act('close');
-byId('selection-cancel').onclick = byId('close').onclick;
-byId('pin').onclick = () => act('toggle-top');
-byId('collapse').onclick = () => act('collapse');
-byId('titlebar').ondblclick = (event) => { if (!event.target.closest('button')) act('collapse'); };
 byId('confirm').onclick = () => { setMode('translation'); return act('translate', { revision: state?.revision, text: byId('source-editor').value }); };
 byId('confirm-edits').onclick = byId('confirm').onclick;
 byId('source-editor').oninput = () => {

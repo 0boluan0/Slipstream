@@ -58,6 +58,7 @@ const { createCaptureIngressRegistry } = require('./capture-ingress-registry');
 const { sameShortcutAccelerator } = require('../shared/shortcut-accelerator.cjs');
 const ScreenshotService = require('./screenshot-service');
 const { createReadingPins } = require('./reading-pins');
+const { connectReadingHome } = require('./reading-home');
 const { addClipboardPreview, readManualClipboard } = require('./reading-image-input');
 const { createCaptureHelp } = require('./capture-help');
 const { createTermCardStore } = require('./term-card-store');
@@ -418,6 +419,7 @@ async function requestScreenRecordingAccessForCapture() {
 
 let mainWindow = null;
 let readingPins = null;
+let readingHome = null;
 let macSelection = null;
 let activeReadingCount = 0;
 let termLibrary = null;
@@ -632,7 +634,7 @@ function hideMainWindowForUser() {
 function toggleMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isVisible()) hideMainWindowForUser();
-  else showMainWindow();
+  else readingHome?.open();
 }
 
 function sendPendingSettingsRequest(senderId) {
@@ -870,17 +872,32 @@ function disableClipboardMonitoringFromTray() {
   sendSafeSettingsToRenderer();
 }
 
+function canSwitchReadingWindows() {
+  if (app.isQuitting || !mainWindow || mainWindow.isDestroyed()) return false;
+  const owner = mainWindow.webContents.id;
+  return !userDataResetRegistry.isLocked(owner) && !quitRequestRegistry.hasPending(owner);
+}
+
+function openReadingHome() {
+  return canSwitchReadingWindows() && readingHome?.open();
+}
+
 function readingCardMenuItem() {
   return {
     id: 'app-last-reader',
     label: '显示最近的阅读卡片',
     enabled: activeReadingCount > 0,
-    click: () => readingPins?.showLatest(),
+    click: () => {
+      if (!canSwitchReadingWindows()) return;
+      if (mainWindow.isFocused() && currentWindowMode === 'capture') readingHome?.back();
+      else readingPins?.showLatest();
+    },
   };
 }
 
 function updateReadingCount(count) {
   activeReadingCount = count;
+  readingHome?.publish();
   for (const menu of [Menu.getApplicationMenu(), trayContextMenu]) {
     const item = menu?.getMenuItemById('app-last-reader');
     if (item) item.enabled = count > 0;
@@ -983,7 +1000,7 @@ function createApplicationMenuTemplate() {
     {
       label: '窗口',
       submenu: [
-        { label: '显示阅读首页', accelerator: 'CommandOrControl+1', click: showMainWindow },
+        { label: '显示阅读首页', accelerator: 'CommandOrControl+1', click: openReadingHome },
         { ...readingCardMenuItem(), accelerator: 'CommandOrControl+Shift+R' },
         { type: 'separator' },
         { role: 'minimize', label: '最小化' },
@@ -1371,6 +1388,10 @@ function createMainWindow(settings = getStartupSettings()) {
   };
 
   mainWindow = new BrowserWindow(windowOptions);
+  readingHome = connectReadingHome({
+    home: mainWindow, getReaders: () => readingPins,
+    show: showMainWindow, hide: hideMainWindowForUser,
+  });
   const themedWindow = mainWindow;
   const updateWindowBackground = () => {
     if (!themedWindow.isDestroyed()) {
@@ -1655,6 +1676,7 @@ function createMainWindow(settings = getStartupSettings()) {
     if (captureIngressSenderId === rendererSenderId) captureIngressSenderId = null;
     mainWindowInitialLoadReady = false;
     mainWindowRevealRequested = false;
+    readingHome = null;
     mainWindow = null;
   });
 
@@ -2146,6 +2168,7 @@ function registerAppSettingsIpcHandlers() {
 function registerIpcHandlers() {
   ipcMain.handle(IPC_CHANNELS.CAPTURE_INGRESS_LISTENER_READY, (event) => {
     assertTrustedCaptureIngressIpc(event);
+    readingHome?.publish();
     return captureIngressRegistry.markReady(event.sender.id, deliverCaptureIngress);
   });
 
@@ -2924,6 +2947,10 @@ function registerIpcHandlers() {
     }
     return readingPins.openText(text);
   });
+  ipcMain.handle(IPC_CHANNELS.READING_SHOW_LATEST, (event) => {
+    assertTrustedCaptureIngressIpc(event);
+    return canSwitchReadingWindows() && readingHome?.back();
+  });
   ipcMain.handle(IPC_CHANNELS.READING_LIBRARY_OPEN, (event) => {
     assertTrustedIpc(event);
     if (app.isQuitting || userDataResetRegistry.isLocked(event.sender.id) || !termLibrary) return false;
@@ -3009,6 +3036,7 @@ app.on('ready', () => {
     getSettings: () => store.isStoreReady() ? store.getAllSettings() : null,
     getMainWindow: () => mainWindow,
     onReadingCount: updateReadingCount,
+    onOpenHome: openReadingHome,
     captureRegion: ScreenshotService.captureReadingRegion,
     getCaptureWindow: OCRService.frontmostDocumentWindow,
     performOCR: OCRService.performReadingOCR,
@@ -3087,6 +3115,8 @@ app.on('window-all-closed', () => {
 app.on('activate', () => {
   if (mainWindow === null) {
     createMainWindow(getStartupSettings());
+  } else if (!mainWindow.isVisible() && activeReadingCount > 0 && canSwitchReadingWindows()) {
+    readingHome?.open();
   } else {
     showMainWindow();
   }

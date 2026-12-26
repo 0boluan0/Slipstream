@@ -15,6 +15,13 @@
 <body>
   <header class="titlebar" id="titlebar">
     <span class="brand">Slipstream <span id="card-label">阅读</span></span>
+    <button id="more-readers" hidden popovertarget="reader-actions" title="更多阅读操作" aria-label="更多阅读操作">•••</button>
+    <div id="reader-actions">
+      <button id="next-reader" hidden title="下一张 · Ctrl Tab，上一张 · Ctrl Shift Tab">
+        <span id="reader-number"></span><span>下一张</span>
+      </button>
+      <button id="read-another" hidden>再查一处</button>
+    </div>
     <div class="window-actions">
       <button id="collapse" class="icon-button" title="收起卡片 · 双击顶部" aria-label="收起卡片" aria-expanded="true"><img src="./icons/Minus.svg" alt=""></button>
       <button id="pin" class="icon-button" title="取消置顶" aria-label="置顶" aria-pressed="true"><img src="./icons/PushPin.svg" alt=""></button>
@@ -198,6 +205,7 @@
 <script src="../reading-math/view.js"></script>
 <script src="./references-view.js"></script>
 <script src="./questions-view.js"></script>
+<script src="./window-controls.js"></script>
 <script src="./formula-viewer.js"></script>
 <script src="./view.js"></script>
 </body>

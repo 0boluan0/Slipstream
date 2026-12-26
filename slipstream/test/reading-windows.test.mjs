@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { setImmediate } from 'node:timers/promises';
+import { connectReadingHome } from '../src/main/reading-home.js';
+import { createReadingLevels } from '../src/main/reading-window-levels.js';
+import { IPC_CHANNELS } from '../src/shared/constants.cjs';
+
+function surface(id, x, top = false) {
+  const messages = [];
+  const window = Object.assign(new EventEmitter(), {
+    webContents: {
+      id, isCrashed: () => false, isDestroyed: () => false, isLoadingMainFrame: () => false,
+      send: (...args) => messages.push(args),
+    },
+    messages, top, x, visible: true, destroyed: false,
+    isDestroyed: () => window.destroyed,
+    isAlwaysOnTop: () => window.top,
+    setAlwaysOnTop(value) { this.top = value; },
+    isVisible: () => window.visible,
+    getBounds: () => ({ x: window.x, y: 100, width: 320, height: 380 }),
+  });
+  return window;
+}
+
+test('在副屏阅读时，只有会挡住首页的置顶卡需要让开', () => {
+  const home = surface(1, -510);
+  const readers = [surface(2, -830, true), surface(3, -190, true), surface(4, -400, true), surface(5, -400)];
+  const pins = new Map(readers.map(window => [window.webContents.id, { window, view: { topmost: window.top } }]));
+  const levels = createReadingLevels({ pins, getFocusedWindow: () => null });
+  levels.arrange(home);
+  assert.deepEqual(readers.map(w => w.top), [true, true, false, false]);
+  home.x += 1;
+  levels.arrange(home);
+  assert.deepEqual(readers.map(w => w.top), [true, false, false, false]);
+  pins.get(3).view.topmost = false;
+  levels.arrange();
+  assert.deepEqual(readers.map(w => w.top), [true, false, true, false]);
+});
+
+test('返回已失效的卡片时保留首页，卡片数量更新不传阅读内容也不移动输入焦点', () => {
+  const home = surface(1, 0);
+  const readers = { readerCount: 2, text: 'Keep this on the card.', showLatest: () => false, arrange() {} };
+  const nav = connectReadingHome({ home, getReaders: () => readers,
+    show: () => { home.visible = true; }, hide: () => { home.visible = false; } });
+  assert(nav.open());
+  readers.readerCount = 0;
+  assert.equal(nav.back(), false);
+  assert(home.visible);
+  assert.deepEqual(home.messages, [
+    [IPC_CHANNELS.READING_WINDOWS_CHANGED, { count: 2, focusInput: true }],
+    [IPC_CHANNELS.READING_WINDOWS_CHANGED, { count: 0, focusInput: false }],
+  ]);
+  home.destroyed = true;
+  nav.publish();
+  assert.equal(home.messages.length, 2);
+});
+
+test('首页失焦后若立刻又选另一张，以当前焦点为准', async () => {
+  const home = surface(1, 0);
+  const first = surface(2, 20);
+  const second = surface(3, 25, true);
+  let active = home;
+  const pins = new Map([first, second].map(window => [window.webContents.id, { window, view: { topmost: window.top } }]));
+  const levels = createReadingLevels({ pins, getFocusedWindow: () => active });
+  connectReadingHome({ home, getReaders: () => levels });
+  home.emit('focus');
+  assert(!second.top);
+  home.emit('blur');
+  active = first;
+  await setImmediate();
+  assert(!second.top);
+  active = null;
+  home.emit('hide');
+  assert(second.top);
+});

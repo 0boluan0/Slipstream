@@ -40,6 +40,8 @@ const IPC_CHANNELS = {
   SCREENSHOT_CAPTURE: 'screenshot:capture',
   READING_OPEN_IMAGE: 'reading:open-image',
   READING_OPEN_TEXT: 'reading:open-text',
+  READING_SHOW_LATEST: 'reading:show-latest',
+  READING_WINDOWS_CHANGED: 'reading:windows-changed',
   READING_LIBRARY_OPEN: 'reading:library-open',
   READING_REFERENCES_OPEN: 'reading:references-open',
   SCREENSHOT_REQUESTED: 'screenshot:requested',

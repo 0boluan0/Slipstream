@@ -1393,6 +1393,10 @@ svg {
   border-color: var(--border-secondary);
 }
 .reading-start .capture-heading { margin-bottom: 16px; }
+.reading-handoff { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 4px; }
+.reading-handoff .eyebrow { margin: 0; }
+.reading-return { display: inline-flex; align-items: center; gap: 5px; background: var(--accent-light); color: var(--accent-ink); border: 1px solid var(--border-secondary); border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 650; cursor: pointer; }
+.reading-return:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 .reading-start .capture-heading .reading-start-tip { display: block; margin: 6px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.65; }
 .reading-start .capture-sample small { display: inline; margin: 0; font-size: 12px; }
 .reading-start .capture-input textarea { min-height: 80px; }

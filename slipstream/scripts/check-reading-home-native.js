@@ -34,6 +34,7 @@ async function until(predicate, label) {
 }
 let main;
 let pins;
+let navigation;
 let library;
 let providerCalls = 0;
 let screenRequests = 0;
@@ -41,6 +42,7 @@ let rejectTextHandoff = false;
 let acknowledgeText;
 let rejectSetupTrial = false;
 let shortcutConflict = false;
+let copiedText = '';
 const invocations = [];
 const quitDecisions = [];
 let lastQuitRisk = true;
@@ -79,6 +81,8 @@ app.whenReady().then(async () => {
     terms: [{ quote: 'eigenvector', label: '特征向量', role: 'core' }, { quote: 'eigenvalue', label: '特征值', role: 'core' }] });
   });
   pins = createReadingPins({ BrowserWindow, ipcMain, screen, getSettings: () => settings, getMainWindow: () => main,
+    onOpenHome: () => navigation.open(),
+    onReadingCount: () => navigation?.publish(),
     referenceStore: createReadingReferenceStore(path.join(work, 'references')),
     processReadingText: provider, saveTermCard: input => store.save(input), onOpenLibrary: id => library.open(id),
     requestCapturePermission: async () => { screenRequests += 1; return { granted: false }; },
@@ -86,15 +90,18 @@ app.whenReady().then(async () => {
     performOCR: async () => { throw new Error('Pasted reading must not request OCR'); },
   });
   const samplePixels = fs.readFileSync(path.join(__dirname, '../src/shared/reading-setup.png'));
-  const channels = ['clipboard:read', 'settings:get', 'shortcut:status-get', 'app:renderer-recovery-status-get', 'window:set-mode',
+  const channels = ['reading:show-latest', 'clipboard:read', 'settings:get', 'shortcut:status-get', 'app:renderer-recovery-status-get', 'window:set-mode',
     'app:session-risk-update', 'terms:get', 'clipboard:pending-status', 'app:quit-listener-ready',
     'app:settings-listener-ready', 'capture:listener-ready', 'app:settings-request-handled',
     'reading:open-text', 'reading:open-image', 'reading:library-open', 'reading:references-open', 'screenshot:capture', 'llm:process',
     'settings:set', 'provider:connection-test', 'app:quit-decision', 'llm:cancel'];
   for (const channel of channels) ipcMain.handle(channel, (_event, value, settingValue) => {
     invocations.push(channel);
+    if (channel === 'reading:show-latest') return navigation.back();
+    if (channel === 'capture:listener-ready') navigation.publish();
     if (channel === 'llm:cancel') return false; // No workspace task in this fixture.
     if (channel === 'clipboard:read') {
+      if (copiedText) return { text: copiedText };
       assert.equal(value?.image, true);
       return { text: '', previewPng: samplePixels };
     }
@@ -152,6 +159,9 @@ app.whenReady().then(async () => {
     .replace('platform: process.platform,', `platform: '${windowsUi ? 'win32' : 'darwin'}',`));
   main = new BrowserWindow({ width: 520, height: 680, frame: false, show: false,
     webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  navigation = require('../src/main/reading-home').connectReadingHome({
+    home: main, getReaders: () => pins, show: () => { main.show(); main.focus(); }, hide: () => main.hide(),
+  });
   main.webContents.session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: /^https?:/u.test(details.url) }));
   const entry = before
     ? path.join(os.homedir(), 'Applications/Slipstream 阅读预览.app/Contents/Resources/app.asar/dist/renderer/index.html')
@@ -164,6 +174,9 @@ app.whenReady().then(async () => {
     library.dispose(); pins.dispose(); main.destroy(); cleanupWork(); app.exit(0); return;
   }
   assert.equal(await js('document.querySelector("h1").textContent'), '卡住哪一块，就划哪一块');
+  assert.equal(await js('document.querySelector(".reading-return")'), null);
+  assert.equal(navigation.back(), false);
+  assert(main.isVisible(), 'an expired destination must not hide the home');
   if (windowsUi) {
     assert.equal(await js('document.querySelector(".reading-capture-primary") === null'), false);
     assert(await js('document.body.textContent.includes("支持图片的服务")'));
@@ -174,6 +187,11 @@ app.whenReady().then(async () => {
   }
   await shot(main, '02-reading-home.png');
   await js('document.querySelector(".capture-sample > button").click()');
+  const initialCaret = () => js(`(() => {
+    const t = document.querySelector('textarea');
+    return [document.activeElement === t, t.selectionStart, t.selectionEnd, t.scrollTop];
+  })()`);
+  assert.deepEqual(await initialCaret(), [true, 0, 0, 0], 'sample ready to read from first line on commit');
   assert.match(await js('document.querySelector("textarea").value'), /eigenvector/);
   const loadedNotice = await js('document.querySelector(".capture-sample-loaded[role=status]").innerText');
   assert.match(loadedNotice, /载入.*示例|示例.*载入/u);
@@ -204,6 +222,52 @@ app.whenReady().then(async () => {
   acknowledgeText();
   await until(hasSettled, 'home received the opening acknowledgement');
   assert.equal(await js('document.querySelector("textarea").value'), '', 'accepted text transfers into the independent card');
+  const callsBeforeSwitch = providerCalls;
+  const nativeSize = pin.getSize();
+  pin.setSize(280, 335);
+  pin.webContents.setZoomFactor(2);
+  const cardJs = code => pin.webContents.executeJavaScript(code);
+  await until(() => cardJs('innerWidth <= 142'), 'narrow reader at 200%');
+  // The viewport changes before the media query listener. Assert on the
+  // first frame a reader can see after the new dimensions take effect.
+  await cardJs('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
+  assert(await cardJs('Boolean(document.querySelector("#more-readers")?.offsetWidth)'), 'compact card keeps navigation');
+  await cardJs('document.querySelector("#more-readers").click()');
+  await until(() => cardJs('Boolean(document.querySelector("#read-another").offsetWidth)'), 'more reading actions');
+  for (const type of ['keyDown', 'keyUp']) pin.webContents.sendInputEvent({ type, keyCode: 'Escape' });
+  await until(() => cardJs('!document.querySelector("#read-another").offsetWidth'), 'Escape closes only the menu');
+  pin.webContents.setZoomFactor(1);
+  pin.setSize(...nativeSize);
+  await until(() => cardJs('Boolean(document.querySelector("#read-another").offsetWidth)'), 'regular title bar');
+  const visitHome = async () => {
+    await pin.webContents.executeJavaScript('document.querySelector("#read-another").click()');
+    await until(() => main.isVisible(), 'reading home from card');
+    await until(() => js('document.activeElement === document.querySelector("textarea") && Boolean(document.querySelector(".reading-return"))'), 'focus restored for typing');
+    assert(!pin.isAlwaysOnTop(), 'a floating reader must yield to the home');
+  };
+  const returnToCard = async () => {
+    await js('document.querySelector(".reading-return").click()');
+    await until(() => !main.isVisible() && pin.isVisible(), 'return to previous reader');
+  };
+  await visitHome();
+  copiedText = 'An eigenvector is a nonzero vector.\nRead on for one example.';
+  await js('document.querySelector(".capture-methods button").click()');
+  await until(() => js('Boolean(document.querySelector("textarea").value)'), 'isolated clipboard text');
+  assert.deepEqual(await initialCaret(), [true, 0, 0, 0], 'copied text starts at the first line');
+  assert.equal(await js('document.querySelector("textarea").value'), copiedText);
+  copiedText = '';
+  await js('document.querySelector("textarea").setSelectionRange(3, 14, "backward")');
+  await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  await returnToCard();
+  assert(pin.isAlwaysOnTop(), 'return restores a temporarily lowered pin');
+  await pin.webContents.executeJavaScript('window.readingPin.act("toggle-top")');
+  await visitHome();
+  assert.match(await js('document.querySelector("textarea").value'), /eigenvector/);
+  assert.deepEqual(await js('((t) => [t.selectionStart, t.selectionEnd, t.selectionDirection])(document.querySelector("textarea"))'), [3, 14, 'backward']);
+  await returnToCard();
+  assert(!pin.isAlwaysOnTop(), 'return respects a manual unpin');
+  assert.equal(providerCalls, callsBeforeSwitch, 'navigation must not replay a translation');
+  await js('document.querySelector(".capture-input__clear").click()');
   await pin.webContents.executeJavaScript('document.querySelector(".term-chip").click()');
   await until(async () => (await stateOf(pin)).lookupStatus === 'done', 'contextual term explanation');
   assert(await pin.webContents.executeJavaScript('Boolean(document.querySelector("#reading-content .katex"))'), 'the reading card renders mathematical notation');
@@ -214,6 +278,7 @@ app.whenReady().then(async () => {
   await pin.webContents.executeJavaScript('document.getElementById("save-term").click()');
   await until(async () => (await stateOf(pin)).saveStatus === 'saved', 'explicit card save');
   pins.clear(); await showHome();
+  await until(() => js('!document.querySelector(".reading-return")'), 'last reader closes');
   await js(`document.querySelector('[aria-label="打开本地术语卡片盒"]').click()`);
   await until(() => BrowserWindow.getAllWindows().length === 2, 'local card box');
   const box = BrowserWindow.getAllWindows().find(window => window !== main);

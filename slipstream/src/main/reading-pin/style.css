@@ -12,6 +12,21 @@ button:focus-visible, summary:focus-visible, textarea:focus-visible, [tabindex]:
 .titlebar { height: 44px; min-height: 44px; padding: 6px 8px 6px 17px; display: flex; align-items: center; justify-content: space-between; gap: 6px; -webkit-app-region: drag; user-select: none; }
 .brand { display: flex; align-items: baseline; gap: 8px; font-size: 12px; font-weight: 650; white-space: nowrap; }
 #card-label { font-size: 11px; color: var(--muted); font-weight: 400; }
+#more-readers, #reader-actions button { -webkit-app-region: no-drag; font-size: 12px; padding: 4px 7px; font-weight: 550; color: var(--accent); white-space: nowrap; }
+#more-readers { min-height: 28px; padding-inline: 4px; }
+#reader-actions:not([popover]) { display: contents; }
+#reader-actions:popover-open { -webkit-app-region: no-drag; display: grid; padding: 4px; gap: 2px; margin: 0; inset: 39px auto auto 5px; background: var(--paper); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 4px 16px #10221a26; }
+#reader-actions:popover-open button { min-height: 32px; justify-content: flex-start; border-color: transparent; }
+#reader-actions:not([popover]) #read-another { margin-left: auto; border-color: transparent; }
+#reader-number { font-variant-numeric: tabular-nums; }
+.titlebar:has(#next-reader:not([hidden])) #card-label { display: none; }
+@media (max-width: 395px) {
+  .titlebar:has(#next-reader:not([hidden])) .brand, .titlebar:has(#more-readers:not([hidden])) .brand { display: none; }
+}
+@media (max-width: 310px) {
+  #reader-actions:not([popover]) #next-reader span:last-child { display: none; }
+  #reader-actions:not([popover]) #next-reader::after { content: '›'; }
+}
 .window-actions { display: flex; gap: 1px; -webkit-app-region: no-drag; }
 #pin[aria-pressed="true"] { background: var(--soft); }
 #close:hover { background: #be504a20; }
@@ -229,6 +244,14 @@ body.collapsed > :not(.titlebar) { display: none !important; }
 @media (max-width: 350px) { main { padding: 16px; } .tabs button { padding: 4px 10px; } #card-label { display: none; } #lookup-panel { padding-inline: 16px; } }
 @media (max-width: 240px) { .titlebar { padding-left: 7px; } .brand { font-size: 10px; } .toolbar { flex-wrap: wrap; padding-inline: 7px; } .icon-button { width: 26px; } .tabs button { padding: 4px 9px; } footer { flex-wrap: wrap; } #selection-bar { flex-wrap: wrap; } }
 @media (max-width: 180px) { .brand { display: none; } .titlebar { justify-content: flex-end; } .tabs { width: 100%; gap: 0; } .tabs button { min-width: 0; flex: 1; padding-inline: 3px; } .toolbar { padding-inline: 4px; } .footer-actions, .term-save-row { flex-wrap: wrap; } main, #lookup-panel { padding-inline: 10px; } .term-chip { flex-wrap: wrap; min-width: 0; } .term-chip > span { max-width: 100%; overflow-wrap: anywhere; } }
+@media (max-width: 180px) {
+  .titlebar:has(#more-readers:not([hidden])) { justify-content: space-between; }
+  .collapsed #next-reader { display: none; }
+}
+@media (max-width: 155px) {
+  .titlebar { padding-inline: 4px; }
+  .window-actions { gap: 0; }
+}
 @media (max-height: 260px) { body:not(.collapsed) { display: block; height: auto; min-height: 100vh; overflow: auto; } main { overflow: visible; } #lookup-panel { max-height: none; } }
 @media (forced-colors: active) { button, textarea, body, .tabs { border: 1px solid CanvasText; } button img { filter: none; } .skeleton { background: GrayText; } }
 

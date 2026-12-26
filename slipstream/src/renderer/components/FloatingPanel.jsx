@@ -2488,6 +2488,20 @@ export default function FloatingPanel({
     };
   }, [invoke]);
 
+  // Place the caret in the same commit as the new source. A later animation
+  // frame could outlive a trip to a card and overwrite a reader's selection.
+  const focusLoadedSource = useRef(null);
+  useLayoutEffect(() => {
+    const revision = focusLoadedSource.current;
+    focusLoadedSource.current = null;
+    const textarea = textareaRef.current;
+    if (revision !== sourceRevisionRef.current || !visible || !textarea
+      || textarea.closest('[inert]') || document.querySelector('[aria-modal="true"]')) return;
+    textarea.focus({ preventScroll: true });
+    textarea.setSelectionRange(0, 0);
+    textarea.scrollTop = 0;
+  }, [inputText, sourceMeta, visible]);
+
   const commitManualClipboardRead = useCallback((payload, { confirmedReplacement = false } = {}) => {
     if (!payload?.text?.trim()) return false;
     revokeDelayedCaptureDispatch({ sourceReplaced: true });
@@ -2520,13 +2534,7 @@ export default function FloatingPanel({
     statusRef.current = STATUS.IDLE;
     setStatus(STATUS.IDLE);
     setWindowMode('capture');
-    window.requestAnimationFrame(() => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      textarea.focus({ preventScroll: true });
-      textarea.setSelectionRange(0, 0);
-      textarea.scrollTop = 0;
-    });
+    focusLoadedSource.current = sourceRevisionRef.current;
     return true;
   }, [
     discardClearedSession,
@@ -2654,13 +2662,7 @@ export default function FloatingPanel({
     setWarning('');
     setError(null);
     setStatus(STATUS.IDLE);
-    window.requestAnimationFrame(() => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      textarea.focus({ preventScroll: true });
-      textarea.setSelectionRange(0, 0);
-      textarea.scrollTop = 0;
-    });
+    focusLoadedSource.current = sourceRevisionRef.current;
   }, [discardClearedSession, revokeDelayedCaptureDispatch]);
 
   const handleCancelProcessing = useCallback(async ({ openSettingsAfter = false } = {}) => {
@@ -4130,9 +4132,18 @@ export default function FloatingPanel({
   const readingStart = !LEGACY_WORKSPACE_DEMO && !isEditingSource && !lastGoodRef.current;
   const readingImageEnabled = settings.setupMode === 'full'
     && settings.screenshotReadingMode === 'image' && !isFreeTranslate;
-  const allowImage = readingStart && readingImageEnabled && !READING_DEMO && !setupIncomplete
+  const homeAvailable = readingStart && !READING_DEMO && !setupIncomplete
     && visible && !captureDecisionBlocked && !pendingSessionRecovery && !savedTermsDrawerOpen
     && status !== STATUS.PROCESSING && !ocrReview && !isOpeningReading && !manualClipboardReadPending && !imageReview;
+  const allowImage = homeAvailable && readingImageEnabled;
+  const [openReaders, setOpenReaders] = useState(0);
+  const canReturn = homeAvailable && !hasForegroundFocusOwner;
+  useLayoutEffect(() => on(IPC_CHANNELS.READING_WINDOWS_CHANGED, ({ count, focusInput }) => {
+    setOpenReaders(count);
+    if (focusInput && canReturn && !document.querySelector('[aria-modal="true"]')) {
+      focusAvailableElement(textareaRef.current);
+    }
+  }), [on, canReturn]);
   const reviewImage = async file => {
     if (!file || !allowImage) return;
     const request = ++imageLoad.current;
@@ -4861,7 +4872,18 @@ export default function FloatingPanel({
                     : <FileText size={24} weight="fill" />}
                 </span>
                 <div>
-                  <p className="eyebrow">{isEditingSource ? '修正原文' : readingStart ? '英文随手查' : '英文教材 · 论文 · 专业阅读'}</p>
+                  {canReturn && openReaders > 0 ? (
+                    <div className="reading-handoff">
+                      <span className="eyebrow">英文随手查</span>
+                      <button type="button" className="reading-return"
+                        title={`显示最近的阅读卡片 · ${platform === 'darwin' ? '⇧⌘R' : 'Ctrl+Shift+R'}`}
+                        onClick={() => invoke(IPC_CHANNELS.READING_SHOW_LATEST).catch(() => setError('没有打开最近的阅读卡片，请重试。'))}>
+                        <BookOpen size={15} />回到阅读{openReaders > 1 && `（${openReaders} 张）`}
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="eyebrow">{isEditingSource ? '修正原文' : readingStart ? '英文随手查' : '英文教材 · 论文 · 专业阅读'}</p>
+                  )}
                   <h1>{isEditingSource
                     ? '核对并修正识别文本'
                     : readingStart ? '卡住哪一块，就划哪一块'

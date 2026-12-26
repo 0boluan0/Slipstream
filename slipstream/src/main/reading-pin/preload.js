@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-const actions = new Set(['ready', 'close', 'toggle-top', 'translate', 'explain', 'retake', 'settings',
+const actions = new Set(['ready', 'close', 'show-home', 'toggle-top', 'translate', 'explain', 'retake', 'settings',
+  'next-reader', 'previous-reader',
   'lookup', 'dismiss-lookup', 'prepare-crop', 'apply-crop', 'cancel-crop', 'collapse', 'fit', 'copy', 'review', 'cancel-review', 'save-term', 'library', 'recognize-formulas',
   'return-comparison', 'paper-create', 'paper-select', 'paper-rename', 'paper-remove', 'paper-undo',
   'reference-open', 'reference-draft', 'reference-refresh', 'reference-download', 'reference-extract', 'reference-accept',
@@ -9,6 +10,11 @@ contextBridge.exposeInMainWorld('readingPin', {
   act(action, payload) {
     if (!actions.has(action)) return Promise.reject(new Error('Unsupported card action'));
     return ipcRenderer.invoke('reading-pin:action', action, payload);
+  },
+  onPosition(callback) {
+    const listener = (_event, position) => callback(position);
+    ipcRenderer.on('reading-pin:position', listener);
+    return () => ipcRenderer.removeListener('reading-pin:position', listener);
   },
   subscribe(callback) {
     const listener = (_event, state) => callback(state);

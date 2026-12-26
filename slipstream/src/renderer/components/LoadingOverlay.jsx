@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell,
+  CircleNotch,
   CloudArrowUp,
   HardDrives,
   LinkSimple,
   ListChecks,
   ShieldCheck,
-  SpinnerGap,
   TextAa,
   WarningCircle,
   X,
@@ -165,7 +165,7 @@ export default function LoadingOverlay({
       )}
 
       <p className="processing-status">
-        <SpinnerGap size={18} className="spin" aria-hidden="true" />
+        <CircleNotch size={18} className="spin" aria-hidden="true" />
         <span aria-hidden="true">{statusMessage}</span>
         <span className="session-clear-undo__a11y">
           <span role="status" aria-live="polite" aria-atomic="true">

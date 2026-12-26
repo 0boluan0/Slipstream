@@ -36,6 +36,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   'screenshot:capture',
   'reading:open-image',
   'reading:open-text',
+  'reading:show-latest',
   'reading:library-open',
   'reading:references-open',
   'window:set-mode',
@@ -45,6 +46,7 @@ const ALLOWED_INVOKE_CHANNELS = [
 ];
 
 const ALLOWED_ON_CHANNELS = [
+  'reading:windows-changed',
   'clipboard:text-changed',
   'ocr:error',
   'screenshot:requested',

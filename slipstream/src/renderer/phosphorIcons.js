@@ -39,7 +39,6 @@ export { PencilSimple } from '@phosphor-icons/react/PencilSimple';
 export { PencilSimpleLine } from '@phosphor-icons/react/PencilSimpleLine';
 export { SealCheck } from '@phosphor-icons/react/SealCheck';
 export { ShieldCheck } from '@phosphor-icons/react/ShieldCheck';
-export { SpinnerGap } from '@phosphor-icons/react/SpinnerGap';
 export { TextAa } from '@phosphor-icons/react/TextAa';
 export { Translate } from '@phosphor-icons/react/Translate';
 export { Trash } from '@phosphor-icons/react/Trash';

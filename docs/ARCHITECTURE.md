@@ -16,7 +16,9 @@ pasted / copied English ──────────────────�
                                local Markdown card store ↔ card-box window
 ```
 
-`reading-pins.js` owns independent native windows, source revision, per-window cancellation and temporary state. The trusted main-window IPC exposes `reading:open-text`, `reading:open-image` and `reading:library-open`; screenshot capture uses the same reading manager. Text capture bypasses screen permission and OCR. Window-specific sandboxed preloads accept only their bounded actions.
+`reading-pins.js` owns independent native windows, source revision, per-window cancellation and temporary state. Text capture bypasses screen permission and OCR. Screenshot capture uses the same reading manager. Window-specific sandboxed preloads accept only their bounded actions.
+
+`reading-home.js` coordinates the home and the most recently focused reader. Home receives only the open count and an explicit focus request via `reading:windows-changed`. It can invoke `reading:show-latest` without an ID. Each live card sees its ordinal and total through a separate event so opening another card cannot re-render a draft. Next and previous actions use the sender's position in opening order, excluding reference windows. Switching has no provider or storage side effects. `reading-window-levels.js` temporarily lowers overlapping pinned windows separately from the reader's pin preference.
 
 After the user completes the built-in image-and-text trial and enables professional screenshot reading, `reading-image.js` sends only the selected image to the configured service for transcription. Translation and optional explanations use the same service configuration. The home screen and reading card disclose the destination. On macOS, configurations that retain local OCR use Apple Vision plus bundled formula models before sending recognized text for translation; explicit cloud formula re-recognition separately discloses its image transfer. Windows screenshot reading requires enabled image reading and does not run the macOS OCR helpers. Local endpoint configuration does not establish that the compatible service itself stays offline.
 
