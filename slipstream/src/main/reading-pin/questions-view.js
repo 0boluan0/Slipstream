@@ -123,13 +123,15 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
           const range = new Range();
           range.setStart(node, Math.max(0, start - offset));
           range.setEnd(node, Math.min(limit, end) - offset);
-          range.surroundContents(document.createElement('mark'));
+          const phrase = document.createElement('mark');
+          phrase.className = 'original-phrase';
+          range.surroundContents(phrase);
         } else node.classList.add('original-math');
       }
       offset = limit;
       if (limit >= end) break;
     }
-    return container.querySelector('mark, .original-math');
+    return container.querySelector('.original-phrase, .original-math');
   }
 
   return { begin, render, focus, markOriginal };

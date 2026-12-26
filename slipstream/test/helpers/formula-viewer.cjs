@@ -87,7 +87,11 @@ app.whenReady().then(async () => {
   await run("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
   await until(() => card.getBounds().height === initial, 'return to translation');
   assert.equal(await run("document.querySelector('.translation-paragraph').textContent"), result.translation);
+  const cropActions = () => run(`[...document.querySelectorAll('[data-crop-open]')]
+    .filter(button => button.offsetWidth).map(button => button.id)`);
+  assert.deepEqual(await cropActions(), ['notice-crop']);
   await click('notice-image');
+  assert.deepEqual(await cropActions(), ['original-crop'], 'one way to reselect on the original');
   await click('formula-original');
   await until(() => pixels(1), 'same position on screenshot tab');
   card.emit('will-resize', {}, card.getBounds());

@@ -567,6 +567,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const allowedFiles = ['index.html', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'references-view.js', 'references.css',
         'math-controls.js', 'comparison-view.js', 'limit-view.js', '../../shared/reading-limits.cjs',
         'piecewise-view.js', 'piecewise.css', '../../shared/piecewise.cjs',
+        'sentence-cues.js', 'sentence-view.js',
         'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
@@ -1082,6 +1083,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const selectionRange = english?.selectionRange;
     const target = { segmentId: segment.id, quote, ...(clarify ? { kind: 'clarification', question } : {}) };
     if (focus?.original) target.originalRange = { start: focus.start, end: focus.end };
+    else if (focus) target.translationRange = { start: focus.start, end: focus.end };
     if (previousTurn) target.previousTurn = previousTurn;
     pin.comparison = comparison.forRequest(pin, payload, generation);
     pin.lookupEvidence = english ? segment.source : '';

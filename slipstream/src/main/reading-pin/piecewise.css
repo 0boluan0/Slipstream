@@ -19,15 +19,6 @@
   font-weight: 600;
   color: var(--accent);
 }
-.case-check summary::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(-45deg);
-}
-.case-check[open] summary::before { transform: rotate(45deg); }
 .case-check summary span {
   margin-left: auto;
   font-size: .9em;

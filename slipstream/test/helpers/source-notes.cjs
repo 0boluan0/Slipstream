@@ -1,0 +1,234 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { setTimeout: pause } = require('node:timers/promises');
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { createReadingPins } = require('../../src/main/reading-pins');
+
+const work = process.argv[2];
+app.setPath('userData', work);
+app.setPath('sessionData', path.join(work, 'session'));
+app.on('window-all-closed', () => {});
+let manager, card;
+function Hidden(options) {
+  card = new BrowserWindow({ ...options, show: false,
+    webPreferences: { ...options.webPreferences, backgroundThrottling: false } });
+  card.show = card.showInactive = card.focus = () => {};
+  return card;
+}
+const run = code => card.webContents.executeJavaScript(code).catch(error => {
+  throw new Error('Card script failed: ' + code, { cause: error });
+});
+const click = id => run(`document.getElementById(${JSON.stringify(id)}).click()`);
+async function until(check, label) {
+  const end = Date.now() + 5000;
+  while (Date.now() < end) { if (await check()) return; await pause(30); }
+  throw new Error('Timeout waiting for ' + label);
+}
+
+app.whenReady().then(async () => {
+  app.dock?.hide();
+  let text = String.raw`Service credits. $$p(t) = \begin{cases} t/2 & t \le 8 \\ 10 & t > 8 \end{cases}$$`;
+  let translation = text.replace('Service credits.', '服务积分。');
+  let reply = '按第一行算。';
+  let pendingTranslation;
+  const calls = [], copies = [];
+  manager = createReadingPins({ BrowserWindow: Hidden, ipcMain, screen, getMainWindow: () => null,
+    getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'test' }),
+    copyText: value => copies.push(value),
+    processReadingText: async options => {
+      const { kind, question } = options;
+      calls.push({ kind, question });
+      if (kind === 'clarify') {
+        const { focus } = options;
+        const quote = focus ? focus.translation.slice(focus.start, focus.end) : '';
+        return { lookup: { kind: 'clarification', quote, sourceQuote: text, meaning: reply, question } };
+      }
+      if (pendingTranslation) await pendingTranslation;
+      return { translation, terms: [] };
+    },
+  });
+  assert.ok(manager.openText(text).success);
+  const phase = () => run('window.readingPin.act("ready").then(r => r.state.phase)');
+  await until(async () => await phase() === 'done', 'translated card');
+  const check = (source) => run('(() => { const panel = document.querySelector(".case-check"); ' + source + ' })()');
+  assert.equal(await check('return panel?.open'), false);
+  await check('panel.querySelector("summary").click()');
+  await until(() => check('return panel.open'), 'open check');
+  const result = () => check('return panel.querySelector("output").innerText');
+  assert.match(await result(), /第 1 行.*4/su);
+  const change = text => check(`const field=panel.querySelector('input'); field.focus();
+    field.value=${JSON.stringify(text)}; field.dispatchEvent(new Event('input', {bubbles:true}));`);
+  await change('9.75');
+  assert.match(await result(), /第 2 行.*10/su);
+  await change('1+2');
+  assert.doesNotMatch(await result(), /第 \d 行/u);
+  await change('5.25');
+  assert.match(await result(), /21\/8/u);
+  await click('tab-parallel');
+  assert.equal(await check('return panel.querySelector("input").value'), '5.25');
+  await click('copy');
+  await until(() => copies.length, 'copy');
+  assert.deepEqual(copies, [translation]);
+  assert.deepEqual(calls, [{ kind: 'translate', question: undefined }]);
+  await check('panel.querySelector("input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))');
+  assert.equal(await check('return panel.open'), false);
+  assert.equal(await check('return document.activeElement === panel.querySelector("summary")'), true);
+  await run('document.querySelector(".ask-paragraph").click()');
+  await until(() => run('document.activeElement.id === "clarify-question"'), 'composer');
+  await run(`const question = document.getElementById("clarify-question");
+    question.value="八用哪一条？"; question.dispatchEvent(new Event("input", {bubbles:true}));
+    document.querySelector("#clarify-form").requestSubmit()`);
+  await until(() => run('document.getElementById("lookup-meaning").innerText.includes("按第一行算")'), 'reply');
+  const evidence = await run('document.getElementById("case-evidence").innerText');
+  assert.match(evidence, /t = 8.*第 1 行.*4/su);
+  assert.doesNotMatch(evidence, /5\.25/u);
+  assert.deepEqual(calls[1], { kind: 'clarify', question: '八用哪一条？' });
+  assert.equal(calls.length, 2);
+  await run(`const followup = document.getElementById("clarify-question");
+    followup.value="t=6 呢？"; followup.dispatchEvent(new Event("input", {bubbles:true}));
+    document.querySelector("#clarify-form").requestSubmit()`);
+  await until(() => run('window.readingPin.act("ready").then(r => r.state.lookupStatus === "done" && r.state.lookup.question === "t=6 呢？")'), 'next reply');
+  const changed = await run('document.getElementById("case-evidence").innerText');
+  assert.match(changed, /t = 6.*第 1 行.*3/su);
+  assert.doesNotMatch(changed, /t = 8|5\.25/u);
+  assert.equal(calls.length, 3);
+  manager.clear();
+  text = 'The parts will be replaced by the supplier only after we confirm the fault.';
+  translation = '我们确认故障后，供应商才会更换零件。';
+  reply = '供应商负责更换零件。原文还提到，我们要先确认故障，之后才会更换零件。';
+  assert.ok(manager.openText(text).success);
+  await until(async () => await phase() === 'done', 'second card');
+  const tips = selector => run(`document.querySelector("${selector} .sentence-notes")?.offsetWidth > 0`);
+  assert.equal(await tips('.segment'), false);
+  await run('document.querySelector(".source-toggle").click()');
+  assert.ok(await tips('.segment'), 'structural hints accompany the original');
+  const checkShort = async () => {
+    card.emit('will-resize', {}, card.getBounds());
+    card.setContentSize(280, 335);
+    await run('document.querySelector("#compare-translation").open = false');
+    await until(() => run('innerHeight < 360 && !document.querySelector("#compare-translation").open'), 'short card');
+    await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+    await run('document.querySelector("#compare-translation summary").click()');
+    await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+    assert.ok(await run(`(() => {
+      const source = document.getElementById('clarify-source').getBoundingClientRect();
+      const label = document.querySelector('#compare-translation summary').getBoundingClientRect();
+      const frame = document.getElementById('lookup-panel').getBoundingClientRect();
+      const quote = (document.querySelector('#clarify-translation mark') || document.getElementById('clarify-translation')).getBoundingClientRect();
+      return label.top >= source.bottom && quote.top >= source.bottom && quote.bottom <= frame.bottom;
+    })()`), 'the pinned original does not cover the translation label or selection');
+  };
+  const selectAcross = async selector => {
+    assert.equal(await run(`document.querySelector("${selector}").textContent`), text);
+    await run(`(() => {
+      const [subject, limit] = document.querySelectorAll("${selector} mark");
+      getSelection().setBaseAndExtent(subject.firstChild, 4, limit.firstChild, 4);
+    })()`);
+    const expected = text.slice(4, text.indexOf('only') + 4);
+    await until(() => run(`!document.querySelector('#selection-bar').hidden &&
+      document.querySelector('#selection-preview').textContent === ${JSON.stringify(expected)}`), 'selection across marks');
+    await run('getSelection().removeAllRanges()');
+  };
+  await selectAcross('.source-paragraph');
+  await click('copy');
+  await until(() => copies.length === 2, 'plain translation copy');
+  assert.equal(copies[1], translation);
+  assert.equal(calls.length, 4);
+  await run('document.querySelector(".source-toggle").click(); document.querySelector(".ask-paragraph").click()');
+  await until(() => run('document.activeElement.id === "clarify-question"'), 'question about the passage');
+  await run('document.getElementById("clarify-question").value="是什么时候更换？"; document.querySelector("#clarify-form").requestSubmit()');
+  await until(() => run('document.querySelector("#lookup-meaning").innerText.includes("供应商")'), 'paragraph');
+  await click('clarify-compare');
+  assert.ok(await tips('#lookup-body'));
+  await selectAcross('#clarify-source');
+  await checkShort();
+  await click('clarify-compare');
+  assert.equal(await tips('#lookup-body'), false);
+  assert.equal(calls.length, 5);
+  await click('lookup-close');
+  await run(`(() => {
+    const node = document.querySelector('.translation-paragraph').firstChild;
+    const start = node.data.indexOf('供应商');
+    getSelection().setBaseAndExtent(node, start, node, start + 3);
+  })()`);
+  await until(() => run('!document.getElementById("selection-bar").hidden'), 'Chinese phrase');
+  await click('lookup-selection');
+  await until(() => run('window.readingPin.act("ready").then(r => r.state.lookup?.quote === "供应商" && r.state.lookupStatus === "done")'), 'phrase');
+  await click('clarify-compare');
+  const visible = id => run(`(() => {
+    const label = document.getElementById("${id}");
+    return !!label.offsetWidth && label.innerText.includes("供应商");
+  })()`);
+  assert.ok(await visible('lookup-quote'), 'sentence notes must not hide a Chinese selection');
+  await run('document.getElementById("clarify-question").value="他们做什么？"; document.querySelector("#clarify-form").requestSubmit()');
+  await until(() => run('window.readingPin.act("ready").then(r => r.state.lookup?.question === "他们做什么？" && r.state.lookupStatus === "done")'), 'question');
+  await click('clarify-compare');
+  assert.ok(await visible('clarify-focus'), 'keep the Chinese selection next to its question');
+  assert.equal(calls.length, 7);
+  assert.equal(await run('document.querySelector("#clarify-translation mark.original-phrase")?.textContent'),
+    '供应商', 'show the exact wording the reader asked about');
+  assert.equal(await run('document.querySelector("#clarify-translation").textContent'), translation);
+  await checkShort();
+  await run(`(() => {
+    const field = document.getElementById('clarify-question');
+    field.value = '我还想问';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    const node = document.querySelector('#clarify-translation').firstChild;
+    const start = node.data.indexOf('故障');
+    getSelection().setBaseAndExtent(node, start, node, start + 2);
+  })()`);
+  await until(() => run('!document.getElementById("selection-bar").hidden && document.getElementById("selection-preview").textContent === "故障"'), 'second phrase');
+  await click('lookup-selection');
+  await until(() => run('window.readingPin.act("ready").then(r => r.state.lookup?.quote === "故障" && r.state.lookupStatus === "done")'), 'child');
+  assert.equal(calls.length, 8);
+  await click('lookup-back');
+  await until(() => run('document.getElementById("compare-translation").open && !document.getElementById("clarify-source").hidden'), 'back to Chinese context');
+  assert.equal(await run('document.getElementById("clarify-question").value'), '我还想问');
+  assert.equal(await run('document.getElementById("lookup-quote").innerText'), '他们做什么？');
+  assert.equal(calls.length, 8, 'returning needs no new translation or answer');
+  manager.clear();
+
+  // The last sentence can finish while the reader is selecting its subject.
+  let finish;
+  pendingTranslation = new Promise(resolve => { finish = resolve; });
+  translation = '这批设备维修前，务必先仔细核对具体部件。'.repeat(24) + '需要更换零件。';
+  assert.ok(manager.openText(text).success);
+  await until(() => run('document.querySelector(".source-paragraph")?.textContent.startsWith("The parts")'), 'pending source');
+  await click('tab-parallel');
+  await run(`(() => {
+    const paragraph = document.querySelector('.source-paragraph');
+    const node = (paragraph.querySelector('mark') || paragraph).firstChild;
+    getSelection().setBaseAndExtent(node, 4, node, 9);
+  })()`);
+  await until(() => run('document.querySelector("#selection-preview").textContent === "parts"'), 'selection in progress');
+  finish();
+  await until(async () => await phase() === 'done' && await tips('.segment'), 'notes after translation');
+  assert.equal(await run('getSelection().toString()'), 'parts', 'translation must leave the selection intact');
+  await until(() => run('!!document.getElementById("ask-selection").offsetWidth'), 'ask without reselecting');
+  await run('getSelection().removeAllRanges()');
+  card.emit('will-resize', {}, card.getBounds());
+  card.setContentSize(434, 680);
+  await run(`(() => {
+    const node = document.querySelector('.translation-paragraph').firstChild;
+    const at = node.data.indexOf('零件');
+    getSelection().setBaseAndExtent(node, at, node, at + 2);
+  })()`);
+  await until(() => run('document.querySelector("#selection-preview").textContent === "零件"'), 'last translated phrase');
+  await click('lookup-selection');
+  await until(() => run('window.readingPin.act("ready").then(r => r.state.lookup?.quote === "零件" && r.state.lookupStatus === "done")'), 'last phrase reply');
+  await click('clarify-compare');
+  assert.equal(await run('document.getElementById("compare-translation").open'), false);
+  await run('document.querySelector("#compare-translation summary").click()');
+  await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+  assert.ok(await run(`(() => {
+    const paragraph = document.getElementById('clarify-translation');
+    const bounds = paragraph.getBoundingClientRect();
+    const target = paragraph.querySelector('mark').getBoundingClientRect();
+    return target.top >= bounds.top && target.bottom <= bounds.bottom && target.bottom <= innerHeight;
+  })()`), 'opening a long translation should show the phrase the reader selected');
+  manager.dispose();
+  console.log('Local source notes passed');
+  app.exit(0);
+}).catch(error => { console.error(error); manager?.dispose(); app.exit(1); });

@@ -121,7 +121,7 @@
     <div id="reading-content" role="tabpanel" aria-labelledby="tab-translation" tabindex="0">
       <section id="figure-reading" aria-label="原图与图注" hidden>
         <button id="figure-preview" aria-label="查看完整截图"><img id="figure-image" alt="本次选区中的图与图注"></button>
-        <div><strong>仅依据图注</strong><button class="text-button" id="figure-open">查看原图</button><button class="text-button" data-crop-open hidden>在原图重选</button></div>
+        <div><strong>仅依据图注</strong><button class="text-button" id="figure-open">查看原图</button><button class="text-button" id="figure-crop" data-crop-open hidden>在原图重选</button></div>
         <p>连线、坐标和符号请对照原图。</p>
       </section>
       <p id="reading-hint" class="muted" hidden>选中英文词句，查看这一处的意思。</p>
@@ -151,6 +151,10 @@
       <blockquote id="lookup-quote" lang="en"></blockquote>
       <p id="clarify-limit" role="note" hidden></p>
       <div id="lookup-result" aria-live="polite"><p id="lookup-basis" class="muted" hidden></p><p class="lookup-label" id="meaning-label">概念是什么</p><div id="case-evidence" role="note" hidden></div><p id="lookup-meaning"></p><p class="lookup-label" id="note-label">放在这段里</p><p id="lookup-note" class="muted"></p><details id="lookup-evidence" hidden><summary>查看相关原文</summary><blockquote id="lookup-evidence-quote" lang="en"></blockquote></details><p id="lookup-notice" role="alert" hidden></p></div>
+      <details id="compare-translation" class="reading-disclosure" hidden>
+        <summary>本段译文</summary>
+        <p id="clarify-translation" lang="zh-CN" tabindex="0" title="划选译文可以问这一处"></p>
+      </details>
     </div>
     <div class="questions">
       <div class="turn-line">
@@ -215,6 +219,8 @@
 <script src="./references-view.js"></script>
 <script src="./questions-view.js"></script>
 <script src="./math-controls.js"></script>
+<script src="./sentence-cues.js"></script>
+<script src="./sentence-view.js"></script>
 <script src="./comparison-view.js"></script>
 <script src="./piecewise-view.js"></script>
 <script src="./limit-view.js"></script>

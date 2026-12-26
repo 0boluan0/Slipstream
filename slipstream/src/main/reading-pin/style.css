@@ -53,6 +53,29 @@ p { margin: 0; }
 .source-paragraph { font: calc(var(--reading-size) - 1px)/1.75 Georgia, "Times New Roman", serif; color: var(--english); white-space: pre-wrap; overflow-wrap: anywhere; border-left: 2px solid var(--line); padding: 0 0 0 12px; margin: 0 0 11px; }
 .segment[data-code="true"] .source-paragraph, .segment[data-code="true"] .translation-paragraph { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(var(--reading-size) - 2px); line-height: 1.65; white-space: pre; overflow-x: auto; overflow-wrap: normal; }
 .source-paragraph::selection, .translation-paragraph::selection { background: #5eaa7e45; }
+.sentence-notes {
+  margin: -2px 0 12px;
+  font-size: max(13px, var(--reading-size) - 3px);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.sentence-notes strong, .source-paragraph mark.sentence-cue, #clarify-source mark.sentence-cue {
+  color: var(--accent);
+  font-weight: 600;
+  background: transparent;
+  text-decoration: none;
+}
+.source-paragraph mark.sentence-cue, #clarify-source mark.sentence-cue {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: 3px;
+}
+#lookup-body .sentence-notes {
+  order: -2;
+  margin: -6px 0 7px;
+  padding: 1px 10px 6px;
+  border-left: 2px solid var(--accent);
+  background: var(--paper);
+}
 .translation-paragraph { font-size: var(--reading-size); line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
 .source-times { display: flex; flex-wrap: wrap; gap: 3px 13px; margin-top: 7px; font-size: max(12px, var(--reading-size) - 4px); line-height: 1.6; color: var(--english); font-variant-numeric: tabular-nums; }
 .source-times span { max-width: 100%; overflow-wrap: anywhere; }
@@ -156,7 +179,43 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
 @media (max-height: 260px) {
   .toolbar:has(#selection-bar:not([hidden])) { position: sticky; top: 0; z-index: 4; background: var(--paper); }
 }
-#clarify-source :is(mark, .original-math) { color: inherit; background: color-mix(in srgb, var(--accent) 18%, transparent); text-decoration: underline var(--accent); text-underline-offset: 3px; }
+:is(#clarify-source, #clarify-translation) :is(.original-phrase, .original-math) { color: inherit; background: color-mix(in srgb, var(--accent) 18%, transparent); text-decoration: underline var(--accent); text-underline-offset: 3px; }
+#compare-translation {
+  order: 2;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: var(--paper);
+  margin: 5px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reading-disclosure summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.reading-disclosure[open] summary::before { transform: rotate(45deg); }
+#compare-translation summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+#clarify-translation {
+  max-height: 14em;
+  overflow: auto;
+  margin: 4px 0;
+  font-size: var(--reading-size);
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
 #clarify-focus { overflow-wrap: anywhere; max-height: 3.3em; overflow: auto; margin-bottom: 4px; }
 #lookup-panel { border-top: 1px solid var(--line); background: var(--soft); padding: 10px 22px 17px; max-height: 48vh; overflow: auto; min-height: 0; }
 .lookup-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; position: sticky; top: -10px; z-index: 1; background: var(--soft); }
@@ -278,9 +337,11 @@ body.collapsed > :not(.titlebar) { display: none !important; }
 body:has(#lookup-panel:not([hidden]) #clarify-source:not([hidden])) {
   & #scroll-area, & #paper-bar { display: none; }
   & #lookup-panel { flex: 1; max-height: none; padding: 5px clamp(9px, 3vw, 18px) 8px; border-top: 0; }
+  /* The comparison scrolls its controls with the answer on short cards. */
+  & #lookup-panel:has(#compare-translation[open]) { scroll-padding-block: 8px; }
   & .lookup-heading { top: -5px; }
   & #clarify-source { max-height: clamp(3.75em, 21vh, 11em); padding-block: 5px; margin-bottom: 6px; scroll-margin-top: 36px; overflow-anchor: none; }
-  & #clarify-source.keep-source { position: sticky; top: 0; z-index: 1; box-shadow: 0 3px 0 var(--soft); }
+  & #clarify-source.keep-source { position: sticky; top: 0; z-index: 1; box-shadow: 0 -6px 0 var(--soft), 0 3px 0 var(--soft); }
   & .math-scroll-hint { order: -2; margin: 0 0 5px; }
   @media (max-width: 220px) {
     & .math-scroll-hint { gap: 3px; flex-wrap: wrap; }
@@ -297,8 +358,8 @@ body:has(#lookup-panel:not([hidden]) #clarify-source:not([hidden])) {
   & #lookup-panel[data-asked] #lookup-body { display: flex; }
   & #lookup-panel[data-asked] #lookup-result { margin-bottom: 7px; }
   & #lookup-panel[data-asked] #lookup-quote { font-size: max(13px, var(--reading-size) - 2px); margin-bottom: 4px; }
-  & #clarify-source:has(mark, .original-math) ~ #clarify-focus,
-  & #lookup-panel:not([data-asked]) #clarify-source:has(mark, .original-math) ~ #lookup-quote { display: none; }
+  & #clarify-source:has(.original-phrase, .original-math) ~ #clarify-focus,
+  & #lookup-panel:not([data-asked]) #clarify-source:has(.original-phrase, .original-math) ~ #lookup-quote { display: none; }
   @media (max-height: 380px) { & #clarify-source { max-height: 3.75em; } }
   @media (max-width: 180px) {
     & #lookup-panel { padding-inline: 4px; }

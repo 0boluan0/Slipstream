@@ -20,7 +20,7 @@ window.readingCaseView = (() => {
     if (!rule) return null;
     const points = checkpoints(rule);
     const panel = element('details');
-    panel.className = 'case-check';
+    panel.className = 'case-check reading-disclosure';
     const heading = element('summary', '代入数值看分段');
     heading.append(element('span', image ? '按识别文字' : '按原式'));
     const form = element('div');

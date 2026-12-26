@@ -220,11 +220,17 @@ function createSegment(segment) {
   const referenceHits = document.createElement('div');
   referenceHits.className = 'reference-hit-list';
   const check = !segment.code && !state.captionOnly && window.readingCaseView?.create(segment.source, Boolean(state.image));
+  // Build the original once. Replacing its text nodes on completion would
+  // discard a selection made while the translation was still streaming.
+  const sentenceNote = !segment.code && !state.captionOnly && state.formulaStatus !== 'uncertain'
+    && window.annotateReadingSentence?.(source, Boolean(state.image));
   section.append(tools, source, translation, boundaryNotice, times, scopeNotice, math.bar);
+  if (sentenceNote) source.after(sentenceNote);
   if (check) section.append(check.panel);
   section.append(terms, termsNotice, referenceHits);
   byId('translation').append(section);
-  const node = { section, check, tools, number, source, translation, boundaryNotice, times, scopeNotice, math, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
+  const node = { section, check, tools, number, source, sentenceNote, translation, boundaryNotice, times,
+    scopeNotice, math, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
   segmentNodes.set(segment.id, node);
   return node;
 }
@@ -232,7 +238,12 @@ function createSegment(segment) {
 function compareClarification(open) {
   const segment = open && state.lookup?.kind === 'clarification'
     && state.segments.find(item => item.id === state.lookup.segmentId);
-  comparison.show(segment, state.lookup?.originalRange, imageMath(segment));
+  comparison.show(segment, {
+    range: state.lookup?.originalRange, translationRange: state.lookup?.translationRange,
+    imageMath: imageMath(segment), image: Boolean(state.image),
+    hasNotes: Boolean(segment && segmentNodes.get(segment.id)?.sentenceNote),
+    answered: state.lookupStatus === 'done',
+  });
   showReadingStatus();
 }
 
@@ -244,7 +255,7 @@ function requestLookup(selection) {
   lookupRequest += 1;
   if (selection.fromComparison !== undefined) {
     // On a short card the comparison, answer and page can scroll separately.
-    comparisonPosition = comparison.bookmark();
+    comparisonPosition = comparison.bookmark(selection.target === 'translation');
   }
   if (selection.fromComparison === undefined && !byId('lookup-panel').contains(document.activeElement)) {
     lookupOrigin = document.activeElement;
@@ -285,8 +296,8 @@ async function returnToComparison() {
   const restored = await act('return-comparison', { revision: state.revision, lookupSequence: state.lookupSequence });
   if (!restored?.state?.returnedComparison || request !== lookupRequest) return;
   compareClarification(true);
-  position?.();
-  byId('clarify-source').focus({ preventScroll: true });
+  const focus = position?.() || byId('clarify-source');
+  focus.focus({ preventScroll: true });
 }
 
 function renderSegments(segments) {
@@ -303,6 +314,10 @@ function renderSegments(segments) {
     node.section.dataset.code = segment.code ? 'true' : 'false';
     // A source kept readable after a failed translation stays open.
     node.source.hidden = mode !== 'parallel' && !sourceOpen.has(segment.id) && !segment.sourceVisible;
+    if (node.sentenceNote) node.sentenceNote.hidden = node.source.hidden;
+    if (selected?.segmentId === segment.id && !byId('selection-bar').hidden) {
+      byId('ask-selection').hidden = !state.explainSupported || segment.status !== 'done';
+    }
     node.toggle.hidden = mode === 'parallel' || Boolean(segment.sourceVisible);
     // A paragraph number only helps when the card holds more than one.
     node.number.hidden = segments.length < 2;
@@ -321,8 +336,9 @@ function renderSegments(segments) {
     if (node.check) node.check.panel.hidden = segment.status !== 'done';
     node.tools.hidden = node.number.hidden && node.toggle.hidden && node.clarify.hidden;
     const noRecommendedTerms = segment.status === 'done' && segment.termsStatus === 'ready' && !segment.terms?.length;
-    node.toggle.textContent = node.source.hidden ? (noRecommendedTerms ? '展开原文选词查询' : '看原文') : '收起原文';
-    node.toggle.setAttribute('aria-label', node.source.hidden && !noRecommendedTerms
+    const closed = node.sentenceNote ? '看原文和句式' : noRecommendedTerms ? '展开原文选词查询' : '看原文';
+    node.toggle.textContent = node.source.hidden ? closed : '收起原文';
+    node.toggle.setAttribute('aria-label', node.source.hidden && !noRecommendedTerms && !node.sentenceNote
       ? `查看第 ${segment.id + 1} 段英文原文` : `${node.toggle.textContent}，第 ${segment.id + 1} 段`);
     node.toggle.setAttribute('aria-expanded', String(!node.source.hidden));
     const value = segment.status === 'done' ? segment.translation
@@ -462,6 +478,15 @@ function showReadingStatus() {
     ? state.formulaAreas ? '正在核对公式和文字…' : state.imageReading ? '正在读这张截图…' : '正在转写公式…' : labels[state.phase] || '';
 }
 
+// While inspecting the pixels, use only the control attached to the image.
+function cropButton(uncertainImage) {
+  if (mode === 'image') return 'original-crop';
+  if (state.canStopForCrop) return 'stop-crop';
+  if (state.phase !== 'done') return 'retry-crop';
+  if (state.captionOnly) return 'figure-crop';
+  return uncertainImage ? 'notice-crop' : null;
+}
+
 function render(next) {
   if (next.rendererRestored) byId('restored').hidden = false;
   questions.render(next, state);
@@ -490,9 +515,10 @@ function render(next) {
   const showOriginal = state.imageReading && state.image && mode !== 'image' && ['error', 'stopped'].includes(state.phase);
   byId('notice-image').hidden = mode === 'image' || (!uncertainImage && !showOriginal);
   const canCrop = state.imageReading && state.image && ['done', 'partial', 'error', 'stopped'].includes(state.phase);
+  const cropAt = cropButton(uncertainImage);
   for (const action of document.querySelectorAll('[data-crop-open]')) {
     const stop = state.canStopForCrop && ['stop-crop', 'original-crop'].includes(action.id);
-    action.hidden = !stop && (!canCrop || action.id === 'stop-crop' || (action.id === 'notice-crop' && !uncertainImage));
+    action.hidden = action.id !== cropAt || (!canCrop && !stop);
     if (action.id === 'original-crop') action.textContent = stop ? '停止并重选' : '在原图重选';
     action.dataset.stop = String(Boolean(stop));
     action.dataset.revision = state.revision;
@@ -699,17 +725,17 @@ function captureSelection() {
   }
   const range = selection.getRangeAt(0);
   const element = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement;
-  const paragraph = element?.closest('.source-paragraph, .translation-paragraph, #clarify-source');
+  const paragraph = element?.closest('.source-paragraph, .translation-paragraph, #clarify-source, #clarify-translation');
   if (!paragraph || !paragraph.contains(range.endContainer)) { byId('selection-bar').hidden = true; return; }
-  const inComparison = paragraph.id === 'clarify-source';
+  const translated = paragraph.classList.contains('translation-paragraph') || paragraph.id === 'clarify-translation';
+  const inComparison = paragraph.id === 'clarify-source' || paragraph.id === 'clarify-translation';
   const segmentId = Number(paragraph.dataset.segmentId);
   const segment = state.segments.find(item => item.id === segmentId);
-  if (!segment || (inComparison && (paragraph.hidden || state.lookup?.kind !== 'clarification'
-    || state.lookup.segmentId !== segmentId || paragraph.dataset.mathSource !== segment.source))) {
+  if (!segment || (inComparison && (!paragraph.offsetWidth || state.lookup?.kind !== 'clarification'
+    || state.lookup.segmentId !== segmentId || paragraph.dataset.mathSource !== (translated ? segment.translation : segment.source)))) {
     byId('selection-bar').hidden = true;
     return;
   }
-  const translated = paragraph.classList.contains('translation-paragraph');
   if (translated && (!state.explainSupported || segment.status !== 'done')) {
     byId('selection-bar').hidden = true;
     return;

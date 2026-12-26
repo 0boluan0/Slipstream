@@ -12,12 +12,22 @@ function createReadingComparison(markOriginal) {
   const get = id => document.getElementById(id);
   const panel = get('lookup-panel'), body = get('lookup-body');
   const source = get('clarify-source'), answer = get('lookup-meaning');
+  const details = get('compare-translation'), translation = get('clarify-translation');
   const toggle = get('clarify-compare'), more = get('answer-scroll');
   const heading = panel.querySelector('.lookup-heading');
   const math = window.createReadingMathControls([source], '原文中的', source);
   source.after(math.bar);
+  const translatedMath = window.createReadingMathControls([translation], '本段译文里的');
+  translation.after(translatedMath.bar);
+  new ResizeObserver(translatedMath.refresh).observe(translation);
   let restoreReading, enabled = false, frame = 0;
-  let mark, centeredAt;
+  let mark, centeredAt, sentenceNote;
+
+  function centerPhrase(excerpt, phrase) {
+    const box = phrase.getBoundingClientRect();
+    excerpt.scrollTop += box.top - excerpt.getBoundingClientRect().top
+      - Math.max(2, (excerpt.clientHeight - box.height) / 2);
+  }
 
   // A reader may deliberately scroll away from the match to read its
   // context. Only recenter from the last automatic position, accounting
@@ -27,9 +37,7 @@ function createReadingComparison(markOriginal) {
     if (!mark || !source.clientHeight) return;
     const limit = source.scrollHeight - source.clientHeight;
     if (centeredAt != null && Math.abs(Math.min(centeredAt, limit) - source.scrollTop) > 1) return;
-    const box = mark.getBoundingClientRect();
-    source.scrollTop += box.top - source.getBoundingClientRect().top
-      - Math.max(2, (source.clientHeight - box.height) / 2);
+    centerPhrase(source, mark);
     centeredAt = source.scrollTop;
   }
   new ResizeObserver(reflow).observe(source);
@@ -40,7 +48,9 @@ function createReadingComparison(markOriginal) {
     if (source.hidden || !body.clientHeight || getComputedStyle(body).overflowY !== 'auto') return;
     let space = body.clientHeight - 8;
     for (const child of body.children) {
-      if (child === source || !child.offsetHeight) continue;
+      // The optional translation comes after the answer. It can scroll into
+      // view but must never shrink an already readable English excerpt.
+      if (child === source || child === details || !child.offsetHeight) continue;
       const style = getComputedStyle(child);
       space -= child.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
     }
@@ -56,24 +66,73 @@ function createReadingComparison(markOriginal) {
   }
 
   // A second lookup from the highlighted text temporarily replaces this comparison.
-  function bookmark() {
-    const restore = remember(source, body, panel, document.scrollingElement);
+  function bookmark(fromTranslation) {
+    const expanded = details.open;
+    const restore = remember(source, translation, body, panel, document.scrollingElement);
     const restoreMath = math.bookmark();
+    const restoreTranslationMath = translatedMath.bookmark();
     const original = restoreReading;
     return () => {
       restoreReading = original;
+      details.open = expanded && !details.hidden;
       restore();
       restoreMath();
+      restoreTranslationMath();
+      return fromTranslation && details.open ? translation : source;
     };
   }
 
-  function show(segment, range, imageMath) {
+  function prepareTranslation(segment, range, imageMath) {
+    details.open = false;
+    details.hidden = !segment?.translation || segment.translation === segment.source;
+    if (details.hidden) {
+      delete translation.dataset.segmentId;
+      window.renderReadingMath(translation, '');
+      return;
+    }
+    translation.dataset.segmentId = segment.id;
+    window.renderReadingMath(translation, segment.translation, { imageMath });
+    if (range) markOriginal(translation, range);
+    translation.scrollTop = 0;
+  }
+
+  function expandIfRoom() {
+    if (details.hidden || getComputedStyle(body).overflowY !== 'auto'
+      || source.scrollHeight > source.clientHeight + 1 || body.scrollHeight > body.clientHeight + 1) return;
+    details.open = true;
+    translatedMath.refresh();
+    if ([translation, body, panel].some(node => node.scrollHeight > node.clientHeight + 1)) details.open = false;
+  }
+
+  details.ontoggle = () => {
+    const selection = getSelection();
+    if (!details.open && translation.contains(selection?.anchorNode)) selection.removeAllRanges();
+    schedule();
+  };
+  // Only a reader opening the disclosure should scroll the answer or change
+  // the position of a translated phrase. A restored comparison keeps its place.
+  details.querySelector('summary').onclick = () => {
+    if (details.open) return;
+    requestAnimationFrame(() => {
+      if (details.hidden || !details.open) return;
+      update();
+      const focus = translation.querySelector('.original-phrase, .original-math');
+      if (focus) centerPhrase(translation, focus);
+      const fits = details.offsetHeight < scrollPane().clientHeight - 16;
+      (fits ? details : focus || details.querySelector('summary')).scrollIntoView({ block: 'nearest' });
+    });
+  };
+
+  function show(segment, { range, translationRange, imageMath, hasNotes, image, answered }) {
     if (!segment && source.hidden) return;
     if (segment && source.hidden) restoreReading = remember(get('scroll-area'), body, panel, document.scrollingElement);
     toggle.setAttribute('aria-expanded', String(Boolean(segment)));
     toggle.textContent = segment ? '回到正文' : '对照原文';
     source.hidden = !segment;
     mark = null;
+    sentenceNote?.remove();
+    sentenceNote = null;
+    prepareTranslation(segment, translationRange, imageMath);
     if (!segment) {
       delete source.dataset.segmentId;
       window.renderReadingMath(source, '');
@@ -86,6 +145,10 @@ function createReadingComparison(markOriginal) {
     // Render the existing segment, never text reconstructed from the answer.
     source.dataset.segmentId = segment.id;
     window.renderReadingMath(source, segment.source, { imageMath });
+    if (hasNotes && !range) {
+      sentenceNote = window.annotateReadingSentence(source, image);
+      if (sentenceNote) source.after(sentenceNote);
+    }
     math.refresh();
     fitSource();
     source.scrollTop = body.scrollTop = panel.scrollTop = 0;
@@ -94,10 +157,12 @@ function createReadingComparison(markOriginal) {
       centeredAt = null;
       reflow();
     }
+    if (answered) expandIfRoom();
     const box = source.getBoundingClientRect();
     if (box.bottom > window.innerHeight || box.top < 0) source.scrollIntoView({ block: 'start' });
   }
 
+  const scrollPane = () => getComputedStyle(body).overflowY === 'auto' ? body : panel;
   function update(page = false) {
     if (!enabled || !source.offsetHeight || !answer.offsetHeight) {
       more.hidden = true;
@@ -106,10 +171,11 @@ function createReadingComparison(markOriginal) {
     }
     // Short cards scroll the whole panel. Taller cards leave the composer
     // outside the answer scroller. Only pin the quote with room to read below.
-    const pane = getComputedStyle(body).overflowY === 'auto' ? body : panel;
+    const pane = scrollPane();
     const line = parseFloat(getComputedStyle(answer).lineHeight);
     const canStick = pane === body || getComputedStyle(heading).position === 'static';
-    source.classList.toggle('keep-source', canStick && pane.clientHeight >= source.offsetHeight + 3 * line);
+    const belowSource = Math.max(3 * line, details.open ? details.offsetHeight + 16 : 0);
+    source.classList.toggle('keep-source', canStick && pane.clientHeight >= source.offsetHeight + belowSource);
     const rect = pane.getBoundingClientRect();
     const top = Math.max(rect.top, source.getBoundingClientRect().bottom, heading.getBoundingClientRect().bottom);
     // Ignore the trailing space from line-height when all the text fits.
@@ -135,7 +201,7 @@ function createReadingComparison(markOriginal) {
   }
 
   const observer = new ResizeObserver(schedule);
-  for (const el of [source, answer, panel, body]) observer.observe(el);
+  for (const el of [source, answer, details, panel, body]) observer.observe(el);
   for (const pane of [body, panel]) pane.addEventListener('scroll', schedule, { passive: true });
   more.onclick = () => update(true);
   return { show, bookmark, allowPaging, reflow };

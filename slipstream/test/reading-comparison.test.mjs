@@ -57,3 +57,18 @@ test('an English lookup and asking about the lookup stay in the same comparison'
   pin.view.lookup.kind = 'concept';
   assert.throws(() => comparison.forRequest(pin, request, 2), /reading-invalid-input/);
 });
+
+test('a comparison binds a Chinese lookup to the translation, even at identical English offsets', () => {
+  const pin = setup();
+  const child = { ...request, target: 'translation', start: 4, end: 7 };
+  pin.comparison = comparison.forRequest(pin, child, 2);
+  assert.equal(pin.comparison.translation.slice(4, 7), '下一站');
+  const continuation = { segmentId: 0, start: 4, end: 7, target: 'translation', question: '指什么？' };
+  assert.equal(comparison.forRequest(pin, continuation, 2), pin.comparison);
+  assert.equal(comparison.forRequest(pin, { ...continuation, end: 8 }, 2), null);
+  assert.equal(comparison.forRequest(pin, { ...continuation, target: 'original' }, 2), null);
+  assert.equal(comparison.forRequest(pin, { ...continuation, target: undefined }, 2), null);
+  assert.throws(() => comparison.forRequest(pin, { ...child, end: 9 }, 2), /reading-invalid-input/);
+  pin.view.segments = [{ ...segment, translation: '第一站。终点站。' }];
+  assert.equal(comparison.current(pin, 2), null);
+});
