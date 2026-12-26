@@ -1,7 +1,7 @@
 {
   "description": "Per-script count of assertions that inspect product source text. Maintained by scripts/check-source-assertion-budget.mjs; it may only decrease.",
   "baseline": "1629 assertions in 61 scripts at c135033 (v1.4.0)",
-  "total": 1582,
+  "total": 1581,
   "scripts": {
     "check-action-dependencies.mjs": 5,
     "check-action-progress.mjs": 21,
@@ -49,7 +49,7 @@
     "check-session-recovery.mjs": 46,
     "check-settings-accessibility.mjs": 9,
     "check-settings-capture-guard.mjs": 30,
-    "check-settings-load-recovery.mjs": 71,
+    "check-settings-load-recovery.mjs": 70,
     "check-settings-menu.mjs": 41,
     "check-settings-reset-dialog.mjs": 35,
     "check-settings-transition-dialog.mjs": 89,

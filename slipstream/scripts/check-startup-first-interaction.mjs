@@ -230,6 +230,7 @@ function runInitialLoadCallback(source, {
   appQuitting = false,
   destroyed = false,
   revealRequested = false,
+  serviceLaunch = null,
   startMinimized = true,
   wasOpenedAtLogin = false,
   storageReady = true,
@@ -247,6 +248,7 @@ function runInitialLoadCallback(source, {
     'store',
     'tray',
     'launchedAtLogin',
+    'macSelection',
     'showMainWindow',
     'initialRevealRequested',
     `
@@ -272,6 +274,7 @@ function runInitialLoadCallback(source, {
     },
     trayAvailable ? {} : null,
     wasOpenedAtLogin,
+    serviceLaunch === null ? null : { finishStartup: () => serviceLaunch },
     () => { showCalls += 1; },
     revealRequested,
   );
@@ -296,6 +299,11 @@ function assertInitialLoadRevealPolicy(source) {
   );
   for (const scenario of [
     { startMinimized: false },
+    { startMinimized: false, serviceLaunch: false },
+    { wasOpenedAtLogin: true, trayAvailable: false },
+    { serviceLaunch: true, trayAvailable: false },
+    { serviceLaunch: true, storageReady: false },
+    { serviceLaunch: true, revealRequested: true },
     { storageReady: false },
     { trayAvailable: false },
     { revealRequested: true },
@@ -303,12 +311,16 @@ function assertInitialLoadRevealPolicy(source) {
     assert.equal(runInitialLoadCallback(source, scenario).showCalls, 1,
       'the production first-load callback must reveal every user-recovery startup case');
   }
+  assert.equal(
+    runInitialLoadCallback(source, { startMinimized: false, serviceLaunch: true }).showCalls,
+    0, 'automatic reveal must not take focus away from a service launch',
+  );
   for (const scenario of [
     { appQuitting: true },
     { destroyed: true },
     { windowStillOwned: false },
   ]) {
-    assert.equal(runInitialLoadCallback(source, scenario).showCalls, 0,
+    assert.equal(runInitialLoadCallback(source, { ...scenario, revealRequested: true }).showCalls, 0,
       'a stale or quitting first-load callback must never reveal a window');
   }
 }

@@ -11,7 +11,8 @@ let lookupOrigin = null;
 let lookupScrollOrigin = null;
 let lookupRequest = 0;
 let lookupReveal = null;
-let fitRequested = false;
+let lastFit = '';
+let fitFrame = 0;
 let copyTimer;
 const scrollPositions = { translation: 0, parallel: 0, image: 0 };
 const sourceOpen = new Set();
@@ -402,17 +403,25 @@ function moveMath(node, direction) {
   refreshMathCues();
 }
 
-function fitTranslation() {
-  if (state.phase !== 'done' || mode !== 'translation' || state.lookup || state.collapsed) {
-    fitRequested = false;
-    return;
-  }
+function scheduleReadingFit() {
+  if (fitFrame || !state || state.phase !== 'done' || mode === 'image' || state.lookup || state.collapsed) return;
+  fitFrame = requestAnimationFrame(fitReading);
+}
+
+function fitReading() {
+  fitFrame = 0;
+  if (state.phase !== 'done' || mode === 'image' || state.lookup || state.lookupNotice || state.collapsed) return;
+  // Refitting is tied to a deliberate view change. Streaming, copying and
+  // late suggestions must not keep moving a window underneath the reader.
+  const layout = JSON.stringify([state.revision, mode, fontSize, [...sourceOpen]]);
+  if (lastFit === layout) return;
+  lastFit = layout;
   // Include the actual reading toolbar, paper controls, notices and inset,
   // even when they wrap. scrollHeight alone can never shrink an empty panel.
   const area = byId('scroll-area');
   const end = byId('reading-content').getBoundingClientRect().bottom;
   const content = end - area.getBoundingClientRect().top + area.scrollTop + parseFloat(getComputedStyle(area).paddingBottom);
-  act('fit', { height: Math.ceil(window.innerHeight - area.clientHeight + content) });
+  act('fit', { revision: state.revision, height: Math.ceil(window.innerHeight - area.clientHeight + content) });
 }
 
 function render(next) {
@@ -431,7 +440,8 @@ function render(next) {
   const single = segments.length === 1;
   const labels = { ocr: '正在本机识别…', waiting: '准备翻译…', translating: state.imageReading && !segments.length ? '正在翻译已识别文字…' : single ? '正在翻译…' : `已完成 ${completed} / ${segments.length} 段`, explaining: '正在解释…', review: '等待核对', done: single ? '已完成' : `${segments.length} 段 · 已完成`, partial: single ? '译文未完成，可重试' : '部分段落待重试', error: '需要处理' };
   if (state.explainSupported && segments.length && !state.lookup && mode !== 'image') {
-    labels.done = mode === 'translation' ? '选中中文追问 · 展开原文查词' : '选中英文查词 · 选中中文追问';
+    labels.done = mode === 'translation' && !sourceOpen.size
+      ? '选中中文追问 · 展开原文查词' : '选中英文查词 · 选中中文追问';
   }
   if (state.imageReading && state.formulaStatus === 'uncertain') labels.done = '请对照截图核对';
   if (state.captionOnly) {
@@ -511,9 +521,8 @@ function render(next) {
   }
   byId('reading-content').hidden = state.phase === 'review' || mode === 'image';
   byId('reading-content').setAttribute('aria-labelledby', mode === 'parallel' ? 'tab-parallel' : 'tab-translation');
-  byId('reading-hint').hidden = (mode !== 'parallel' && !segments.some((segment) => sourceOpen.has(segment.id))) || !segments.length;
-  byId('reading-hint').textContent = mode !== 'parallel' ? '选中英文词句，查看这一处的意思。'
-    : state.explainSupported ? '选中英文词句，查看概念与上下文解释。' : '选中英文词句可单独翻译；术语解释需配置模型。';
+  byId('reading-hint').hidden = state.explainSupported || (mode !== 'parallel' && !sourceOpen.size) || !segments.length;
+  byId('reading-hint').textContent = '选中英文词句可单独翻译。解释术语需要配置模型。';
   byId('recovery').hidden = !['error', 'partial'].includes(state.phase);
   byId('retry').hidden = !state.sourceText && !state.imageReading;
   byId('retry').lastChild.textContent = state.imageReading
@@ -600,10 +609,7 @@ function render(next) {
     byId('save-term').textContent = state.saveStatus === 'saving' ? '正在保存…' : state.saveStatus === 'saved' ? '打开卡片' : lookup?.reference ? '存为知识卡片' : '存为卡片';
     byId('save-note').textContent = state.saveStatus === 'saved' ? '已保存在本地' : state.saveStatus === 'error' ? '保存失败，可重试' : lookup?.reference ? '保留为长期知识' : '保留解释与这段原文';
   }
-  if (state.phase === 'done' && !fitRequested && mode === 'translation' && !state.lookup && !state.collapsed) {
-    fitRequested = true;
-    requestAnimationFrame(fitTranslation);
-  }
+  scheduleReadingFit();
   previousPhase = state.phase;
   window.readingReferences.render(state);
   const reveal = lookupReveal, panel = byId('lookup-panel');
@@ -728,6 +734,7 @@ function changeFont(delta) {
   document.documentElement.style.setProperty('--reading-size', `${fontSize}px`);
   byId('smaller').disabled = fontSize === 13;
   byId('larger').disabled = fontSize === 24;
+  scheduleReadingFit();
   requestAnimationFrame(refreshMathCues);
 }
 byId('smaller').onclick = () => changeFont(-1);

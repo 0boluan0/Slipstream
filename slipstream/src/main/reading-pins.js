@@ -496,7 +496,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     });
     const pin = { id: window.webContents.id, window, ready: false, revision: 0, generation, controller: null,
       captureSource: source, referenceNotice: source && !paperId ? '检测到新文档。这张截图先作为临时阅读；选中或新建阅读后，下次截图会自动找回。' : '',
-      lookupController: null, lookupCache: new Map(), lookupSequence: 0, manuallyResized: false, fitted: false,
+      lookupController: null, lookupCache: new Map(), lookupSequence: 0, manuallyResized: false, readingFit: null,
       imageTranscription: null, imageCorrection: null, imageUncertain: [], imageEdgeNotice: '', reviewReturn: null,
       view: { phase: referenceOnly ? 'references' : 'ocr', referenceOnly, paperId, image, sourceText: '', translation: '', explanations: null,
         segments: [], lookup: null, lookupStatus: '', lookupNotice: '', saveStatus: '', savedCardId: null, collapsed: false,
@@ -1644,13 +1644,19 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return { state: state(pin) };
     }
     if (action === 'fit') {
-      if (pin.fitted || pin.manuallyResized || pin.view.collapsed || pin.view.lookup || pin.view.phase !== 'done'
-        || !Number.isFinite(payload?.height)) return false;
-      pin.fitted = true;
+      if (pin.manuallyResized || pin.view.collapsed || pin.view.lookup || pin.view.lookupNotice || pin.view.phase !== 'done'
+        || payload?.revision !== pin.revision || !Number.isFinite(payload.height)) return false;
       const bounds = pin.window.getBounds();
-      const area = screen.getDisplayMatching(bounds).workArea;
+      const display = screen.getDisplayMatching(bounds);
+      const area = display.workArea;
       const height = Math.round(Math.max(Math.min(280, area.height), Math.min(payload.height, 720, area.height)));
-      pin.window.setBounds({ ...bounds, height, y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) });
+      // When expansion nudges a card up at the bottom edge, keep its original
+      // top for the return trip, unless the reader has since moved the card.
+      const previous = pin.readingFit;
+      const top = previous && previous.display === display.id && previous.y === bounds.y ? previous.top : bounds.y;
+      const y = Math.max(area.y, Math.min(top, area.y + area.height - height));
+      pin.readingFit = { display: display.id, top, y };
+      if (height !== bounds.height || y !== bounds.y) pin.window.setBounds({ ...bounds, height, y });
       return true;
     }
     if (action === 'copy') {
