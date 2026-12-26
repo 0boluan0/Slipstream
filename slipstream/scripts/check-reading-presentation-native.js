@@ -15,6 +15,7 @@ app.setPath('userData', path.join(work, 'profile'));
 app.setPath('sessionData', path.join(work, 'session'));
 const settings = { setupMode: 'full', activeBackend: 'deepseek', activeModel: 'deepseek-v4-flash',
   hasDeepseekApiKey: true, languageHint: 'en', clipboardMonitoring: false,
+  macSelectionAvailable: process.platform === 'darwin', screenshotReadingMode: 'image',
   privacyNoticeSeen: true, screenshotShortcut: 'Alt+Shift+S', clipboardShortcut: 'Alt+C',
   resultOrder: 'translation-first', runtimeStatus: { trayAvailable: true } };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -76,6 +77,24 @@ async function checkViewport(width, height, zoom, label) {
   assert.equal(viewport.height, height / zoom);
   assert(viewport.scrollWidth <= viewport.width + 1,
     `${label} reflow at ${width}/${zoom}: ${JSON.stringify(viewport)}`);
+}
+// A small reading window should take a paste and disclose its destination
+// without the reader having to discover an inner scroll bar first.
+async function checkReadingActions(label, zoom) {
+  const clipped = await js(`(() => {
+    const view = document.querySelector('.capture-view');
+    const bounds = view.getBoundingClientRect();
+    const actions = view.querySelectorAll(
+      '.process-button, .capture-methods button, .capture-input textarea, .processing-privacy-disclosure strong'
+    );
+    if (actions.length < 4) return ['missing reading action'];
+    return [...actions].filter(element => {
+      const rect = element.getBoundingClientRect();
+      return !rect.width || !rect.height || rect.left < bounds.left - 1 || rect.right > bounds.right + 1
+        || (${zoom} === 1 && (rect.bottom > bounds.bottom + 1 || rect.top < bounds.top - 1));
+    }).map(el => [el.className || el.localName, Math.round(el.getBoundingClientRect().bottom)]);
+  })()`);
+  assert.deepEqual(clipped, [], `${label} must fit the text, controls and provider`);
 }
 function movePointer(point) {
   win.webContents.sendInputEvent({ type: 'mouseMove', ...point });
@@ -224,6 +243,7 @@ app.whenReady().then(async () => {
       await js('document.querySelector("textarea").focus()');
       for (const [width, height, zoom] of [[520, 680, 1], [400, 520, 1], [400, 520, 2]]) {
         await checkViewport(width, height, zoom, `${theme} home`);
+        await checkReadingActions(`${theme} home at ${width}/${zoom}`, zoom);
         assert(await js(`(() => {
           const buttons = Array.from(document.querySelectorAll('.reading-library-trigger'));
           const [a, b] = buttons.map(e => e.getBoundingClientRect());
@@ -248,8 +268,22 @@ app.whenReady().then(async () => {
     await shot(`${theme}-setup${before ? '-before' : ''}.png`);
     if (!before) {
       assert.equal(setup.dragRegion, 'drag', 'first-run has a dedicated titlebar');
+      const badge = await js(`(() => {
+        const label = document.querySelector('.setup-choice-badge');
+        if (!label?.offsetWidth) return null;
+        const style = getComputedStyle(label);
+        return [style.color, style.backgroundColor];
+      })()`);
+      assert(badge && contrast(...badge) >= 4.5, theme + ' recommendation must be legible on its tint');
       for (const [width, height, zoom] of [[400, 520, 1], [400, 520, 2]]) {
         await checkViewport(width, height, zoom, `${theme} setup`);
+        if (zoom === 1) {
+          assert(await js(`['.setup-primary', '.setup-secondary'].every(selector => {
+            const rect = document.querySelector(selector).getBoundingClientRect();
+            const top = document.querySelector('.setup-window-header').getBoundingClientRect().bottom;
+            return rect.height >= 30 && rect.top >= top && rect.bottom <= innerHeight;
+          })`), `${theme}: both choices should be visible on the small first-run screen`);
+        }
         await shot(`${theme}-setup-${width}-${zoom}x.png`);
       }
     }

@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { cropPixels } from '../../shared/image-selection.mjs';
+import { centerImage, imageFocus, startCrop, trackCrop, zoomFactors } from '../../shared/image-selection.mjs';
 import { X } from '../phosphorIcons';
 // Keep the optional dialog and its styles in the same on-demand resource.
 import imageReviewCss from './ReadingImageReview.css?inline';
@@ -13,14 +13,39 @@ const failures = {
   'reading-invalid-image': '图片没有读出。请换一张 PNG、JPEG 或 WebP 图片。',
 };
 
-export default function ReadingImageReview({ file, description, open, close }) {
+function destinationText({ location, providerLabel }, selected) {
+  const subject = selected ? '选区' : '整张图片';
+  if (location === 'local') return providerLabel === 'Ollama'
+    ? `${subject}由本机的 Ollama 处理。` : `${subject}和提问只在这台 Mac 上处理。`;
+  if (location === 'local-loopback') return `${subject}会交给本机兼容服务。该服务可能联网或收费。`;
+  if (location === 'online') return `确认后将${subject}发给 ${providerLabel}，可能产生费用。`;
+  return '处理位置尚未确认。请关闭预览，检查阅读服务设置。';
+}
+
+function paintImage(canvas, image, enlarged) {
+  const { width, height } = image;
+  // Keep one bounded display buffer. The submitted crop always comes from
+  // the source bitmap, regardless of the display resolution or zoom.
+  const scale = Math.min(1, (enlarged ? 4096 : 1700) / Math.max(width, height),
+    Math.sqrt(4_000_000 / (width * height)));
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  if (enlarged && canvas.width >= w && canvas.height >= h) return;
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d').drawImage(image, 0, 0, w, h);
+}
+
+export default function ReadingImageReview({ file, disclosure, open, close }) {
   const dialog = useRef(null), preview = useRef(null), bitmap = useRef(null), drag = useRef(null);
+  const viewport = useRef(null), focusPoint = useRef(null);
+  const [zoom, setZoom] = useState(0);
   const [size, setSize] = useState(null);
   const [region, setRegion] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [missed, setMissed] = useState(false);
+  const hasDestination = ['local', 'local-loopback', 'online'].includes(disclosure.location);
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -41,11 +66,7 @@ export default function ReadingImageReview({ file, description, open, close }) {
         throw new Error('reading-image-too-large');
       }
       bitmap.current = image;
-      const scale = Math.min(1, 1700 / Math.max(width, height));
-      const canvas = preview.current;
-      canvas.width = Math.max(1, Math.round(width * scale));
-      canvas.height = Math.max(1, Math.round(height * scale));
-      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      paintImage(preview.current, image, false);
       setSize({ width, height });
     }
     load().catch(e => {
@@ -55,13 +76,34 @@ export default function ReadingImageReview({ file, description, open, close }) {
     return () => { cancelled = true; bitmap.current?.close(); bitmap.current = null; };
   }, [file]);
 
+  function magnify(index) {
+    if (!size || busy || drag.current || index < 0 || index >= zoomFactors.length || index === zoom) return;
+    focusPoint.current = imageFocus(viewport.current, preview.current, size, region);
+    setZoom(index);
+  }
+  useLayoutEffect(() => {
+    if (!focusPoint.current) return;
+    if (zoom) paintImage(preview.current, bitmap.current, true);
+    centerImage(viewport.current, preview.current, focusPoint.current);
+    focusPoint.current = null;
+  }, [zoom]);
+
+  function handleKeys(e) {
+    e.stopPropagation();
+    if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === '+' || e.key === '=') magnify(zoom + 1);
+    else if (e.key === '-') magnify(zoom - 1);
+    else if (e.key === '0') magnify(0);
+    else return;
+    e.preventDefault();
+  }
+
   function start(e) {
-    if (busy || !size || !e.isPrimary || e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+    if (busy || drag.current || !size) return;
+    drag.current = startCrop(e, viewport.current, preview.current);
+    if (!drag.current) return;
     setDragging(true);
     setRegion(null);
-    setError('');
   }
   function cancelDrag(e) {
     if (drag.current?.pointerId !== e.pointerId) return;
@@ -69,23 +111,23 @@ export default function ReadingImageReview({ file, description, open, close }) {
     setRegion(null);
     setDragging(false);
     setMissed(true);
-    setError('还没有选中内容。请重新拖动框选，或明确选择整图。');
+    setError('还没选好。请拖动框出要读的内容。');
   }
   function track(e) {
     if (drag.current?.pointerId !== e.pointerId) return;
-    const next = cropPixels(drag.current, { x: e.clientX, y: e.clientY }, preview.current.getBoundingClientRect(), size);
+    const next = trackCrop(e, drag.current, viewport.current, preview.current, size);
     setRegion(next);
     if (e.type === 'pointerup') {
-      if (!next || next.width < 6 || next.height < 6
-        || Math.abs(e.clientX - drag.current.x) < 3 || Math.abs(e.clientY - drag.current.y) < 3) return cancelDrag(e);
+      if (!next || next.width < 6 || next.height < 6) return cancelDrag(e);
       drag.current = null;
+      setError('');
       setMissed(false);
       setDragging(false);
     }
   }
 
   async function submit() {
-    if (busy || dragging || missed || !bitmap.current) return;
+    if (busy || dragging || missed || !size || !hasDestination || !bitmap.current) return;
     setBusy(true);
     const { x, y, width, height } = region || { x: 0, y: 0, ...size };
     try {
@@ -108,39 +150,58 @@ export default function ReadingImageReview({ file, description, open, close }) {
   return (
     <dialog ref={dialog} className="image-review" aria-modal="true" aria-labelledby="image-review-title"
       onCancel={e => { e.preventDefault(); if (!busy) close(); }}
-      onKeyDown={e => e.stopPropagation()}>
+      aria-describedby="image-review-intro image-destination" onKeyDown={handleKeys}>
       <style>{imageReviewCss}</style>
       <header>
         <div>
-          <h2 id="image-review-title">选择要读的部分</h2>
-          <p>拖动框选几行，或直接读这张小图。确认前只在本机预览。</p>
+          <h2 id="image-review-title">框选要读的部分</h2>
+          <p id="image-review-intro">{zoom ? '滚动查看，拖动框选。放大只改变预览。' : '拖动框选几行，或直接读整张图。确认前仅在本机预览。'}</p>
         </div>
         <button type="button" className="image-dismiss" aria-label="关闭图片预览" disabled={busy} onClick={close}><X size={18} /></button>
       </header>
-      <div className="image-stage" hidden={!size}>
+      <div ref={viewport} className="image-stage" hidden={!size}
+        style={size && { '--iw': size.width + 'px', '--aspect': size.width / size.height, '--zoom': zoomFactors[zoom] }}
+        tabIndex={zoom ? 0 : -1} role="group" aria-label="图片预览，放大后可用方向键滚动"
+        onPointerDown={start} onPointerMove={track} onPointerUp={track}
+        onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}>
         <div className="image-surface">
-          <canvas ref={preview} aria-label="图片预览，拖动可框选局部" onPointerDown={start} onPointerMove={track} onPointerUp={track}
-            onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag} />
+          <canvas ref={preview} aria-label="图片预览，拖动可框选局部" />
           {region && <div className="image-crop" style={{
             left: region.x / size.width * 100 + '%', top: region.y / size.height * 100 + '%',
             width: region.width / size.width * 100 + '%', height: region.height / size.height * 100 + '%',
           }} />}
         </div>
       </div>
-      {size && <div className="image-region">
-        <span role="status">{!region && (dragging || missed) ? '等待框选' : <>
-          {region ? '当前选区' : '整张图片'} · {(region || size).width} × {(region || size).height}
-        </>}</span>
-        {(region || missed) && <button disabled={busy || dragging} type="button" onClick={() => {
-          setMissed(false); setRegion(null); setError('');
-        }}>选择整图</button>}
+      {size && <div className="image-controls">
+        <div className="image-region">
+          <span role="status" aria-live={dragging ? 'off' : 'polite'}>{!region && (dragging || missed) ? '等待框选' : <>
+            {region ? '当前选区' : '整张图片'} · {(region || size).width} × {(region || size).height}
+          </>}</span>
+          <button disabled={busy || dragging || (!region && !missed)}
+            style={{ visibility: region || missed ? 'visible' : 'hidden' }}
+            type="button" onClick={() => {
+            setMissed(false); setRegion(null); setError('');
+          }}>选择整图</button>
+        </div>
+        <div className="image-tools" role="group" aria-label="缩放预览">
+          <button type="button" disabled={busy || dragging || !zoom} className="image-zoom-out"
+            aria-label="缩小预览" title="缩小预览 (−)" onClick={() => magnify(zoom - 1)}>−</button>
+          <button type="button" disabled={busy || dragging} className="image-zoom-fit"
+            aria-label="适应窗口" title="适应窗口 (0)" aria-pressed={!zoom}
+            onClick={() => magnify(0)}>{zoom ? zoomFactors[zoom] + '×' : '适应'}</button>
+          <button type="button" disabled={busy || dragging || zoom === zoomFactors.length - 1} className="image-zoom-in"
+            aria-label="放大预览" title="放大预览 (+)" onClick={() => magnify(zoom + 1)}>+</button>
+        </div>
       </div>}
-      <p className="image-target">{description}</p>
+      <p className="image-target" id="image-destination">
+        {destinationText(disclosure, Boolean(region || dragging || missed))}
+      </p>
       {error && <p role="alert">{error}</p>}
       <footer>
         <button disabled={busy} type="button" onClick={close}>取消</button>
-        <button disabled={!size || busy || dragging || missed} className="image-confirm" type="button" onClick={submit}>
-          {busy ? '正在打开…' : region || missed || dragging ? '只读选区' : '读这张图'}
+        <button disabled={!size || !hasDestination || busy || dragging || missed} className="image-confirm" type="button"
+          aria-describedby="image-destination" onClick={submit}>
+          {busy ? '正在打开…' : region || missed || dragging ? '只读选区' : '读整张图'}
         </button>
       </footer>
     </dialog>

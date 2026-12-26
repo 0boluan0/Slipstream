@@ -113,7 +113,14 @@ app.whenReady().then(async () => {
       await pause(50);
       for (const card of [short, long, short]) {
         library.open(card.id);
-        await until(async () => (await js('document.getElementById("term").textContent')) === card.term, 'selected card');
+        // Reopening the same card after a zoom can leave its previous title
+        // in the DOM until the asynchronous refresh has revealed that card.
+        await until(() => js(`(() => {
+          const title = document.getElementById('term');
+          const top = title.getBoundingClientRect().top;
+          const view = document.querySelector('.workspace').getBoundingClientRect();
+          return title.textContent === ${JSON.stringify(card.term)} && top >= view.top && top + 20 <= view.bottom;
+        })()`), `${theme} ${width}/${scale}: opening a card must reveal its title`);
         await inspect(`${theme}-${width}x${height}-${scale * 100}%-${card === short ? 'short' : 'long'}`);
       }
       await js('document.getElementById("edit").click()');
@@ -159,8 +166,33 @@ app.whenReady().then(async () => {
   library.open(long.id);
   await until(async () => (await js('document.getElementById("connections").textContent')).includes('conditional expectation'), 'backlink');
   const storedCards = (await store.list()).cards;
+  await js('document.getElementById("back-list").click()');
+  assert(await js(`(() => {
+    const search = document.getElementById('search');
+    const rect = search.getBoundingClientRect();
+    return document.activeElement === search && document.elementFromPoint(rect.left + 20, rect.top + 10) === search;
+  })()`), 'back to the list focuses its visible filter');
   assert.equal(storedCards.length, 26);
   assert.equal(storedCards.find(card => card.id === short.id).source, short.source);
+  // Reopen different selections in identical text, including after a formula.
+  // Never silently choose a location when a legacy card is ambiguous.
+  const source = 'The mean of $X$ differs from the mean of $Y$.';
+  const term = 'mean';
+  for (const start of [source.lastIndexOf(term), source.indexOf(term), null]) {
+    const selectionRange = start === null ? undefined : { start, end: start + term.length };
+    const { card } = await store.save({ term, source, label: '均值', context: '', kind: 'concept',
+      meaning: '样本均值 ' + String(start), selectionRange });
+    library.open(card.id);
+    await until(() => js(`document.getElementById("meaning-reading").textContent === ${JSON.stringify(card.meaning)}`), 'saved location');
+    const rendered = await js(`(() => {
+      const root = document.getElementById('source');
+      const marks = root.querySelectorAll('mark.original-phrase');
+      const math = root.querySelector('.math-inline');
+      return [marks.length, marks[0]?.textContent ?? null,
+        Boolean(marks[0] && math.compareDocumentPosition(marks[0]) & Node.DOCUMENT_POSITION_FOLLOWING)];
+    })()`);
+    assert.deepEqual(rendered, start === null ? [0, null, false] : [1, term, start === source.lastIndexOf(term)]);
+  }
   if (evidenceDirectory) fs.writeFileSync(path.join(evidenceDirectory, 'layout.json'), JSON.stringify({ evidence, contrastEvidence, failures }, null, 2));
   assert.equal(failures.length, 0, failures.join('\n'));
   assert(BrowserWindow.getAllWindows().every((item) => !item.isVisible()));

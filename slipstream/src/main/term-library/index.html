@@ -3,12 +3,31 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Slipstream · 术语卡片盒</title><link rel="stylesheet" href="./style.css">
+<title>Slipstream · 术语卡片盒</title>
+<link rel="stylesheet" href="../../shared/reader-theme.css">
+<link rel="stylesheet" href="./style.css">
 <link rel="stylesheet" href="../../../node_modules/katex/dist/katex.min.css">
 <link rel="stylesheet" href="../reading-math/style.css">
 </head>
 <body>
-<header><div><span class="eyebrow">SLIPSTREAM</span><h1>术语卡片盒 <span id="count">0</span></h1></div><div class="actions"><button id="refresh">重新载入</button><button id="folder">打开本地文件夹</button></div></header>
+<header>
+  <div class="brand">
+    <span class="stream-mark" aria-hidden="true"></span>
+    <h1>术语卡片盒 <span id="count">0</span></h1>
+  </div>
+  <div class="actions">
+    <button id="refresh" title="重新载入本地卡片">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 5v6h6M4 11a8 8 0 1 1 1.8 6.5"/>
+      </svg>重新载入
+    </button>
+    <button id="folder">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2.5 6A2 2 0 0 1 4.5 4H10l2 2h7.5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2ZM3 10h18"/>
+      </svg>打开本地文件夹
+    </button>
+  </div>
+</header>
 <div id="pending-cards" hidden>
   <span id="availability" role="status"></span>
   <button id="download-cards">下载到本机</button>
@@ -28,19 +47,53 @@
   </div>
 </dialog>
 <div class="workspace">
-<aside><label for="search">查找概念</label><input id="search" type="search" placeholder="英文、中文、解释或笔记" autocomplete="off"><div id="card-list" aria-label="已保存的术语"></div><p class="storage-note">每张卡片都是一个 Markdown 文件。<br>保存的卡片可离线阅读。</p></aside>
+<aside>
+  <label for="search">查找卡片</label>
+  <div class="search-box">
+    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>
+    </svg>
+    <input id="search" type="search" placeholder="英文、中文、解释或笔记" autocomplete="off"
+      aria-keyshortcuts="Control+F Meta+F" aria-controls="card-list">
+  </div>
+  <p class="muted" id="matches" role="status" hidden></p>
+  <div id="card-list" aria-label="已保存的术语"></div>
+  <p class="storage-note">每张卡片存为一份 Markdown 文件，可离线阅读。</p>
+</aside>
 <main>
+<button id="back-list" type="button">‹ 返回卡片列表</button>
 <div id="pending-empty" hidden><h2>卡片还在云端</h2><p>点上方「下载到本机」。下载完成后，卡片会在这里显示。</p></div>
-<div id="empty"><span class="eyebrow">从一次阅读，积累一个概念</span><h2>把遇见的术语留下来</h2><p>框选英文，点开译文下面的术语，再选择“存为卡片”。概念解释和当时的原文会一起保存在这里。</p></div>
+<div id="empty">
+  <svg class="empty-art" viewBox="0 0 196 128" aria-hidden="true">
+    <rect x="24" y="21" width="117" height="81" rx="11" fill="var(--reader-highlight)" transform="rotate(-14 82 61)"/>
+    <g transform="rotate(6 111 75)">
+      <rect x="52" y="31" width="120" height="81" rx="11" fill="var(--reader-sheet)" stroke="var(--reader-ring)"/>
+      <path d="M67 48h52m8 0h23M67 94h22m9 0h33" stroke="var(--reader-edge)" stroke-width="4" stroke-linecap="round"/>
+      <rect x="64" y="57" width="96" height="27" fill="var(--reader-highlight)" rx="4"/>
+      <text x="112" y="76" fill="var(--reader-link)" text-anchor="middle" font-family="Georgia, serif" font-size="16">eigenvector</text>
+    </g>
+    <path d="m153 27 8-8m1 16 12-4" stroke="var(--reader-link)" stroke-width="3" stroke-linecap="round"/>
+  </svg>
+  <h2>留下想再看的词句</h2>
+  <p>在阅读卡里展开原文，划选英文，点「解释所选」，再点「存为卡片」。以后打开卡片，就能看到当时的原句和解释。</p>
+</div>
 <article id="card" hidden>
-<div class="card-heading"><div><p class="eyebrow" id="card-kind">概念卡片</p><h2 id="term" lang="en"></h2><p id="date" class="muted"></p></div><div class="actions"><button id="edit">编辑卡片</button><button id="reveal">显示文件</button></div></div>
-<label for="label" class="edit-label">中文名称</label><input id="label" maxlength="180"><p id="label-reading" class="read-value chinese-name"></p>
+<div class="card-heading">
+  <div class="card-heading-text">
+    <p class="eyebrow"><span id="card-kind">概念卡片</span> <span id="date" class="muted"></span></p>
+    <h2 id="term" lang="en" tabindex="-1"></h2>
+    <p id="label-reading" class="read-value chinese-name"></p>
+  </div>
+  <div class="actions"><button id="edit">编辑卡片</button><button id="reveal">显示文件</button></div>
+</div>
+<label for="label" class="edit-label">中文名称</label><input id="label" maxlength="180">
 <label for="meaning">概念解释</label><textarea id="meaning" maxlength="40000"></textarea><p id="meaning-reading" class="read-value"></p>
 <label for="context">在原文中的用法</label><textarea id="context" maxlength="4000"></textarea><p id="context-reading" class="read-value"></p>
 <details open><summary>当时的原文</summary><blockquote id="source" lang="en"></blockquote></details>
 <label for="notes">我的理解</label><textarea id="notes" maxlength="20000" placeholder="用自己的话写下理解、问题或例子…"></textarea><p id="notes-reading" class="read-value personal-note"></p>
+<button id="note-entry" type="button">＋ 写下我的理解</button>
 <section class="connections"><h3>关联卡片</h3><div id="connections"></div><div class="connect-row"><label for="connect" class="sr-only">选择关联卡片</label><select id="connect"><option value="">选择另一个概念…</option></select><button id="add-link">建立关联</button></div><p class="muted">关联会在两张卡片里显示，便于沿着概念继续阅读。</p></section>
-<div class="save-row"><span id="edit-status" class="muted">已保存在本地</span><button id="save" class="primary" disabled>保存修改</button></div>
+<div class="save-row"><span id="edit-status" class="muted">已保存在本地</span><button id="save" aria-keyshortcuts="Control+S Meta+S" class="primary" disabled>保存修改</button></div>
 </article>
 </main>
 </div><script src="../../../node_modules/katex/dist/katex.min.js"></script>

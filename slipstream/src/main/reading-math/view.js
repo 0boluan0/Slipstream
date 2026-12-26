@@ -127,3 +127,25 @@ window.readingMathSelection = (element, range) => {
   const end = sourceOffset(range.endContainer, range.endOffset, true);
   return start === null || end === null || start >= end ? null : { start, end, text: source.slice(start, end) };
 };
+
+// Direct children represent the source in order. Each KaTeX fragment
+// stands for one original formula, irrespective of its generated HTML.
+window.markReadingRange = function markReadingRange(container, { start, end }) {
+  let offset = 0;
+  for (const node of [...container.childNodes]) {
+    const limit = Number(node.dataset?.sourceEnd) || offset + node.textContent.length;
+    if (start < limit && end > offset && !node.hidden) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const range = new Range();
+        range.setStart(node, Math.max(0, start - offset));
+        range.setEnd(node, Math.min(limit, end) - offset);
+        const phrase = document.createElement('mark');
+        phrase.className = 'original-phrase';
+        range.surroundContents(phrase);
+      } else node.classList.add('original-math');
+    }
+    offset = limit;
+    if (limit >= end) break;
+  }
+  return container.querySelector('.original-phrase, .original-math');
+};

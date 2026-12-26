@@ -39,6 +39,16 @@ test('a reversed drag or a pointer beyond the preview keeps only selected physic
   assert.equal(cropPixels({ x: 121, y: 120 }, { x: 121, y: 120 }, box, image), null);
 });
 
+test('a magnified drag cannot include pixels under the preview controls or scrollbars', () => {
+  const surface = { left: -180, top: -30, width: 800, height: 400 };
+  const visible = { left: 20, top: 70, right: 420, bottom: 270 };
+  const image = { width: 1600, height: 800 };
+  assert.deepEqual(cropPixels({ x: 120, y: 120 }, { x: 830, y: 550 }, surface, image, visible),
+    { x: 600, y: 300, width: 600, height: 300 });
+  assert.deepEqual(cropPixels({ x: 120, y: 120 }, { x: -30, y: 0 }, surface, image, visible),
+    { x: 400, y: 200, width: 200, height: 100 });
+});
+
 test('only an intentional image-enabled clipboard read without text can open a local preview', async () => {
   const { addClipboardPreview } = await import('../src/main/reading-image-input.js');
   const { normalizeCaptureIngressEvent } = await import('../src/main/capture-ingress-registry.js');

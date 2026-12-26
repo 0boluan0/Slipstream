@@ -15,7 +15,7 @@ let lookupScrollOrigin = null;
 let lookupRequest = 0;
 let lookupReveal = null;
 let comparisonPosition = null;
-const comparison = window.createReadingComparison(questions.markOriginal);
+const comparison = window.createReadingComparison(window.markReadingRange);
 let lastFit = '';
 let fitFrame = 0;
 let copyTimer;
@@ -169,6 +169,14 @@ function setMode(next, focus = false) {
 function imageMath(segment) {
   return Boolean(state.imageReading && segment && !segment.code && window.readingMath.needsMathReview(segment.source));
 }
+
+// A single short answer fits above its actions. Long sources, large type
+// and narrow cards need actions near the top. Reorder only in CSS so a
+// live source selection and the keyboard focus survive layout changes.
+new ResizeObserver(([entry]) => {
+  const height = entry.contentRect.height;
+  if (height) entry.target.toggleAttribute('data-brief', height <= 158);
+}).observe(byId('translation'));
 
 function createSegment(segment) {
   const section = document.createElement('section');
@@ -439,7 +447,10 @@ function fitReading() {
   const area = byId('scroll-area');
   const end = byId('reading-content').getBoundingClientRect().bottom;
   const content = end - area.getBoundingClientRect().top + area.scrollTop + parseFloat(getComputedStyle(area).paddingBottom);
-  act('fit', { revision: state.revision, height: Math.ceil(window.innerHeight - area.clientHeight + content) });
+  // At short heights the entire document can scroll. Measure the complete
+  // frame when expanding again, including controls below the first screen.
+  const frame = Math.max(window.innerHeight, document.body.offsetHeight) - area.clientHeight;
+  act('fit', { revision: state.revision, height: Math.ceil(frame + content) });
 }
 
 function showReadingStatus() {
@@ -871,13 +882,13 @@ function questionKey(event) {
   byId('ask-selection').click();
 }
 document.addEventListener('keydown', (event) => {
-  if (event.isComposing || event.defaultPrevented || byId('crop-dialog').open) return;
+  if (event.isComposing || event.keyCode === 229 || event.defaultPrevented || byId('crop-dialog').open) return;
+  if (window.readingReferences.handleKey(event)) { event.preventDefault(); return; }
   if (event.key === 'Enter') return questionKey(event);
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'w') { event.preventDefault(); act('close'); }
   else if (event.key === 'Escape') {
     event.preventDefault();
     if (byId('processing-info').open) byId('processing-info').open = false;
-    else if (window.readingReferences.isEditing()) window.readingReferences.closeEditor();
     else if (!byId('selection-bar').hidden) clearSelection();
     else if (state?.lookup || state?.lookupNotice) dismissLookup();
     else if (!formulaViewer.escape()) act('close');

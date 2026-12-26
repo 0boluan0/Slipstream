@@ -85,6 +85,7 @@ import {
   radioGroupTargetIndex,
 } from '../utils/radioGroupNavigation.mjs';
 import { preferredScrollBehavior } from '../utils/motionPreference.mjs?workspace=settings';
+import SettingsNavigation from './SettingsNavigation';
 import settingsPanelStylesheetUrl from './SettingsPanel.css?url&no-inline';
 import {
   getSettingsStylesheetAttempt,
@@ -153,7 +154,7 @@ const VERIFICATION_OPTIONS = [
 ];
 
 const CONNECTION_RESULT_COPY = Object.freeze({
-  ok: ['服务与模型验证通过', '当前模型已完成示例翻译和术语解释。可以查看下方实际返回的内容，再启用专业阅读。'],
+  ok: ['服务与模型验证通过', '先看看这段示例和解释，再决定是否启用。'],
   unsupported: ['无法确认', '这个自定义服务没有提供可识别的模型列表接口；未发送任何原文。'],
   'missing-credentials': ['缺少凭据', '请先保存当前服务所需的 API Key。'],
   'invalid-config': ['配置无效', '请检查服务、模型 ID 和服务地址后重试。'],
@@ -185,7 +186,7 @@ function getConnectionResultCopy(code, backend, fullAnalysisEnabled = false) {
     if (code === 'generation-failed') return ['本机试读未完成', '请检查本机阅读包，释放一些内存后重试。'];
   }
   if (code === 'ok' && fullAnalysisEnabled) {
-    return ['服务与模型验证通过', '服务与当前模型已通过测试；当前配置已可用，可以继续使用专业阅读。'];
+    return ['服务与模型验证通过', '当前配置已可用。你可以对照原图检查翻译和解释。'];
   }
   if (backend === LLM_BACKENDS.OLLAMA && code === 'unreachable') {
     return ['没有连接到本机 Ollama', '没有发送任何原文。下面按顺序检查安装、服务和当前模型。'];
@@ -303,7 +304,7 @@ function ReadingSampleText({ value }) {
   let cursor = 0;
   for (const range of readingMath.mathRanges(value)) {
     pieces.push(value.slice(cursor, range.start));
-    pieces.push(<span key={range.start} dangerouslySetInnerHTML={{ __html: katex.renderToString(range.tex, {
+    pieces.push(<span className="trial-formula" key={range.start} dangerouslySetInnerHTML={{ __html: katex.renderToString(range.tex, {
       displayMode: range.display, throwOnError: false, trust: false,
       strict: 'ignore', maxExpand: 500, maxSize: 10, output: 'htmlAndMathml',
     }) }} />);
@@ -441,6 +442,8 @@ export default function SettingsPanel({
   ] : LOCAL_BACKEND_OPTIONS;
   const currentBackendLocation = analysisLocationForSettings(settings);
   const isGuidedSetup = settings.setupMode === SETUP_MODES.UNCONFIGURED;
+  const readerPreferences = !isGuidedSetup && !legacyWorkspace;
+  const captureEnabled = settings.setupMode === SETUP_MODES.FULL && settings.screenshotReadingMode === 'image';
   const hasSelectedFullAnalysisBackend = Boolean(analysisLocation)
     && (
       currentBackendLocation === analysisLocation
@@ -477,7 +480,7 @@ export default function SettingsPanel({
     : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL_LOOPBACK
       ? '只会连接本机回环地址；兼容服务仍可能按自己的配置联网、留存或产生费用，通常需要 10–60 秒。'
       : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL
-        ? '只会连接这台 Mac 上的 Ollama，不会产生在线模型调用费用，通常需要 10–60 秒。'
+        ? '只会连接本机上的 Ollama，不会产生在线模型调用费用，通常需要 10–60 秒。'
         : '处理位置尚未确认；请先保存与所选路径一致的服务地址。';
   const providerConnectionExitWaitCopy = onDevice ? '试读正在本机运行。可以等它完成，也可以停止后离开。' : currentProcessingLocation === PROCESSING_LOCATIONS.ONLINE
     ? '继续等待可保留这次结果；停止后再离开可避免请求失去去向。在线服务可能产生少量调用费用。'
@@ -708,7 +711,10 @@ export default function SettingsPanel({
     return () => {
       supportDiagnosticsRequestRef.current += 1;
     };
-  }, [isGuidedSetup, loadSupportDiagnostics, showSetupSupport]);
+  }, [
+    isGuidedSetup, loadSupportDiagnostics, showSetupSupport,
+    settings.activeBackend, settings.activeModel, settings.setupMode, currentProcessingLocation,
+  ]);
 
   const handleCopyDiagnostics = useCallback(async () => {
     const summaryText = supportDiagnostics.data?.summaryText;
@@ -1809,9 +1815,9 @@ export default function SettingsPanel({
   };
 
   const sectionTitleStyle = {
-    fontSize: 11,
+    fontSize: legacyWorkspace ? 11 : 14,
     fontWeight: 700,
-    color: 'var(--text-tertiary)',
+    color: legacyWorkspace ? 'var(--text-tertiary)' : 'var(--text-primary)',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
     marginBottom: 8,
@@ -1858,15 +1864,22 @@ export default function SettingsPanel({
 
   return (
     <main className="settings-panel"
+      data-reader={legacyWorkspace ? undefined : true}
       ref={settingsPanelRef}
       style={containerStyle}
       aria-labelledby="settings-title"
     >
       {/* Header — drag region */}
       <div className="settings-panel__header">
-        <h1 id="settings-title">
-          {isGuidedSetup ? '配置专业阅读' : '设置'}
-        </h1>
+        <div className="settings-brand">
+          {!legacyWorkspace && <span aria-hidden="true" className="stream-mark" />}
+          <h1 id="settings-title">
+            {isGuidedSetup ? '配置专业阅读' : '设置'}
+          </h1>
+        </div>
+        {readerPreferences && (
+          <SettingsNavigation panelRef={settingsPanelRef} openPreferences={setShowSecondarySettings} />
+        )}
         <button
           ref={settingsReturnButtonRef}
           className="settings-return-button"
@@ -1958,7 +1971,7 @@ export default function SettingsPanel({
           <div className="settings-step-heading">
             <span>1</span>
             <div>
-              <h2 id="analysis-location-title">选择阅读服务</h2>
+              <h2 id="analysis-location-title" tabIndex={readerPreferences ? -1 : undefined}>选择阅读服务</h2>
               <p>{settings.localReaderSupported ? '可以完全在这台 Mac 上阅读，也可以使用已有的在线服务。' : '选择一个支持图片的模型，用来翻译和解释。'}</p>
             </div>
           </div>
@@ -1993,7 +2006,7 @@ export default function SettingsPanel({
             >
               <HardDrives size={24} weight={analysisLocation === ANALYSIS_LOCATIONS.LOCAL ? 'fill' : 'regular'} />
               <span>
-                <strong>使用这台 Mac 上的模型</strong>
+                <strong>{platform === 'win32' ? '使用本机模型' : '使用这台 Mac 上的模型'}</strong>
                 <small>{settings.localReaderSupported
                   ? settings.hasLocalReader ? '本机阅读包已安装，可以直接试读。' : '下载约 3 GB，即可离线阅读。也可选 Ollama。'
                   : '需要先自行安装 Ollama 和模型，也可使用本机的兼容服务。'}</small>
@@ -2011,7 +2024,7 @@ export default function SettingsPanel({
               <div className="settings-step-heading settings-step-heading--compact">
                 {!onDevice && <span>2</span>}
                 <div>
-                  <h2 id="local-provider-title">选择这台 Mac 上的服务</h2>
+                  <h2 id="local-provider-title">{platform === 'win32' ? '选择本机服务' : '选择这台 Mac 上的服务'}</h2>
                   <p>本机阅读和 Ollama 在电脑上运行。其他兼容服务可能会按配置联网。</p>
                 </div>
               </div>
@@ -2104,99 +2117,6 @@ export default function SettingsPanel({
             </div>
           </section>
         )}
-
-        <details
-          className="translation-fallback"
-          open={showTranslationFallback}
-          onToggle={(event) => setShowTranslationFallback(event.currentTarget.open)}
-        >
-          <summary><Translate size={17} />暂时只需要基础翻译</summary>
-          <div>
-            <p>
-              无需配置，但后续主动提交的原文会发送给 Google / MyMemory，并且只生成翻译。当前原文和上一份结果不会被清除。
-            </p>
-            {!isBasicTranslationSelection && (
-              <div className="translation-fallback__decision">
-                {credentialExit.hasSavedCredential ? (
-                  <div className="translation-fallback__credential" role="note">
-                    <ShieldCheck size={18} weight="fill" aria-hidden="true" />
-                    <span>
-                      <strong>{credentialExit.credentialLabel} 仍安全保存在这台 Mac</strong>
-                      <small>
-                        改用基础翻译不会自动删除它；保留后不会把凭据发送给 Google / MyMemory，以后切回 {credentialExit.providerLabel} 时可以继续使用。
-                      </small>
-                    </span>
-                  </div>
-                ) : (
-                  <p className="translation-fallback__credential-empty">
-                    当前没有需要删除的在线凭据；切换只会改变后续处理方式。
-                  </p>
-                )}
-
-                <div className="translation-fallback__actions">
-                  <button
-                    type="button"
-                    className="translation-fallback__keep"
-                    onClick={(event) => requestTranslationFallback(false, event.currentTarget)}
-                    disabled={translationFallbackStatus === 'saving' || settingsSaving || confirmCredentialRemoval}
-                    aria-busy={translationFallbackStatus === 'saving'}
-                  >
-                    {translationFallbackStatus === 'saving' && translationFallbackChoice === 'keep'
-                      ? '正在保留并切换…'
-                      : credentialExit.hasSavedCredential
-                        ? `保留 ${credentialExit.providerLabel} 凭据并改用`
-                        : '确认改用基础翻译'}
-                  </button>
-                  {credentialExit.hasSavedCredential && (
-                    <button
-                      ref={translationFallbackRemoveRef}
-                      type="button"
-                      className="translation-fallback__remove"
-                      onClick={() => setConfirmCredentialRemoval(true)}
-                      disabled={translationFallbackStatus === 'saving' || settingsSaving || confirmCredentialRemoval}
-                      aria-haspopup="dialog"
-                      aria-expanded={confirmCredentialRemoval}
-                      aria-controls={confirmCredentialRemoval
-                        ? 'translation-fallback-credential-removal-dialog'
-                        : undefined}
-                    >
-                      删除 {credentialExit.providerLabel} 凭据并改用
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-            {isBasicTranslationSelection && settings.setupMode !== SETUP_MODES.TRANSLATION_ONLY && (
-              <button
-                type="button"
-                className="translation-only-confirm-button"
-                onClick={(event) => requestTranslationFallback(
-                  translationFallbackChoice === 'remove',
-                  event.currentTarget,
-                )}
-                disabled={translationFallbackStatus === 'saving' || settingsSaving}
-              >
-                {translationFallbackStatus === 'saving' ? '正在完成切换…' : '继续完成基础翻译切换'}
-              </button>
-            )}
-            {translationFallbackError && (
-              <div className="translation-fallback__error" role="alert">
-                <WarningCircle size={17} weight="fill" aria-hidden="true" />
-                <span>{translationFallbackError}</span>
-                <button
-                  type="button"
-                  onClick={(event) => requestTranslationFallback(
-                    translationFallbackChoice === 'remove',
-                    event.currentTarget,
-                  )}
-                  disabled={translationFallbackStatus === 'saving' || settingsSaving}
-                >
-                  {translationFallbackStatus === 'saving' ? '正在重试…' : '重试完成切换'}
-                </button>
-              </div>
-            )}
-          </div>
-        </details>
 
         {/* API Key section — hidden for free_translate */}
         {hasSelectedFullAnalysisBackend && (
@@ -2308,181 +2228,190 @@ export default function SettingsPanel({
             />
             </>}
 
-            <div className="settings-step-heading settings-step-heading--compact settings-step-heading--follow">
-              <span>{testStepNumber}</span>
-              <div><h2>{onDevice ? '在本机试读' : '试读，看看效果'}</h2></div>
-            </div>
-            <div className="provider-connection-card">
-              <strong style={{ display: 'block', marginBottom: 3 }}>
-                {hasCurrentSuccessfulConnectionTest ? '试读已完成' : isTestingConnection ? '正在核对图片、翻译和解释' : hasUnsavedConnectionDraft
-                  ? '填好了就可以试读'
-                  : builtInReader ? '已安装 Qwen3-VL 4B'
-                  : isCurrentConnectionReady
-                  ? settings.setupMode === SETUP_MODES.FULL
-                    ? '连接信息已保存，可重新验证'
-                    : '已保存，还没有试读'
-                  : `先${connectionStepTitle(settings.activeBackend)}`}
-              </strong>
-              <p>
-                {hasUnsavedConnectionDraft
-                  ? '点“保存并试读”会先保存你刚填写的内容，再用当前模型试读一段含公式的自拟数学文字，并解释其中的 eigenvector（特征向量）。'
-                  : builtInReader ? '试读内置教材图片，看看模型能否读出公式、翻译文字并解释选词。'
-                  : isCurrentConnectionReady
-                  ? settings.setupMode === SETUP_MODES.FULL
-                    ? '重新验证会检查当前连接与模型能力，不会改变已经启用的功能模式。'
-                    : '用当前模型试读一段含公式的自拟数学文字，再解释其中的 eigenvector（特征向量）。完成后可以直接查看效果。'
-                  : onDevice ? '安装阅读包后就可以试读。' : '填好上方信息后，就可以试读。'}
-              </p>
-              <small className="provider-connection-privacy">
-                {onDevice ? '选区留在这台 Mac 上。首次试读大约需要半分钟。' : <>
-                {platform === 'darwin' || platform === 'win32' ? '只发送内置试读图片，再解释其中的 eigenvector（特征向量）。' : '只发送内置英文段落，再解释其中的 eigenvector（特征向量）。'}
-                {currentProcessingLocation === PROCESSING_LOCATIONS.ONLINE && '试读使用你选择的服务和 API Key。'}{providerConnectionTestRiskCopy}
-                </>}
-              </small>
-              <button
-                type="button"
-                className="provider-connection-test-button"
-                ref={connectionTestButtonRef}
-                disabled={
-                  Boolean(saveThenTest) ||
-                  settingsSaving ||
-                  isCancellingConnection ||
-                  isTestingConnection ||
-                  (!hasUnsavedConnectionDraft && (!isCurrentConnectionReady || credentialUpdateRequired))
-                }
-                onClick={hasUnsavedConnectionDraft ? handleSaveAndTest : handleConnectionTest}
-                aria-busy={Boolean(saveThenTest) || isTestingConnection}
-              >
-                {saveThenTest
-                  ? '正在保存…'
-                  : settingsSaving
-                  ? '正在保存设置…'
-                  : hasUnsavedConnectionDraft
-                  ? '保存并试读'
-                  : credentialUpdateRequired
-                    ? '请先更新并保存 API Key'
-                  : isCancellingConnection
-                    ? '正在停止验证…'
-                  : isTestingConnection
-                    ? '正在试读…'
-                    : connectionTest.status === 'failed' || connectionTest.status === 'inconclusive'
-                      ? '重新试读'
-                      : settings.setupMode === SETUP_MODES.FULL
-                        ? '重新试读'
-                        : onDevice ? '开始本机试读' : '试读一张图片'}
-              </button>
-              {isTestingConnection && (
-                <>
-                  <div className="provider-connection-progress">
-                    <CircleNotch size={17} weight="bold" aria-hidden="true" />
-                    <span role="status" aria-live="polite">
-                      <strong>{isCancellingConnection ? '正在停止试读' : '正在试读…'}</strong>
-                      <small>
-                        {isCancellingConnection
-                          ? '确认模型请求已经结束前，会保留当前设置与进度。'
-                          : onDevice ? '正在本机读取教材图片、翻译并解释选词。' : '把下面的内置图片交给当前服务，再请它解释一个词。完成后你能看到实际结果。'}
-                      </small>
-                    </span>
-                    <button
-                      type="button"
-                      className="provider-connection-cancel-button"
-                      onClick={handleCancelConnectionTest}
-                      disabled={isCancellingConnection}
-                      aria-busy={isCancellingConnection}
-                    >
-                      {isCancellingConnection ? '正在停止…' : connectionCancelNotice ? '重试停止' : '取消测试'}
-                    </button>
-                  </div>
-                  {connectionCancelNotice && (
-                    <p className="provider-connection-cancel-notice" role="alert">
-                      <WarningCircle size={15} weight="fill" aria-hidden="true" />
-                      <span>{connectionCancelNotice}</span>
-                    </p>
-                  )}
-                </>
-              )}
-              {connectionTest.status !== 'idle' && connectionTest.status !== 'testing' && (
-                <div
-                  ref={connectionResultRef}
-                  className="provider-connection-result"
-                  data-status={connectionTest.status}
-                  role="region"
-                  aria-label={`${connectionResultCopy[0]}：${connectionResultCopy[1]}`}
-                  tabIndex={-1}
-                >
-                  <div className="provider-connection-result-summary" role="status" aria-live="polite">
-                    <strong>{connectionResultCopy[0]}</strong>
-                    <span>{connectionResultCopy[1]}</span>
-                  </div>
-                  {connectionTest.code === 'ok' && connectionTest.sample && (
-                    <section className="reading-setup-sample" aria-label="当前模型试读结果">
-                      <details>
-                        <summary>查看试读图片</summary>
-                        <img src={readingSetupImage} alt="自拟数学试读：非零向量 v 满足 Av = λv；例子 Av = 2v 中的特征值是 2。" style={{ width: '100%', display: 'block', marginTop: 8 }} />
-                      </details>
-                      <h3>中文译文</h3>
-                      <ReadingSampleText value={connectionTest.sample.translation} />
-                      <h3>术语解释 · {readingSetup.READING_SETUP_SELECTION}</h3>
-                      <ReadingSampleText value={connectionTest.sample.meaning} />
-                      {connectionTest.sample.note && <ReadingSampleText value={`在本段中：${connectionTest.sample.note}`} />}
-                      <small>以上是当前模型的实际输出。本次试读确认服务可用，具体内容仍需结合原文判断。</small>
-                    </section>
-                  )}
-                  {connectionTest.code !== 'ok' && (
-                    <ConnectionRecovery
-                      code={connectionTest.code}
-                      backend={settings.activeBackend}
-                      model={settings.activeModel}
-                      notice={recoveryNotice}
-                      onAction={handleRecoveryAction}
-                      clipboardWritePending={clipboardWritePending}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="settings-step-heading settings-step-heading--compact settings-step-heading--follow">
-              <span>{enableStepNumber}</span>
-              <div><h2>启用专业阅读</h2></div>
-            </div>
-            <div style={{ padding: '11px 12px', marginBottom: 12, borderRadius: 9, background: 'var(--accent-light)', color: 'var(--accent-ink)', fontSize: 11, lineHeight: 1.5 }}>
-              <strong style={{ display: 'block', marginBottom: 3 }}>
-                {settings.setupMode === SETUP_MODES.FULL && settings.screenshotReadingMode === 'image'
-                  ? '截图阅读已启用' : hasCurrentSuccessfulConnectionTest ? '可以开始阅读了' : '试读成功后，就可以开始截图阅读'}
-              </strong>
-              {settings.setupMode === SETUP_MODES.FULL && settings.screenshotReadingMode === 'image'
-                ? '按截图快捷键，拖框选中英文，松开鼠标就能阅读中文。'
-                : onDevice ? '图片、文字和追问留在本机。无需 API Key，也没有在线调用费用。'
-                : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL ? '图片和文字由这台 Mac 上的 Ollama 处理。'
-                : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL_LOOPBACK ? '图片和文字会交给本机兼容服务。该服务可能联网或计费。'
-                : '启用后，你主动框选的图片和文字会发送给当前服务，费用由你的 API 账户承担。'}
-              {(settings.setupMode !== SETUP_MODES.FULL || (platform === 'darwin' && settings.screenshotReadingMode !== 'image')) && (
+            {(!onDevice || builtInReader) && <>
+              <div className="settings-step-heading settings-step-heading--compact settings-step-heading--follow">
+                <span>{testStepNumber}</span>
+                <div><h2>{onDevice ? '在本机试读' : '试读，看看效果'}</h2></div>
+              </div>
+              <div className="provider-connection-card">
+                <strong style={{ display: 'block', marginBottom: 3 }}>
+                  {hasCurrentSuccessfulConnectionTest ? '试读已完成' : isTestingConnection ? '正在核对图片、翻译和解释' : hasUnsavedConnectionDraft
+                    ? '填好了就可以试读'
+                    : builtInReader ? '已安装 Qwen3-VL 4B'
+                    : isCurrentConnectionReady
+                    ? settings.setupMode === SETUP_MODES.FULL
+                      ? '连接信息已保存，可重新验证'
+                      : '已保存，还没有试读'
+                    : `先${connectionStepTitle(settings.activeBackend)}`}
+                </strong>
+                <p>
+                  {hasUnsavedConnectionDraft
+                    ? '点“保存并试读”会先保存你刚填写的内容，再用当前模型试读一段含公式的自拟数学文字，并解释其中的 eigenvector（特征向量）。'
+                    : builtInReader ? '用内置教材图片试读公式和文字，看看译文和选词解释。'
+                    : isCurrentConnectionReady
+                    ? settings.setupMode === SETUP_MODES.FULL
+                      ? '重新验证会检查当前连接与模型能力，不会改变已经启用的功能模式。'
+                      : '用当前模型试读一段含公式的自拟数学文字，再解释其中的 eigenvector（特征向量）。完成后可以直接查看效果。'
+                    : '填好上方信息后，就可以试读。'}
+                </p>
+                <small className="provider-connection-privacy">
+                  {onDevice ? '图片留在本机。首次约需半分钟，试读后再决定是否启用。' : <>
+                  {platform === 'darwin' || platform === 'win32' ? '只发送内置试读图片，再解释其中的 eigenvector（特征向量）。' : '只发送内置英文段落，再解释其中的 eigenvector（特征向量）。'}
+                  {currentProcessingLocation === PROCESSING_LOCATIONS.ONLINE && '试读使用你选择的服务和 API Key。'}{providerConnectionTestRiskCopy}
+                  </>}
+                </small>
                 <button
                   type="button"
-                  className="full-analysis-enable-button"
+                  className="provider-connection-test-button"
+                  ref={connectionTestButtonRef}
                   disabled={
-                    !isCurrentConnectionReady ||
-                    hasUnsavedConnectionDraft ||
+                    Boolean(saveThenTest) ||
                     settingsSaving ||
-                    !hasCurrentSuccessfulConnectionTest
+                    isCancellingConnection ||
+                    isTestingConnection ||
+                    (!hasUnsavedConnectionDraft && (!isCurrentConnectionReady || credentialUpdateRequired))
                   }
-                  onClick={(event) => requestDraftExitIntent({
-                    kind: 'activate-mode',
-                    value: SETUP_MODES.FULL,
-                  }, event.currentTarget)}
-                  style={{ display: 'block', width: '100%', marginTop: 9, padding: '8px 10px', border: 'none', borderRadius: 8, background: 'var(--accent-fill)', color: 'var(--on-solid)', cursor: hasCurrentSuccessfulConnectionTest ? 'pointer' : 'not-allowed', opacity: hasCurrentSuccessfulConnectionTest ? 1 : 0.48, fontSize: 11, fontWeight: 700 }}
+                  onClick={hasUnsavedConnectionDraft ? handleSaveAndTest : handleConnectionTest}
+                  aria-busy={Boolean(saveThenTest) || isTestingConnection}
                 >
-                  {hasCurrentSuccessfulConnectionTest ? '启用截图阅读' : '请先点上面的试读'}
+                  {saveThenTest
+                    ? '正在保存…'
+                    : settingsSaving
+                    ? '正在保存设置…'
+                    : hasUnsavedConnectionDraft
+                    ? '保存并试读'
+                    : credentialUpdateRequired
+                      ? '请先更新并保存 API Key'
+                    : isCancellingConnection
+                      ? '正在停止验证…'
+                    : isTestingConnection
+                      ? '正在试读…'
+                      : connectionTest.status === 'failed' || connectionTest.status === 'inconclusive'
+                        ? '重新试读'
+                        : settings.setupMode === SETUP_MODES.FULL
+                          ? '重新试读'
+                          : onDevice ? '开始本机试读' : '试读一张图片'}
                 </button>
+                {isTestingConnection && (
+                  <>
+                    <div className="provider-connection-progress">
+                      <CircleNotch size={17} weight="bold" aria-hidden="true" />
+                      <span role="status" aria-live="polite">
+                        <strong>{isCancellingConnection ? '正在停止试读' : '正在试读…'}</strong>
+                        <small>
+                          {isCancellingConnection
+                            ? '确认模型请求已经结束前，会保留当前设置与进度。'
+                            : onDevice ? '正在本机读取教材图片、翻译并解释选词。' : '把下面的内置图片交给当前服务，再请它解释一个词。完成后你能看到实际结果。'}
+                        </small>
+                      </span>
+                      <button
+                        type="button"
+                        className="provider-connection-cancel-button"
+                        onClick={handleCancelConnectionTest}
+                        disabled={isCancellingConnection}
+                        aria-busy={isCancellingConnection}
+                      >
+                        {isCancellingConnection ? '正在停止…' : connectionCancelNotice ? '重试停止' : '取消测试'}
+                      </button>
+                    </div>
+                    {connectionCancelNotice && (
+                      <p className="provider-connection-cancel-notice" role="alert">
+                        <WarningCircle size={15} weight="fill" aria-hidden="true" />
+                        <span>{connectionCancelNotice}</span>
+                      </p>
+                    )}
+                  </>
+                )}
+                {connectionTest.status !== 'idle' && connectionTest.status !== 'testing' && (
+                  <div
+                    ref={connectionResultRef}
+                    className="provider-connection-result"
+                    data-status={connectionTest.status}
+                    role="region"
+                    aria-label={`${connectionResultCopy[0]}：${connectionResultCopy[1]}`}
+                    tabIndex={-1}
+                  >
+                    <div className="provider-connection-result-summary" role="status" aria-live="polite">
+                      <strong>
+                        {!legacyWorkspace && connectionTest.code === 'ok' && (
+                          <CheckCircle size={17} weight="fill" aria-hidden="true" />
+                        )}
+                        {connectionResultCopy[0]}
+                      </strong>
+                      <span>{connectionResultCopy[1]}</span>
+                    </div>
+                    {connectionTest.code === 'ok' && connectionTest.sample && (
+                      <section className="reading-setup-sample" aria-label="当前模型试读结果">
+                        <details>
+                          <summary>查看试读图片</summary>
+                          <img src={readingSetupImage} alt="自拟数学试读：非零向量 v 满足 Av = λv；例子 Av = 2v 中的特征值是 2。" style={{ width: '100%', display: 'block', marginTop: 8 }} />
+                        </details>
+                        <h3>中文译文</h3>
+                        <ReadingSampleText value={connectionTest.sample.translation} />
+                        <h3>术语解释 · {readingSetup.READING_SETUP_SELECTION}</h3>
+                        <ReadingSampleText value={connectionTest.sample.meaning} />
+                        {connectionTest.sample.note && <ReadingSampleText value={`在本段中：${connectionTest.sample.note}`} />}
+                        <small>以上内容由当前模型生成。请对照原文核对公式、数字和条件。</small>
+                      </section>
+                    )}
+                    {connectionTest.code !== 'ok' && (
+                      <ConnectionRecovery
+                        code={connectionTest.code}
+                        backend={settings.activeBackend}
+                        model={settings.activeModel}
+                        notice={recoveryNotice}
+                        onAction={handleRecoveryAction}
+                        clipboardWritePending={clipboardWritePending}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {(!readerPreferences || !captureEnabled) && (!isGuidedSetup || hasCurrentSuccessfulConnectionTest || legacyWorkspace) && (
+                <div className="settings-step-heading settings-step-heading--compact settings-step-heading--follow">
+                  <span>{enableStepNumber}</span>
+                  <div><h2>启用专业阅读</h2></div>
+                </div>
               )}
-              {isCurrentConnectionReady && (
-                <small style={{ display: 'block', marginTop: 7, color: 'var(--text-secondary)', fontSize: 11, lineHeight: 1.5 }}>
-                  {onDevice ? '本机模型也会读错。涉及公式、数字和条件时，可以随时展开原文核对。'
-                    : '服务不可用时会提示重试。不会自动切换到基础翻译。'}
-                </small>
-              )}
-            </div>
+              <div className="settings-capture-status" hidden={!legacyWorkspace && isGuidedSetup && !hasCurrentSuccessfulConnectionTest} style={{ padding: '11px 12px', marginBottom: 12, borderRadius: 9, background: 'var(--accent-light)', color: 'var(--accent-ink)', fontSize: 11, lineHeight: 1.5 }}>
+                <strong style={{ display: 'block', marginBottom: 3 }}>
+                  {captureEnabled
+                    ? '截图阅读已启用' : hasCurrentSuccessfulConnectionTest ? '可以开始阅读了' : '试读成功后，就可以开始截图阅读'}
+                </strong>
+                {captureEnabled
+                  ? '按截图快捷键，拖框选中英文，松开鼠标就能阅读中文。'
+                  : onDevice ? '图片、文字和追问留在本机。无需 API Key，也没有在线调用费用。'
+                  : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL ? '图片和文字由本机上的 Ollama 处理。'
+                  : currentProcessingLocation === PROCESSING_LOCATIONS.LOCAL_LOOPBACK ? '图片和文字会交给本机兼容服务。该服务可能联网或计费。'
+                  : '启用后，你主动框选的图片和文字会发送给当前服务，费用由你的 API 账户承担。'}
+                {(settings.setupMode !== SETUP_MODES.FULL || (platform === 'darwin' && settings.screenshotReadingMode !== 'image')) && (
+                  <button
+                    type="button"
+                    className="full-analysis-enable-button"
+                    disabled={
+                      !isCurrentConnectionReady ||
+                      hasUnsavedConnectionDraft ||
+                      settingsSaving ||
+                      !hasCurrentSuccessfulConnectionTest
+                    }
+                    onClick={(event) => requestDraftExitIntent({
+                      kind: 'activate-mode',
+                      value: SETUP_MODES.FULL,
+                    }, event.currentTarget)}
+                    style={{ display: 'block', width: '100%', marginTop: 9, padding: '8px 10px', border: 'none', borderRadius: 8, background: 'var(--accent-fill)', color: 'var(--on-solid)', cursor: hasCurrentSuccessfulConnectionTest ? 'pointer' : 'not-allowed', opacity: hasCurrentSuccessfulConnectionTest ? 1 : 0.48, fontSize: 11, fontWeight: 700 }}
+                  >
+                    {hasCurrentSuccessfulConnectionTest ? '启用截图阅读' : '请先点上面的试读'}
+                  </button>
+                )}
+                {isCurrentConnectionReady && (
+                  <small style={{ display: 'block', marginTop: 7, color: 'var(--text-secondary)', fontSize: 11, lineHeight: 1.5 }}>
+                    {onDevice ? '本机模型也会读错。涉及公式、数字和条件时，可以随时展开原文核对。'
+                      : '服务不可用时会提示重试。不会自动切换到基础翻译。'}
+                  </small>
+                )}
+              </div>
+            </>}
           </>
         )}
 
@@ -2522,18 +2451,116 @@ export default function SettingsPanel({
         )}
 
         <details
+          className="translation-fallback"
+          open={showTranslationFallback}
+          onToggle={(event) => setShowTranslationFallback(event.currentTarget.open)}
+        >
+          <summary><Translate size={17} />暂时只需要基础翻译</summary>
+          <div>
+            <p>
+              无需配置，但后续主动提交的原文会发送给 Google / MyMemory，并且只生成翻译。当前原文和上一份结果不会被清除。
+            </p>
+            {!isBasicTranslationSelection && (
+              <div className="translation-fallback__decision">
+                {credentialExit.hasSavedCredential ? (
+                  <div className="translation-fallback__credential" role="note">
+                    <ShieldCheck size={18} weight="fill" aria-hidden="true" />
+                    <span>
+                      <strong>{credentialExit.credentialLabel} 仍安全保存在这台 Mac</strong>
+                      <small>
+                        改用基础翻译不会自动删除它；保留后不会把凭据发送给 Google / MyMemory，以后切回 {credentialExit.providerLabel} 时可以继续使用。
+                      </small>
+                    </span>
+                  </div>
+                ) : (
+                  <p className="translation-fallback__credential-empty">
+                    当前没有需要删除的在线凭据；切换只会改变后续处理方式。
+                  </p>
+                )}
+
+                <div className="translation-fallback__actions">
+                  <button
+                    type="button"
+                    className="translation-fallback__keep"
+                    onClick={(event) => requestTranslationFallback(false, event.currentTarget)}
+                    disabled={translationFallbackStatus === 'saving' || settingsSaving || confirmCredentialRemoval}
+                    aria-busy={translationFallbackStatus === 'saving'}
+                  >
+                    {translationFallbackStatus === 'saving' && translationFallbackChoice === 'keep'
+                      ? '正在保留并切换…'
+                      : credentialExit.hasSavedCredential
+                        ? `保留 ${credentialExit.providerLabel} 凭据并改用`
+                        : '确认改用基础翻译'}
+                  </button>
+                  {credentialExit.hasSavedCredential && (
+                    <button
+                      ref={translationFallbackRemoveRef}
+                      type="button"
+                      className="translation-fallback__remove"
+                      onClick={() => setConfirmCredentialRemoval(true)}
+                      disabled={translationFallbackStatus === 'saving' || settingsSaving || confirmCredentialRemoval}
+                      aria-haspopup="dialog"
+                      aria-expanded={confirmCredentialRemoval}
+                      aria-controls={confirmCredentialRemoval
+                        ? 'translation-fallback-credential-removal-dialog'
+                        : undefined}
+                    >
+                      删除 {credentialExit.providerLabel} 凭据并改用
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            {isBasicTranslationSelection && settings.setupMode !== SETUP_MODES.TRANSLATION_ONLY && (
+              <button
+                type="button"
+                className="translation-only-confirm-button"
+                onClick={(event) => requestTranslationFallback(
+                  translationFallbackChoice === 'remove',
+                  event.currentTarget,
+                )}
+                disabled={translationFallbackStatus === 'saving' || settingsSaving}
+              >
+                {translationFallbackStatus === 'saving' ? '正在完成切换…' : '继续完成基础翻译切换'}
+              </button>
+            )}
+            {translationFallbackError && (
+              <div className="translation-fallback__error" role="alert">
+                <WarningCircle size={17} weight="fill" aria-hidden="true" />
+                <span>{translationFallbackError}</span>
+                <button
+                  type="button"
+                  onClick={(event) => requestTranslationFallback(
+                    translationFallbackChoice === 'remove',
+                    event.currentTarget,
+                  )}
+                  disabled={translationFallbackStatus === 'saving' || settingsSaving}
+                >
+                  {translationFallbackStatus === 'saving' ? '正在重试…' : '重试完成切换'}
+                </button>
+              </div>
+            )}
+          </div>
+        </details>
+
+        <details
           className="secondary-settings"
           open={showSecondarySettings}
           onToggle={(event) => setShowSecondarySettings(event.currentTarget.open)}
         >
-          <summary className="secondary-settings__summary">
+          <summary id="preferences-title" className="secondary-settings__summary">
             {settings.setupMode === SETUP_MODES.UNCONFIGURED
               ? '其他设置 · 可以稍后调整'
               : '隐私、行为与快捷键'}
           </summary>
           <div className="secondary-settings__content">
             {/* Language hint */}
-            <LanguageToggle />
+            {legacyWorkspace ? <LanguageToggle /> : (
+              <div className="settings-language">
+                <span>原文与译文</span>
+                <strong>英文 → 中文</strong>
+              </div>
+            )}
 
             {legacyWorkspace && <details className="secondary-settings__advanced">
               <summary className="secondary-settings__advanced-summary">
@@ -2554,21 +2581,21 @@ export default function SettingsPanel({
             </details>}
 
         {/* Behavior toggles */}
-        <div style={sectionTitleStyle}>行为</div>
+        {legacyWorkspace && <div style={sectionTitleStyle}>行为</div>}
         <div className="clipboard-monitoring-setting">
           <div className="clipboard-monitoring-setting__row">
             <span>
               <strong>登录时启动 Slipstream</strong>
               <small id="open-at-login-description">
                 {settings.openAtLoginStatus === 'unavailable'
-                  ? '当前构建不能管理 macOS 登录项；正式安装版可在这里开关。'
+                  ? (platform === 'win32' ? 'Windows 预览版暂不支持开机启动。' : '正式安装版可以在这里管理 macOS 登录项。')
                   : settings.openAtLoginStatus === 'not-found'
                     ? 'macOS 暂时无法读取登录项；可以稍后重试。'
                   : settings.openAtLogin
                     ? '登录 Mac 后会在后台启动；也可在“系统设置 → 通用 → 登录项”中关闭。'
                     : settings.openAtLoginStatus === 'requires-approval'
                     ? 'macOS 当前未允许自动启动；可在“系统设置 → 通用 → 登录项”中重新开启。'
-                    : '当前已关闭；Slipstream 不会随登录启动。'}
+                    : '已关闭。登录后可手动打开 Slipstream。'}
               </small>
             </span>
             <label className="clipboard-monitor-toggle">
@@ -2691,9 +2718,12 @@ export default function SettingsPanel({
         </div></>}
 
             <section ref={shortcutSettingsRef} className="shortcut-settings" aria-labelledby="shortcut-settings-title">
-              <div id="shortcut-settings-title" style={sectionTitleStyle}>快捷键</div>
+              <div id="shortcut-settings-title" tabIndex={readerPreferences ? -1 : undefined} style={sectionTitleStyle}>快捷键</div>
               <p id="shortcut-recorder-instructions" className="shortcut-settings__intro">
-                选择“更改”后直接按下新组合，无需输入格式。字母或数字需搭配 Command、Control 或 Option；F1–F24 可保存，但多数 Apple 键盘需同时按 Fn/Globe。
+                选择“更改”，直接按下新组合，按 Esc 取消。
+                {platform === 'win32'
+                  ? '字母或数字需搭配 Ctrl 或 Alt。'
+                  : '字母和数字需搭配 ⌘ Command、⌃ Control 或 ⌥ Option。使用 F1–F24 时，多数 Apple 键盘需同时按 Fn/Globe。'}
               </p>
 
               <div className="shortcut-setting">
@@ -2901,7 +2931,7 @@ export default function SettingsPanel({
           <header className="support-diagnostics__header">
             <span className="support-diagnostics__icon"><Desktop size={22} weight="duotone" /></span>
             <div>
-              <h2 id="support-diagnostics-title">应用状态与支持</h2>
+              <h2 id="support-diagnostics-title" tabIndex={readerPreferences ? -1 : undefined}>应用状态与支持</h2>
               <p>先在本机预览一份脱敏摘要，再由你决定是否复制给支持人员。</p>
             </div>
             {supportData && (
@@ -2937,19 +2967,24 @@ export default function SettingsPanel({
                   <small>{supportData.system.architectureLabel} · {supportData.buildKind}</small>
                 </div>
                 <div>
-                  <span>分析方式</span>
+                  <span>阅读服务</span>
                   <strong>{supportData.mode.label}</strong>
                   <small>{supportData.analysis.label}</small>
                 </div>
-                <div data-status={screenRecordingNeedsAction ? 'attention' : 'ok'}>
+                <div data-status={screenRecordingNeedsAction ? 'attention'
+                  : supportData.screenRecording.status === 'granted' ? 'ok' : undefined}>
                   <span>屏幕录制权限</span>
                   <strong>{supportData.screenRecording.label}</strong>
-                  <small>{screenRecordingNeedsAction ? '截图阅读需要授权' : '用于框选原文；选区图片会发送给当前阅读服务'}</small>
+                  <small>{screenRecordingNeedsAction ? '可先粘贴图片，或允许录屏后再框选。'
+                    : supportData.analysis.backend === 'on_device'
+                      ? '框选的图片留在这台 Mac 上。'
+                      : '只在你主动框选时取图。'}</small>
                 </div>
                 <div>
-                  <span>本机使用状态</span>
-                  <strong>{supportData.savedTermCount} 条已保存术语</strong>
-                  <small>剪贴板自动检测{supportData.clipboardMonitoring ? '已开启' : '已关闭'}</small>
+                  <span>剪贴板自动检测</span>
+                  <strong>{supportData.clipboardMonitoring ? '已开启' : '已关闭'}</strong>
+                  <small>{legacyWorkspace ? `${supportData.savedTermCount} 条已保存术语`
+                    : supportData.clipboardMonitoring ? '可在隐私设置里关闭。' : '按快捷键或手动粘贴时读取。'}</small>
                 </div>
                 <div data-status={supportShortcutNeedsAction ? 'attention' : supportShortcutsReady ? 'ok' : undefined}>
                   <span>全局快捷键</span>
@@ -2957,9 +2992,9 @@ export default function SettingsPanel({
                     {supportShortcutNeedsAction ? '需要处理' : supportShortcutsReady ? '已启用' : '尚未确认'}
                   </strong>
                   <small>
-                    剪贴板 {displayShortcutAccelerator(supportData.shortcuts.clipboard)}
+                    剪贴板 {displayShortcutAccelerator(supportData.shortcuts.clipboard, platform)}
                     {supportData.shortcuts.clipboardRegistered === false ? '（不可用）' : ''}
-                    {' · '}截图 {displayShortcutAccelerator(supportData.shortcuts.screenshot)}
+                    {' · '}截图 {displayShortcutAccelerator(supportData.shortcuts.screenshot, platform)}
                     {supportData.shortcuts.screenshotRegistered === false ? '（不可用）' : ''}
                   </small>
                 </div>
@@ -2968,7 +3003,7 @@ export default function SettingsPanel({
               {screenRecordingNeedsAction && (
                 <div className="support-diagnostics__permission" role="note">
                   <WarningCircle size={17} weight="fill" />
-                  <span><strong>截图阅读当前不可用</strong><small>允许屏幕录制后，返回这里刷新状态。</small></span>
+                  <span><strong>框选屏幕需要授权</strong><small>允许屏幕录制后，返回这里刷新状态。</small></span>
                   <button type="button" onClick={handleOpenScreenRecordingSettings}>
                     <ArrowSquareOut size={14} />打开系统设置
                   </button>

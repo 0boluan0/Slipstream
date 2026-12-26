@@ -1,32 +1,55 @@
 #crop-dialog {
-  background: var(--paper); color: inherit; border: 1px solid var(--line); border-radius: 13px;
-  width: calc(100% - 16px); max-width: 780px; max-height: calc(100% - 16px);
-  padding: 12px 14px; box-shadow: 0 8px 32px #101b1630; overflow: auto; overscroll-behavior: contain;
+  background: var(--paper);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  width: min(850px, calc(100% - 16px));
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 16px);
+  padding: 14px 15px;
+  box-shadow: 0 12px 52px #1124474d;
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
-#crop-dialog[open] { display: flex; flex-direction: column; gap: 8px; }
-#crop-dialog::backdrop { background: #152e235c; }
+#crop-dialog[open], .crop-body { display: flex; flex-direction: column; gap: 9px; }
+#crop-dialog::backdrop { background: rgb(9 17 32 / 43%); backdrop-filter: blur(6px); }
 body:has(#crop-dialog[open]) .titlebar { -webkit-app-region: no-drag; }
-.crop-head, .crop-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.crop-head, .crop-actions { display: flex; flex: none; align-items: center; gap: 8px; }
 .crop-head { justify-content: space-between; }
 .crop-actions { justify-content: flex-end; }
+.crop-actions button { min-height: 34px; padding-inline: 16px; }
+.crop-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.crop-body > :not(#crop-scroll) { flex: none; }
 #crop-heading { font-size: 15px; }
-#crop-scroll { position: relative; overflow: auto; border-radius: 5px; border: 1px solid var(--line); background: var(--soft); min-height: 64px; max-height: 58vh; }
-#crop-stage { display: block; position: relative; width: 100%; touch-action: none; user-select: none; cursor: crosshair; overflow: hidden; }
-#crop-stage.zoom { width: max-content; min-width: 180%; }
-#crop-image { display: block; width: 100%; height: auto; pointer-events: none; }
-#crop-box { position: absolute; pointer-events: none; box-shadow: 0 0 0 1px white, 0 0 0 3px #116942, 0 0 0 200vmax #102a1e88; }
+#crop-scroll { --aspect: 2; --iw: 100%; min-height: 84px; }
+#crop-image { pointer-events: none; }
 #crop-exact summary { font-size: 12px; color: var(--accent); cursor: pointer; padding-block: 5px; }
 .crop-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; }
 .crop-fields label { font-size: 11px; color: var(--muted); }
-.crop-fields input { display: block; width: 100%; margin: 3px 0; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 5px; min-height: 30px; }
+.crop-fields input { display: block; width: 100%; margin: 3px 0; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 5px; min-height: 31px; }
 .crop-fields input:focus-visible { outline: 2px solid var(--accent); }
 #crop-error { color: var(--english); font-size: 12px; line-height: 1.6; }
 #crop-destination { overflow-wrap: anywhere; }
 #source-caption { flex: 1; text-align: center; }
 #source-image + .source-caption:has([data-crop-open]:not([hidden])) #source-caption { display: none; }
 [data-crop-open] { color: var(--accent); }
-@media (max-height: 360px) {
-  #crop-dialog { padding: 8px; }
-  #crop-dialog[open] { gap: 5px; }
-  #crop-scroll { flex-shrink: 0; max-height: 40vh; }
+@media (max-height: 360px), (max-width: 325px) {
+  #crop-dialog { padding: 8px; border-radius: 11px; }
+  #crop-dialog[open], .crop-body { gap: 5px; }
+  #crop-scroll { min-height: 72px; }
+  #crop-heading { font-size: 14px; }
+  .crop-actions button { padding-inline: 11px; min-height: 30px; }
+}
+@media (max-height: 295px) {
+  #crop-help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #crop-exact summary { padding-block: 2px; }
+}
+@media (max-width: 244px) {
+  .crop-head, .crop-actions { flex-wrap: wrap; gap: 3px; }
+  .crop-actions button { padding-inline: 5px; }
+  #crop-dialog { overflow: auto; }
+  .crop-body { min-height: 78px; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  #crop-dialog::backdrop { backdrop-filter: none; }
 }

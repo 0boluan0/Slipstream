@@ -21,6 +21,7 @@ const MODE_LABELS = Object.freeze({
 });
 
 const BACKEND_LABELS = Object.freeze({
+  on_device: '本机阅读包',
   free_translate: '基础翻译 · Google / MyMemory',
   ollama: '本机 · Ollama',
   anthropic: '在线 · Anthropic',
@@ -219,8 +220,8 @@ function createSupportDiagnostics(input = {}) {
     `阅读服务：${analysisLabel}`,
     `屏幕录制权限：${diagnostics.screenRecording.label}`,
     `剪贴板自动检测：${diagnostics.clipboardMonitoring ? '开启' : '关闭'}`,
-    `快捷键：剪贴板 ${displayShortcutAccelerator(clipboardShortcut)}（${clipboardRegistered === true ? '已启用' : clipboardRegistered === false ? '不可用' : '未确认'}） · 截图 ${displayShortcutAccelerator(screenshotShortcut)}（${screenshotRegistered === true ? '已启用' : screenshotRegistered === false ? '不可用' : '未确认'}）`,
-    `已保存术语：${savedTermCount} 条（不包含术语内容）`,
+    `快捷键：剪贴板 ${displayShortcutAccelerator(clipboardShortcut, input.platform)}（${clipboardRegistered === true ? '已启用' : clipboardRegistered === false ? '不可用' : '未确认'}） · 截图 ${displayShortcutAccelerator(screenshotShortcut, input.platform)}（${screenshotRegistered === true ? '已启用' : screenshotRegistered === false ? '不可用' : '未确认'}）`,
+    `旧版应用内已保存术语：${savedTermCount} 条（不包含术语内容），不统计文稿中的卡片`,
     `生成时间：${generatedAt}`,
     '隐私边界：不包含 API Key、服务地址、原文、术语内容或剪贴板内容；不会自动发送。',
   ].join('\n');

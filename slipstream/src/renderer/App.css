@@ -1363,76 +1363,6 @@ svg {
   margin-bottom: 19px;
 }
 
-.reading-capture-primary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 72px;
-  margin: 2px 0 16px;
-  padding: 14px 16px;
-  border: 1px solid var(--accent-fill);
-  border-radius: 12px;
-  background: var(--accent-fill);
-  color: var(--on-solid);
-  cursor: pointer;
-  text-align: left;
-}
-.reading-capture-primary:hover { background: var(--accent-fill-hover); }
-.reading-capture-primary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.reading-capture-primary > svg { flex: 0 0 auto; }
-.reading-capture-primary > span { display: grid; min-width: 0; gap: 3px; flex: 1; }
-.reading-capture-primary strong { font-size: 17px; }
-.reading-capture-primary small { font-size: 11px; line-height: 1.5; }
-.reading-capture-primary kbd {
-  flex: 0 0 auto;
-  font: inherit;
-  font-size: 12px;
-  background: var(--surface-raised);
-  color: var(--text-primary);
-  border-color: var(--border-secondary);
-}
-.reading-start .capture-heading { margin-bottom: 16px; }
-.reading-handoff { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 4px; }
-.reading-handoff .eyebrow { margin: 0; }
-.reading-return { display: inline-flex; align-items: center; gap: 5px; background: var(--accent-light); color: var(--accent-ink); border: 1px solid var(--border-secondary); border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 650; cursor: pointer; }
-.reading-return:hover { box-shadow: inset 0 0 0 1px var(--accent); }
-.reading-start .capture-heading .reading-start-tip { display: block; margin: 6px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.65; }
-.reading-start .capture-sample small { display: inline; margin: 0; font-size: 12px; }
-.reading-start .capture-input textarea { min-height: 80px; }
-.reading-start .capture-sample { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; border: 0; background: transparent; }
-.reading-start .capture-sample__icon { display: none; }
-.reading-start .capture-sample > span:nth-child(2) { flex: 1; min-width: 190px; }
-.reading-start .capture-sample > button { width: auto; padding: 7px 10px; background: var(--surface-soft); color: var(--accent-ink); border: 1px solid var(--border-secondary); }
-.reading-start .capture-methods { grid-template-columns: 1fr; margin-top: 4px; }
-.reading-start .capture-methods > button { min-height: 46px; padding: 8px 10px; }
-.reading-start .capture-permission-note { margin-block: 9px; }
-.reading-start .processing-privacy-disclosure { margin-top: 9px; }
-.reading-start .shortcut-help { margin-top: 10px; }
-.saved-terms-trigger.reading-library-trigger > span { display: inline; }
-@media (max-width: 400px) {
-  .reading-capture-primary { flex-wrap: wrap; }
-  .reading-capture-primary kbd { margin-left: 36px; }
-}
-
-.reading-capture-entry {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.reading-capture-entry .reading-capture-primary { min-width: 0; margin: 0; }
-.reading-start .capture-heading > div { flex: 1; }
-.reading-start .capture-heading h1 { display: inline; margin-right: 6px; }
-.reading-start .capture-sample > span:nth-child(2) { display: flex; align-items: center; gap: 6px; }
-.reading-start .capture-sample strong { font-size: 13px; }
-.reading-start .capture-methods > button strong { font-size: 14px; }
-.reading-start .capture-methods > button small,
-.reading-start .processing-privacy-disclosure small { font-size: 12px; }
-.reading-start .processing-privacy-disclosure strong { font-size: 14px; }
-.reading-start .processing-privacy-disclosure small { display: flex; align-items: center; gap: 4px; }
-.reading-start .shortcut-help { gap: 5px; font-size: 12px; }
-
 .help-tip {
   display: inline-flex;
   flex: 0 0 auto;
@@ -5951,7 +5881,6 @@ kbd {
 }
 /* Filled controls use a dedicated surface/foreground pair so semantic text colors
    can stay legible on dark themes without becoming button backgrounds. */
-.setup-choice-badge,
 .setup-primary,
 .setup-loading-mark {
   color: var(--on-solid);
@@ -6398,14 +6327,4 @@ kbd {
     background: Highlight;
     color: HighlightText;
   }
-}
-
-.reading-capture-entry .reading-capture-primary small { font-size: 12px; font-weight: 450; }
-.reading-start .capture-methods.with-images { grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); }
-.reading-start .capture-methods.with-images input[hidden] { display: none; }
-.reading-start .capture-methods.with-images > button { min-width: 0; }
-.reading-start .capture-methods.with-images > button strong { line-height: 1.35; }
-.reading-start .capture-input textarea:focus { outline-offset: 1px; }
-@media (max-width: 445px) {
-  .reading-start .capture-methods.with-images { grid-template-columns: 1fr; }
 }

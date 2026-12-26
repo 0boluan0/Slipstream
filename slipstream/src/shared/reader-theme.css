@@ -1,0 +1,100 @@
+/* Palette shared by the isolated document windows and the React reader.
+   The action workspace and its compatibility renderer keep their own tokens. */
+:root {
+  --reader-canvas: #f7f9fc;
+  --reader-sheet: #ffffff;
+  --reader-soft: #f1f4f9;
+  --reader-tile: #e9edf4;
+  --reader-ink: #172137;
+  --reader-prose: #42516a;
+  --reader-secondary: #52617a;
+  --reader-muted: #616f86;
+  --reader-line: #e0e5ee;
+  --reader-edge: #cdd6e4;
+  --reader-link: #195dcf;
+  --reader-link-hover: #114daf;
+  --reader-fill: #1b5fdf;
+  --reader-fill-hover: #124fcb;
+  --reader-highlight: #e8f1ff;
+  --reader-selection: #d7e8ff;
+  --reader-ring: #669dfe;
+  --reader-on-fill: #ffffff;
+  --reader-shadow: 0 1px 3px #14213b10, 0 4px 12px #14213b06;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-preview-theme="light"]) {
+    --reader-canvas: #13161c;
+    --reader-sheet: #1b1f27;
+    --reader-soft: #222833;
+    --reader-tile: #2b3341;
+    --reader-ink: #f2f5fb;
+    --reader-prose: #c9d3e6;
+    --reader-secondary: #b1bfd4;
+    --reader-muted: #9caac0;
+    --reader-line: #303846;
+    --reader-edge: #414c60;
+    --reader-link: #8dbdff;
+    --reader-link-hover: #b5d6ff;
+    --reader-fill: #2361dc;
+    --reader-fill-hover: #3067d6;
+    --reader-highlight: #20385c;
+    --reader-selection: #23457a;
+    --reader-ring: #5586ca;
+    --reader-shadow: 0 1px 3px #0003, 0 4px 12px #0001;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --reader-canvas: #fff;
+    --reader-sheet: #fff;
+    --reader-ink: #000;
+    --reader-prose: #121c2f;
+    --reader-secondary: #202d42;
+    --reader-muted: #2e394c;
+    --reader-line: #667184;
+    --reader-edge: #424f65;
+    --reader-link: #003f9c;
+    --reader-fill: #0042ad;
+    --reader-ring: #0046ae;
+  }
+}
+@media (prefers-color-scheme: dark) and (prefers-contrast: more) {
+  :root:not([data-preview-theme="light"]) {
+    --reader-canvas: #080a0f;
+    --reader-sheet: #11141b;
+    --reader-ink: #fff;
+    --reader-prose: #f1f5ff;
+    --reader-secondary: #eef3fc;
+    --reader-muted: #cedaf0;
+    --reader-line: #8d9bb5;
+    --reader-edge: #a5b4cd;
+    --reader-link: #bbd7ff;
+    --reader-fill: #1254bf;
+    --reader-ring: #a1c9ff;
+  }
+}
+
+/* The two currents in the app icon, reduced to a single-colour mark. */
+.stream-mark {
+  --mark-scale: .75;
+  display: inline-block;
+  width: calc(36px * var(--mark-scale));
+  height: calc(32px * var(--mark-scale));
+  flex: none;
+  color: var(--reader-link);
+  pointer-events: none;
+}
+.stream-mark::before {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 32px;
+  transform: scale(var(--mark-scale));
+  transform-origin: left top;
+  background: currentColor;
+  clip-path: path("M1 20C10 22 12 3 23 3c4 0 7 2 9 5C19 3 18 25 6 22Q3 22 1 20ZM5 25C17 30 19 10 29 10q4 0 7 4c-11-3-11 17-24 15q-4-.4-7-4Z");
+}
+@media (forced-colors: active) {
+  .stream-mark::before { background: CanvasText; forced-color-adjust: none; }
+}

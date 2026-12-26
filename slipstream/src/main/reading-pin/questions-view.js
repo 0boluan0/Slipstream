@@ -112,27 +112,6 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
     input.focus({ preventScroll: true });
     input.scrollIntoView({ block: 'nearest' });
   }
-  // Direct children represent the source in order. Each KaTeX fragment
-  // stands for one original formula, irrespective of its generated HTML.
-  function markOriginal(container, { start, end }) {
-    let offset = 0;
-    for (const node of [...container.childNodes]) {
-      const limit = Number(node.dataset?.sourceEnd) || offset + node.textContent.length;
-      if (start < limit && end > offset && !node.hidden) {
-        if (node.nodeType === Node.TEXT_NODE) {
-          const range = new Range();
-          range.setStart(node, Math.max(0, start - offset));
-          range.setEnd(node, Math.min(limit, end) - offset);
-          const phrase = document.createElement('mark');
-          phrase.className = 'original-phrase';
-          range.surroundContents(phrase);
-        } else node.classList.add('original-math');
-      }
-      offset = limit;
-      if (limit >= end) break;
-    }
-    return container.querySelector('.original-phrase, .original-math');
-  }
 
-  return { begin, render, focus, markOriginal };
+  return { begin, render, focus };
 };

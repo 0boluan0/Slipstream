@@ -15,7 +15,6 @@ import {
   ClipboardText,
   CloudArrowUp,
   FileText,
-  GearSix,
   HardDrives,
   ListChecks,
   Minus,
@@ -107,6 +106,9 @@ import {
   settleReplyClipboardCopyFailure,
   settleReplyClipboardCopySuccess,
 } from '../utils/replyClipboardLifecycle.mjs';
+import { SettingsIcon, PictureIcon } from './ReadingIcons';
+import { ReadingHeading, ReadingCapture, ReadingComposer } from './ReadingHome';
+import { ClipboardKeys } from './ReadingShortcuts';
 import shortcutAccelerator from '../../shared/shortcut-accelerator.mjs';
 
 const { displayShortcutAccelerator } = shortcutAccelerator;
@@ -1233,6 +1235,7 @@ export default function FloatingPanel({
   useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
+    if (textarea.closest('.reading-composer') && CSS.supports('field-sizing: content')) return;
     textarea.style.height = 'auto';
     textarea.style.height = `${Math.min(textarea.scrollHeight, 220)}px`;
   }, [inputText]);
@@ -4151,7 +4154,7 @@ export default function FloatingPanel({
     try {
       const { default: Review } = await import('./ReadingImageReview');
       if (imageLoad.current !== request) return;
-      setImageReview({ file, Review, destination: { backend: settings.activeBackend, model: settings.activeModel,
+      setImageReview({ file, Review, disclosure: privacyDisclosure, destination: { backend: settings.activeBackend, model: settings.activeModel,
         endpoint: settings.activeBackend === 'custom' ? settings.customEndpointUrl
           : settings.activeBackend === 'ollama' ? settings.ollamaBaseUrl : '' } });
     } catch { setError('图片预览没能打开。请重试或重新打开应用。'); }
@@ -4277,10 +4280,9 @@ export default function FloatingPanel({
         : '';
   const capturePlaceholder = settings.clipboardMonitoring
     ? '粘贴英文，或复制后等待自动检测…'
-    : readingStart && settings.macSelectionAvailable
-      ? '粘贴英文。也可在支持的 Mac 应用里选中文字，右键点「服务」→「用 Slipstream 阅读所选文字」。'
-      : readingStart ? '粘贴卡住的词句或短段落。看公式时，带上前后几行…'
-      : '也可以粘贴教材、论文或专业文章中的一段英文…';
+    : readingStart && allowImage ? '粘贴想读的几行，或把图片拖到这里。'
+      : readingStart ? '粘贴想读的几行英文…'
+        : '也可以粘贴教材、论文或专业文章中的一段英文…';
   const sourceDescriptionIds = [
     ocrReviewCopy ? 'ocr-review-detail' : null,
     ocrReviewCopy ? 'ocr-review-destination' : null,
@@ -4450,10 +4452,147 @@ export default function FloatingPanel({
 
   useLayoutEffect(() => () => onQuitRiskChange?.({}), [onQuitRiskChange]);
 
+  const readingDesk = readingStart && !ocrReviewCopy;
+  const captureField = (
+    <div className="capture-input">
+      {!readingDesk && <span className="capture-input__label-row">
+        <label htmlFor="reading-input">{readingStart ? (allowImage || imageReview ? '或粘贴英文、截图' : '粘贴一段英文') : '原文'}</label>
+        {inputText && (
+          <small className={sourceLimitState.blocked ? 'is-over-limit' : ''} aria-hidden="true">
+            {sourceLimitState.countLabel}
+          </small>
+        )}
+      </span>}
+      <textarea
+        id="reading-input"
+        ref={textareaRef}
+        value={inputText}
+        onChange={(event) => {
+          const { revokedPending } = revokeDelayedCaptureDispatch({
+            sourceReplaced: true,
+          });
+          discardClearedSession();
+          const nextText = event.target.value;
+          const dismissedOcrReview = Boolean(ocrReview);
+          setOcrReview(null);
+          setIsConfirmingOcrReview(false);
+          setInputText(nextText);
+          setSourceLimitActionNotice('');
+          if (isEditingSource) {
+            setSourceEditDraft((current) => updateSourceEditDraft(
+              current,
+              nextText,
+              processedSourceText || inputText,
+            ));
+          }
+          setSourceType('manual');
+          setCaptureMeta({ confidence: null, blocks: [] });
+          setSourceMeta({
+            truncated: false,
+            originalLength: nextText.length,
+          });
+          setWarning((current) => (
+            dismissedOcrReview
+              || revokedPending
+              || current === EDITED_SOURCE_MANUAL_SUBMIT_WARNING
+              ? EDITED_SOURCE_MANUAL_SUBMIT_WARNING
+              : ''
+          ));
+          setCaptureErrorCode(null);
+          setProcessingErrorCode(null);
+          setError(null);
+          if (status === STATUS.ERROR) setStatus(STATUS.IDLE);
+        }}
+        onKeyDown={(event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+            event.preventDefault();
+            if (ocrReview) void handleConfirmOcrReview();
+            else triggerProcessing();
+          }
+        }}
+        placeholder={capturePlaceholder}
+        aria-label={readingStart ? '要查的词句或短段落' : '要解释的完整原文'}
+        aria-describedby={sourceDescriptionIds}
+        lang={inputText.trim() ? inferTextLanguageTag(inputText) : undefined}
+      />
+      {inputText && (
+        <button
+          type="button"
+          className="capture-input__clear"
+          onClick={handleClear}
+          disabled={manualClipboardReadPending}
+        >
+          清空
+        </button>
+      )}
+    </div>
+  );
+
+  const captureMethods = (
+    <div className={`capture-methods${allowImage || imageReview ? ' with-images' : ''}`}>
+      {!readingStart && screenshotSupported && <button type="button" onClick={handleScreenshot}>
+        <span><Camera size={23} /></span>
+        <strong>框选截图</strong>
+        <small>按 {displayShortcutAccelerator(settings.screenshotShortcut || DEFAULTS.SCREENSHOT_SHORTCUT, platform)} · 本地 OCR</small>
+      </button>}
+      <button
+        ref={clipboardReadButtonRef}
+        type="button"
+        onClick={handlePaste}
+        disabled={isReadingClipboard || manualClipboardReadPending}
+        aria-busy={isReadingClipboard}
+      >
+        <span>
+          {isReadingClipboard
+            ? <CircleNotch size={23} className="spin" aria-hidden="true" />
+            : <ClipboardText size={23} />}
+        </span>
+        <strong>{isReadingClipboard ? '正在读取剪贴板…' : readingDesk || LEGACY_WORKSPACE_DEMO ? '读取剪贴板' : allowImage || imageReview ? '读取复制的文字或图片' : '读取已复制的英文'}</strong>
+        <small>
+          {manualClipboardReadPending
+            ? '先选择替换或保留当前原文'
+            : shortcutStatus?.clipboard?.registered === false ? '复制后点击这里'
+              : readingDesk ? <ClipboardKeys shortcut={settings.clipboardShortcut || DEFAULTS.CLIPBOARD_SHORTCUT} platform={platform} />
+              : `复制后按 ${displayShortcutAccelerator(settings.clipboardShortcut || DEFAULTS.CLIPBOARD_SHORTCUT, platform)}`}
+        </small>
+      </button>
+      {(allowImage || imageReview) && <>
+        <input type="file" ref={imagePicker} accept="image/png,image/jpeg,image/webp" hidden
+          onChange={event => { void reviewImage(event.target.files[0]); event.target.value = ''; }} />
+        <button type="button" className="choose-reading-image" onClick={() => imagePicker.current.click()}>
+          <span><PictureIcon /></span>
+          <strong>选择图片</strong>
+          {!readingDesk && <small>可框选局部</small>}
+        </button>
+      </>}
+    </div>
+  );
+
+  const captureSubmit = (
+    <button
+      type="button"
+      className="process-button"
+      onClick={() => triggerProcessing()}
+      aria-busy={isOpeningReading}
+      disabled={
+        !inputText.trim()
+        || isSourceTooLong
+        || setupIncomplete
+        || manualClipboardReadPending
+        || isOpeningReading
+      }
+    >
+      {isOpeningReading ? '正在打开阅读卡片…' : isEditingSource
+        ? isFreeTranslate ? '用修正原文重新翻译' : '用修正原文重新生成'
+        : readingStart ? '开始阅读' : isFreeTranslate ? '生成完整翻译' : '生成可追溯解释'}
+      <ArrowRight size={19} />
+    </button>
+  );
+
   return (
-    <div className={`slipstream-shell${isDone ? ' is-result' : ' is-capture'}${hasForegroundStatus ? ' has-foreground-status' : ''}`}>
+    <div className={`slipstream-shell${readingStart ? ' reading-shell' : ''}${isDone ? ' is-result' : ' is-capture'}${hasForegroundStatus ? ' has-foreground-status' : ''}`}>
       {imageReview && <imageReview.Review file={imageReview.file}
-        description={readingPrivacyDisclosure.title + '。' + readingPrivacyDisclosure.detail}
+        disclosure={imageReview.disclosure}
         open={image => invoke(IPC_CHANNELS.READING_OPEN_IMAGE, { image, destination: imageReview.destination })}
         close={() => setImageReview(null)} />}
       {pendingSessionRecovery && (
@@ -4473,6 +4612,7 @@ export default function FloatingPanel({
       )}
       <header className="app-header">
         <div className="app-brand" style={{ WebkitAppRegion: 'drag' }}>
+          {readingStart && <i className="stream-mark" aria-hidden="true" />}
           <strong>Slipstream</strong>
           {isDone && <><span className="header-divider" /><span>{sourceDescriptor}</span></>}
         </div>
@@ -4538,7 +4678,7 @@ export default function FloatingPanel({
             aria-expanded={processingSettingsGuardOpen || undefined}
             title="设置"
           >
-            <GearSix size={23} />
+            <SettingsIcon size={22} />
           </button>
           <button type="button" className="icon-button" onClick={() => invoke(IPC_CHANNELS.WINDOW_HIDE)} aria-label={hideWindowLabel} title={hideWindowLabel}>
             <Minus size={22} />
@@ -4610,7 +4750,7 @@ export default function FloatingPanel({
           >
             <header>
               <span className="processing-settings-guard__icon" aria-hidden="true">
-                <GearSix size={22} weight="fill" />
+                <SettingsIcon size={22} />
               </span>
               <div>
                 <p className="eyebrow">
@@ -4865,64 +5005,41 @@ export default function FloatingPanel({
               onPaste={pastedImage}
               onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
               onDrop={pastedImage}>
-              <div className="capture-heading">
-                <span className="capture-heading__icon">
-                  {isEditingSource
-                    ? <PencilSimpleLine size={24} weight="fill" />
-                    : <FileText size={24} weight="fill" />}
-                </span>
-                <div>
-                  {canReturn && openReaders > 0 ? (
-                    <div className="reading-handoff">
-                      <span className="eyebrow">英文随手查</span>
-                      <button type="button" className="reading-return"
-                        title={`显示最近的阅读卡片 · ${platform === 'darwin' ? '⇧⌘R' : 'Ctrl+Shift+R'}`}
-                        onClick={() => invoke(IPC_CHANNELS.READING_SHOW_LATEST).catch(() => setError('没有打开最近的阅读卡片，请重试。'))}>
-                        <BookOpen size={15} />回到阅读{openReaders > 1 && `（${openReaders} 张）`}
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="eyebrow">{isEditingSource ? '修正原文' : readingStart ? '英文随手查' : '英文教材 · 论文 · 专业阅读'}</p>
-                  )}
-                  <h1>{isEditingSource
-                    ? '核对并修正识别文本'
-                    : readingStart ? '卡住哪一块，就划哪一块'
+              {readingStart ? (
+                <ReadingHeading
+                  platform={platform}
+                  basic={isFreeTranslate}
+                  returnCount={canReturn ? openReaders : 0}
+                  onReturn={() => invoke(IPC_CHANNELS.READING_SHOW_LATEST).catch(() => setError('没有打开最近的阅读卡片，请重试。'))}
+                />
+              ) : (
+                <div className="capture-heading">
+                  <span className="capture-heading__icon">
+                    {isEditingSource ? <PencilSimpleLine size={24} weight="fill" /> : <FileText size={24} weight="fill" />}
+                  </span>
+                  <div>
+                    <p className="eyebrow">{isEditingSource ? '修正原文' : '英文教材 · 论文 · 专业阅读'}</p>
+                    <h1>{isEditingSource ? '核对并修正识别文本'
                       : isFreeTranslate ? '让英文阅读继续下去' : '读懂原文，留下概念'}</h1>
-                  {readingStart && !isFreeTranslate && screenshotSupported ? (
-                    <p className="reading-start-tip">点「直接问」或「讲解这段」。中英文都能划选提问。</p>
-                  ) : React.createElement(readingStart ? HelpTip : 'p', readingStart ? { label: '局部阅读说明' } : {}, isEditingSource
-                    ? '上一份结果仍在内存保留；只有修正后的原文生成成功，才会替换它。'
-                    : !screenshotSupported
-                      ? '复制或粘贴英文，看中文译文；按需解释概念。'
-                      : isFreeTranslate
-                      ? '框选一段英文，把中文译文贴在阅读位置旁。'
-                      : '框选英文词句、公式或小块图文。点“直接问”或“讲解这段”。划英文可查词，中英文都能提问。按 Esc 返回原文。')}
-
+                    <p>{isEditingSource
+                      ? '上一份结果仍在内存保留，只有修正后的原文生成成功，才会替换它。'
+                      : !screenshotSupported ? '复制或粘贴英文，看中文译文，按需解释概念。'
+                        : isFreeTranslate ? '框选一段英文，把中文译文贴在阅读位置旁。'
+                          : '框选英文词句、公式或小块图文。点“直接问”或“讲解这段”。划英文可查词，中英文都能提问。按 Esc 返回原文。'}</p>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {READING_DEMO && <p role="note">固定回复演示，不连接模型。请点击“载入示例”。截图按钮也使用内置示例。{!window.slipstreamUiFixture?.enabled && '阅读卡片需在桌面开发预览中打开。'}</p>}
 
               {readingStart && screenshotSupported && !ocrReviewCopy && (
-                <div className="reading-capture-entry">
-                  <button type="button" className="reading-capture-primary" onClick={handleScreenshot}>
-                    <Camera size={24} aria-hidden="true" />
-                    <span><strong>截图阅读</strong><small>拖框选中，松开看中文</small></span>
-                    {shortcutStatus?.screenshot?.registered === false ? <small>点击截图</small>
-                      : <kbd>{displayShortcutAccelerator(settings.screenshotShortcut || DEFAULTS.SCREENSHOT_SHORTCUT, platform)}</kbd>}
-                  </button>
-                  <HelpTip label="截图阅读的操作步骤">
-                    按快捷键后，在变暗的屏幕上拖出亮框。松开鼠标，在原文旁看中文。按 Esc 取消。
-                    {platform === 'darwin' && '首次截图需要屏幕录制权限。'}
-                    {allowImage && (platform === 'darwin'
-                      ? '也可按 ⌃⇧⌘4 框选，回到这里粘贴截图或点击读取。无需授权屏幕录制。'
-                      : '也可粘贴截图或选择图片，先预览再确认。')}
-                    {!readingImageEnabled && (platform === 'win32'
-                      ? '在设置中配置支持图片的服务，并完成试读后启用。'
-                      : '截图先在本机识字。')}
-
-                  </HelpTip>
-                </div>
+                <ReadingCapture
+                  platform={platform}
+                  onCapture={handleScreenshot}
+                  shortcut={shortcutStatus?.screenshot?.registered === false ? null : settings.screenshotShortcut || DEFAULTS.SCREENSHOT_SHORTCUT}
+                  image={readingImageEnabled}
+                  allowImage={allowImage}
+                />
               )}
 
               {!readingStart && !inputText.trim() && !isEditingSource && !isFreeTranslate && (
@@ -5025,77 +5142,16 @@ export default function FloatingPanel({
                 </section>
               )}
 
-              <label className="capture-input">
-                <span className="capture-input__label-row">
-                  <span>{readingStart ? (allowImage || imageReview ? '或粘贴英文、截图' : '粘贴一段英文') : '原文'}</span>
-                  {inputText && (
-                    <small className={sourceLimitState.blocked ? 'is-over-limit' : ''} aria-hidden="true">
-                      {sourceLimitState.countLabel}
-                    </small>
-                  )}
-                </span>
-                <textarea
-                  ref={textareaRef}
-                  value={inputText}
-                  onChange={(event) => {
-                    const { revokedPending } = revokeDelayedCaptureDispatch({
-                      sourceReplaced: true,
-                    });
-                    discardClearedSession();
-                    const nextText = event.target.value;
-                    const dismissedOcrReview = Boolean(ocrReview);
-                    setOcrReview(null);
-                    setIsConfirmingOcrReview(false);
-                    setInputText(nextText);
-                    setSourceLimitActionNotice('');
-                    if (isEditingSource) {
-                      setSourceEditDraft((current) => updateSourceEditDraft(
-                        current,
-                        nextText,
-                        processedSourceText || inputText,
-                      ));
-                    }
-                    setSourceType('manual');
-                    setCaptureMeta({ confidence: null, blocks: [] });
-                    setSourceMeta({
-                      truncated: false,
-                      originalLength: nextText.length,
-                    });
-                    setWarning((current) => (
-                      dismissedOcrReview
-                        || revokedPending
-                        || current === EDITED_SOURCE_MANUAL_SUBMIT_WARNING
-                        ? EDITED_SOURCE_MANUAL_SUBMIT_WARNING
-                        : ''
-                    ));
-                    setCaptureErrorCode(null);
-                    setProcessingErrorCode(null);
-                    setError(null);
-                    if (status === STATUS.ERROR) setStatus(STATUS.IDLE);
-                  }}
-                  onKeyDown={(event) => {
-                    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                      event.preventDefault();
-                      if (ocrReview) void handleConfirmOcrReview();
-                      else triggerProcessing();
-                    }
-                  }}
-                  placeholder={capturePlaceholder}
-                  aria-label={readingStart ? '要查的词句或短段落' : '要解释的完整原文'}
-                  aria-describedby={sourceDescriptionIds}
-                  lang={inputText.trim() ? inferTextLanguageTag(inputText) : undefined}
-                />
-                {inputText && (
-                  <button
-                    type="button"
-                    className="capture-input__clear"
-                    onClick={handleClear}
-                    disabled={manualClipboardReadPending}
-                  >
-                    清空
-                  </button>
-                )}
-              </label>
+              {readingDesk ? (
+                <ReadingComposer
+                  methods={captureMethods} submit={captureSubmit} hasText={Boolean(inputText.trim())}
+                  countLabel={sourceLimitState.countLabel} blocked={sourceLimitState.blocked}
+                  onLoadExample={handleLoadExample} demo={READING_DEMO} allowImage={allowImage}
+                  macSelection={settings.macSelectionAvailable}
+                >
+                  {captureField}
+                </ReadingComposer>
+              ) : captureField}
 
               {ocrReviewCopy && (
                 <div className="ocr-review-actions" aria-label="截图文字复核操作">
@@ -5146,7 +5202,7 @@ export default function FloatingPanel({
                 </p>
               )}
 
-              {!inputText.trim() && (
+              {!readingDesk && !inputText.trim() && (
                 <div className="capture-sample" role="note">
                   <span className="capture-sample__icon"><FileText size={19} /></span>
                   <span>
@@ -5162,7 +5218,7 @@ export default function FloatingPanel({
 
               {sourceType === 'sample' && inputText.trim() && (
                 <p className="capture-sample-loaded" role="status" aria-live="polite">
-                  <ShieldCheck size={16} weight="fill" />
+                  {!readingDesk && <ShieldCheck size={16} weight="fill" />}
                   {LEGACY_WORKSPACE_DEMO
                     ? '虚构示例已载入，不包含你的数据。只有点击生成才会开始处理。'
                     : READING_DEMO ? '数学试读已载入。点击“开始阅读”查看固定回复，不发送内容。'
@@ -5195,44 +5251,7 @@ export default function FloatingPanel({
                 </div>
               )}
 
-              {!ocrReviewCopy && (
-                <div className={`capture-methods${allowImage || imageReview ? ' with-images' : ''}`}>
-                  {!readingStart && screenshotSupported && <button type="button" onClick={handleScreenshot}>
-                    <span><Camera size={23} /></span>
-                    <strong>框选截图</strong>
-                    <small>按 {displayShortcutAccelerator(settings.screenshotShortcut || DEFAULTS.SCREENSHOT_SHORTCUT, platform)} · 本地 OCR</small>
-                  </button>}
-                  <button
-                    ref={clipboardReadButtonRef}
-                    type="button"
-                    onClick={handlePaste}
-                    disabled={isReadingClipboard || manualClipboardReadPending}
-                    aria-busy={isReadingClipboard}
-                  >
-                    <span>
-                      {isReadingClipboard
-                        ? <CircleNotch size={23} className="spin" aria-hidden="true" />
-                        : <ClipboardText size={23} />}
-                    </span>
-                    <strong>{isReadingClipboard ? '正在读取剪贴板…' : LEGACY_WORKSPACE_DEMO ? '读取剪贴板' : allowImage || imageReview ? '读取复制的文字或图片' : '读取已复制的英文'}</strong>
-                    <small>
-                      {manualClipboardReadPending
-                        ? '先选择替换或保留当前原文'
-                        : shortcutStatus?.clipboard?.registered === false ? '复制后点击这里'
-                          : `复制后按 ${displayShortcutAccelerator(settings.clipboardShortcut || DEFAULTS.CLIPBOARD_SHORTCUT, platform)}`}
-                    </small>
-                  </button>
-                  {(allowImage || imageReview) && <>
-                    <input type="file" ref={imagePicker} accept="image/png,image/jpeg,image/webp" hidden
-                      onChange={event => { void reviewImage(event.target.files[0]); event.target.value = ''; }} />
-                    <button type="button" className="choose-reading-image" onClick={() => imagePicker.current.click()}>
-                      <span><Camera size={22} aria-hidden="true" /></span>
-                      <strong>选择图片</strong>
-                      <small>可框选局部</small>
-                    </button>
-                  </>}
-                </div>
-              )}
+              {!readingDesk && !ocrReviewCopy && captureMethods}
 
               {!readingStart && !ocrReviewCopy && platform === 'darwin' && (
                 <p className="capture-permission-note" role="note">
@@ -5264,26 +5283,7 @@ export default function FloatingPanel({
                 <button type="button" onClick={handleOpenSettingsRequest}>更改处理方式</button>
               </div>
 
-              {!ocrReviewCopy && (
-                <button
-                  type="button"
-                  className="process-button"
-                  onClick={() => triggerProcessing()}
-                  aria-busy={isOpeningReading}
-                  disabled={
-                    !inputText.trim()
-                    || isSourceTooLong
-                    || setupIncomplete
-                    || manualClipboardReadPending
-                    || isOpeningReading
-                  }
-                >
-                  {isOpeningReading ? '正在打开阅读卡片…' : isEditingSource
-                    ? isFreeTranslate ? '用修正原文重新翻译' : '用修正原文重新生成'
-                    : readingStart ? '开始阅读' : isFreeTranslate ? '生成完整翻译' : '生成可追溯解释'}
-                  <ArrowRight size={19} />
-                </button>
-              )}
+              {!readingDesk && !ocrReviewCopy && captureSubmit}
 
               {isEditingSource && (
                 <button

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 
 const notices = {
   installed: '已安装。下方试读将检查文件、公式和选词解释。',
-  missing: '约 3 GB。下载后可离线使用，建议至少留出 3.5 GB 空间。',
+  missing: '约 3 GB。请预留至少 3.5 GB，安装后可离线阅读。',
   cancelled: '下载已取消，临时文件已清除。',
   space: '可用空间不足。请留出至少 3.5 GB 再试。',
   integrity: '未能核对文件，已停止安装。请检查阅读包和下载来源。',
@@ -41,7 +41,7 @@ export default function LocalReaderInstall({ installed, manage }) {
   }, [act, installed]);
 
   return (
-    <div className="provider-connection-card">
+    <div className="provider-connection-card local-reader-install">
       <strong>Qwen3-VL 4B · 无需 API Key</strong>
       <p role="status" aria-live="polite">
         {busy
@@ -49,6 +49,7 @@ export default function LocalReaderInstall({ installed, manage }) {
             : state.percent === 99 ? '正在校验阅读包…' : '正在准备本机阅读包 ' + state.percent + '%'
           : notices[state.status] || notices.failed}
       </p>
+      <small>从 Hugging Face 下载 Qwen 模型，从 GitHub 下载 llama.cpp。校验通过后才会启用试读。</small>
       {busy && <progress aria-label="阅读包下载" max="100" value={state.percent || 0} />}
       {!installed && (
         <button type="button" className="provider-connection-test-button"

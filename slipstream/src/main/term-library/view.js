@@ -43,14 +43,17 @@ function setEditing(editing) {
   byId('card').classList.toggle('read-mode', !editing);
   byId('edit').textContent = editing ? '结束编辑' : '编辑卡片';
   for (const field of editableFields) {
-    window.renderReadingMath(byId(`${field}-reading`), current?.[field] || (field === 'notes' ? '写下自己的理解，让这个概念成为你的知识。' : ''));
+    window.renderReadingMath(byId(`${field}-reading`), current?.[field] || '');
   }
+  byId('note-entry').hidden = editing || Boolean(current?.notes);
 }
 function renderList() {
   const query = byId('search').value.trim().toLowerCase();
   const filtered = cards.filter((card) => [card.term, card.label, card.meaning, card.context, card.notes]
     .some((value) => value.toLowerCase().includes(query)));
   byId('count').textContent = (deferred ? '本机 ' : '') + cards.length;
+  byId('matches').hidden = !query;
+  byId('matches').textContent = filtered.length ? `找到 ${filtered.length} 张，按回车打开第一张` : '没有匹配的卡片';
   byId('card-list').replaceChildren();
   for (const card of filtered) {
     const button = document.createElement('button');
@@ -66,9 +69,10 @@ function renderList() {
     byId('card-list').append(button);
   }
   if (!filtered.length) {
+    if (query) return;
     const empty = document.createElement('p');
     empty.className = 'muted';
-    empty.textContent = cards.length ? '没有匹配的卡片。' : deferred ? '等待卡片下载。' : '还没有保存的卡片。';
+    empty.textContent = deferred ? '等待卡片下载。' : '还没有保存的卡片。';
     byId('card-list').append(empty);
   }
 }
@@ -94,6 +98,18 @@ function renderConnections() {
   }
   byId('add-link').disabled = byId('connect').options.length <= 1;
 }
+function renderSource({ source, term, selectionRange }) {
+  // Using fresh nodes matters when two cards share a source but refer to
+  // different words or occurrences. Never derive offsets from KaTeX text.
+  const text = document.createElement('div');
+  window.renderReadingMath(text, source);
+  const start = source.indexOf(term);
+  if (selectionRange) window.markReadingRange(text, selectionRange);
+  else if (term && start >= 0 && start === source.lastIndexOf(term)) {
+    window.markReadingRange(text, { start, end: start + term.length });
+  }
+  byId('source').replaceChildren(text);
+}
 function selectCard(id) {
   loadSequence += 1;
   if (dirty) { message('先保存当前修改，再切换卡片。'); return; }
@@ -102,12 +118,14 @@ function selectCard(id) {
   byId('pending-empty').hidden = Boolean(current) || !deferred;
   byId('card').hidden = !current;
   renderList();
+  const active = byId('card-list').querySelector('[aria-current="true"]');
+  if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
   if (!current) return;
-  byId('term').textContent = current.term;
+  window.renderReadingMath(byId('term'), current.term);
   byId('card-kind').textContent = current.kind === 'concept' ? '概念卡片' : '词句翻译卡片';
-  byId('date').textContent = `保存于 ${new Date(current.created).toLocaleDateString('zh-CN')} · Markdown`;
+  byId('date').textContent = `${new Date(current.created).toLocaleDateString('zh-CN')} 保存`;
   for (const field of editableFields) byId(field).value = current[field];
-  window.renderReadingMath(byId('source'), current.source);
+  renderSource(current);
   links = [...current.links];
   renderConnections();
   byId('save').disabled = true;
@@ -116,8 +134,7 @@ function selectCard(id) {
   const main = document.querySelector('main');
   main.scrollTop = 0;
   if (getComputedStyle(main).overflowY === 'visible') {
-    const workspace = document.querySelector('.workspace');
-    workspace.scrollTop = main.offsetTop - workspace.offsetTop;
+    main.scrollIntoView({ block: 'start', container: 'nearest' });
   }
 }
 function showAvailability(count, failed = false) {
@@ -233,6 +250,36 @@ byId('compare-card').onclick = async () => {
 };
 for (const field of editableFields) byId(field).oninput = markDirty;
 byId('search').oninput = renderList;
+function focusSearch() {
+  document.querySelector('.workspace').scrollTop = 0;
+  byId('search').focus();
+  byId('search').select();
+}
+byId('back-list').onclick = focusSearch;
+byId('note-entry').onclick = () => {
+  setEditing(true);
+  byId('notes').focus();
+};
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || byId('card-review').open) return;
+  if (event.metaKey || event.ctrlKey) {
+    if (event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      focusSearch();
+    } else if (event.key.toLowerCase() === 's' && !byId('save').disabled) {
+      event.preventDefault();
+      byId('save').click();
+    }
+    return;
+  }
+  if (event.target === byId('search') && event.key === 'Enter') {
+    event.preventDefault();
+    const first = byId('card-list').querySelector('button');
+    if (!first) return;
+    first.click();
+    if (!dirty) byId('term').focus({ preventScroll: true });
+  }
+});
 byId('refresh').onclick = () => load();
 byId('download-cards').onclick = () => checkAvailable(true);
 byId('discard').onclick = () => { dirty = false; byId('save').disabled = true; load(); };

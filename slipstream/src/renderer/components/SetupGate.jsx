@@ -11,7 +11,7 @@ import {
   WarningCircle,
 } from '../phosphorIcons';
 import constants from '../../shared/constants';
-import shortcuts from '../../shared/shortcut-accelerator.mjs';
+import { CaptureKeys } from './ReadingShortcuts';
 import { useIpc } from '@renderer-ipc';
 import { SETUP_MODES } from '../utils/setupReadiness.mjs';
 import { describeSetupCaptureIntent } from '../utils/setupCaptureIntent.mjs';
@@ -38,8 +38,7 @@ export default function SetupGate({
   loading = false,
 }) {
   const { platform } = useIpc();
-  const shortcut = shortcuts.displayShortcutAccelerator(
-    settingsController.settings?.screenshotShortcut || constants.DEFAULTS.SCREENSHOT_SHORTCUT, platform);
+  const shortcut = settingsController.settings?.screenshotShortcut || constants.DEFAULTS.SCREENSHOT_SHORTCUT;
   const {
     discardFailedSettings,
     retryFailedSettings,
@@ -168,7 +167,7 @@ export default function SetupGate({
   if (loading) {
     return (
       <main className="setup-gate setup-gate--loading" aria-busy="true" aria-label="正在读取设置">
-        <div className="setup-loading-mark" aria-hidden="true">S</div>
+        <div className="setup-loading-mark" aria-hidden="true"><span className="stream-mark" /></div>
         <p>正在准备 Slipstream…</p>
       </main>
     );
@@ -217,10 +216,12 @@ export default function SetupGate({
 
   return (
     <main className="setup-gate">
-      <div className="setup-window-header">Slipstream</div>
+      <div className="setup-window-header">
+        <span className="stream-mark" aria-hidden="true" />Slipstream
+        <span className="setup-eyebrow">首次使用</span>
+      </div>
       <section className="setup-card" aria-labelledby="setup-title">
         <header className="setup-header">
-          <span className="setup-eyebrow">首次使用</span>
           <h1 id="setup-title">框选屏幕上的英文，看中文和讲解</h1>
           <HelpTip label="首次使用说明">{platform === 'win32'
             ? '配置支持图片的服务，框选词句、公式和必要说明，看懂后继续读。'
@@ -275,28 +276,24 @@ export default function SetupGate({
 
         {!recoveryNotice && !captureIntentCopy && (
           <figure className="setup-walkthrough">
-            <figcaption>使用示意 · 启用截图阅读后</figcaption>
-            <div><small>按快捷键</small><kbd>{shortcut}</kbd></div>
+            <figcaption className="sr-only">启用截图阅读后的操作示例</figcaption>
+            <div><small>按截图快捷键</small><CaptureKeys shortcut={shortcut} platform={platform} /></div>
             <ArrowRight aria-hidden="true" size={18} />
-            <div><small>拖框选中卡住的部分</small><span lang="en">an <mark>eigenvector</mark> of A</span></div>
+            <div><small>拖框选中不懂的词</small><span className="setup-snippet" lang="en">an <mark>eigenvector</mark> of A</span></div>
             <ArrowRight aria-hidden="true" size={18} />
-            <div><small>松开看中文，按 Esc 返回</small><span>矩阵 A 的<strong>特征向量</strong></span></div>
+            <div><small>松开看中文，按 Esc 返回</small><span className="setup-snippet">矩阵 A 的<strong>特征向量</strong></span></div>
           </figure>
         )}
 
         <div className="setup-choice-grid">
           <article className="setup-choice setup-choice--recommended">
-            <span className="setup-choice-badge">推荐</span>
             <div className="setup-choice-icon" aria-hidden="true"><Check size={22} weight="bold" /></div>
-            <div>
-              <h2>专业阅读 <HelpTip label="专业阅读功能说明">
-                对照原文与公式。划英文可查词，中英文都能提问。
-              </HelpTip></h2>
-              <p>翻译、查词和整段讲解</p>
-            </div>
+            <h2>专业阅读 <HelpTip label="专业阅读功能说明">
+              对照原文与公式。划英文可查词，中英文都能提问。
+            </HelpTip><span className="setup-choice-badge">推荐</span></h2>
             <div className="setup-requirements" role="note">
               {settingsController.settings?.localReaderSupported
-                ? settingsController.settings.hasLocalReader ? '这台 Mac 已装好本机阅读包。选择本机试读，无需填写 Key。' : '下载约 3 GB 的本机阅读包即可离线使用，无需填写 Key。'
+                ? settingsController.settings.hasLocalReader ? '这台 Mac 已装好本机阅读包，可离线试读。' : '下载约 3 GB 的本机阅读包即可离线使用。'
                 : '本机使用需安装 Ollama 和支持图片的模型。'}
               也可填写 API Key 使用在线服务，按用量收费。
             </div>
@@ -314,12 +311,10 @@ export default function SetupGate({
 
           <article className="setup-choice setup-choice--basic">
             <div className="setup-choice-icon" aria-hidden="true"><Translate size={22} /></div>
-            <div>
-              <h2>只用基础翻译 <HelpTip label="基础翻译功能说明">
-                专业概念解释需要配置模型；基础模式中的选词查询提供翻译。
-              </HelpTip></h2>
-              <p>无需 API Key · 提供译文</p>
-            </div>
+            <h2>只用基础翻译 <HelpTip label="基础翻译功能说明">
+              专业概念解释需要配置模型；基础模式中的选词查询提供翻译。
+            </HelpTip></h2>
+            <div className="setup-requirements">无需 API Key，可翻译英文和查词。需要讲解或追问时，可在设置里启用专业阅读。</div>
             <button
               type="button"
               className="setup-secondary"
@@ -346,7 +341,7 @@ export default function SetupGate({
 
         <footer className="setup-privacy">
           <LockKey size={15} />
-          <span>专业阅读使用所选模型。基础翻译会把文字交给 Google 或 MyMemory。剪贴板自动检测默认关闭。</span>
+          <span>基础翻译会把文字发给 Google 或 MyMemory。剪贴板自动检测默认关闭。</span>
         </footer>
       </section>
     </main>

@@ -10,17 +10,7 @@ let capturing = false;
 
 function cancelled() { return Object.assign(new Error('Capture cancelled'), { isCancellation: true }); }
 
-function selectionRect(value, bounds, imageSize) {
-  if (!value || !['x', 'y', 'width', 'height'].every(key => Number.isFinite(value[key]))) return null;
-  const { x, y, width, height } = value;
-  if (x < 0 || y < 0 || width < 8 || height < 8
-    || x + width > bounds.width + 1 || y + height > bounds.height + 1) return null;
-  const left = Math.round(x * imageSize.width / bounds.width);
-  const top = Math.round(y * imageSize.height / bounds.height);
-  const right = Math.min(imageSize.width, Math.round((x + width) * imageSize.width / bounds.width));
-  const bottom = Math.min(imageSize.height, Math.round((y + height) * imageSize.height / bounds.height));
-  return right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : null;
-}
+const { selectionRect } = require(path.join(__dirname, 'capture-overlay', 'geometry.js'));
 
 async function selectRegion({ signal } = {}) {
   if (signal?.aborted) throw cancelled();
@@ -73,7 +63,10 @@ async function selectRegion({ signal } = {}) {
         const item = windows.get(event.sender.id);
         if (!item || event.sender !== item.window.webContents
           || event.senderFrame !== item.window.webContents.mainFrame || event.senderFrame.url !== ENTRY_URL) throw new Error('Untrusted capture frame');
-        if (action === 'ready') return { image: item.image.toDataURL() };
+        if (action === 'ready') {
+          const { width, height } = item.display.bounds;
+          return { image: item.image.toDataURL(), displaySize: { width, height }, imageSize: item.image.getSize() };
+        }
         if (action === 'visible') {
           if (item.visible) return true;
           item.visible = true; visible += 1;
@@ -100,7 +93,7 @@ async function selectRegion({ signal } = {}) {
         // shrink the screenshot behind the selector and misalign crop pixels.
         const window = new BrowserWindow({ ...display.bounds, fullscreen: process.platform === 'win32', show: false, frame: false, resizable: process.platform === 'win32',
           movable: false, minimizable: false, maximizable: process.platform === 'win32', skipTaskbar: true, hasShadow: false,
-          backgroundColor: '#152025', alwaysOnTop: true,
+          backgroundColor: '#13161c', alwaysOnTop: true,
           webPreferences: { preload: path.join(__dirname, 'capture-overlay', 'preload.js'),
             nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true } });
         window.setAlwaysOnTop(true, 'screen-saver');

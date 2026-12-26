@@ -5,7 +5,7 @@ const actions = new Set(['ready', 'close', 'show-home', 'toggle-top', 'translate
   'lookup', 'dismiss-lookup', 'prepare-crop', 'apply-crop', 'cancel-crop', 'collapse', 'fit', 'copy', 'review', 'cancel-review', 'save-term', 'library', 'recognize-formulas',
   'return-comparison', 'paper-create', 'paper-select', 'paper-rename', 'paper-remove', 'paper-undo',
   'reference-open', 'reference-draft', 'reference-refresh', 'reference-download', 'reference-extract', 'reference-accept',
-  'reference-save', 'reference-remove', 'reference-copy']);
+  'reference-save', 'reference-remove', 'reference-copy', 'reference-edit', 'reference-cancel']);
 contextBridge.exposeInMainWorld('readingPin', {
   questionShortcut: process.platform === 'darwin' ? '⌘ ↩' : 'Ctrl + Enter',
   act(action, payload) {

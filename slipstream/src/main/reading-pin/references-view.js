@@ -5,11 +5,16 @@ window.readingReferences = (() => {
   let act;
   let state;
   let editor = null;
+  let returnTo;
+  let previousScroll = 0;
+  const editFields = ['symbol', 'meaning', 'scope', 'evidence'];
+  const field = name => $('reference-' + name);
   let paperId;
   let listKey = '';
   let candidatesKey = '';
   let lookupKey = '';
   let draftToken;
+  let resumed = false;
   let busy = false;
   const symbolText = (value) => window.readingMath.mathRanges(value).length ? value
     : /[\\_^α-ωΑ-Ω₀-₉]|^[A-Za-z]$/u.test(value) ? `$${value}$` : value;
@@ -43,7 +48,7 @@ window.readingReferences = (() => {
     const pending = ['deferred', 'requested', 'retry'].includes(status);
     const waiting = status === 'requested';
     const box = $('pending-references');
-    const anchor = editor ? $('reference-editor-save').parentElement : $('reference-welcome');
+    const anchor = editor ? $('reference-newer') : $('reference-welcome');
     if (box.nextElementSibling !== anchor) anchor.before(box);
     const wasHidden = box.hidden;
     box.hidden = !pending || !state.referenceOnly;
@@ -67,29 +72,78 @@ window.readingReferences = (() => {
     return pending;
   }
 
-  function openEditor(entry = {}) {
-    editor = { ...entry, paperId: state.paperId };
+  function syncEditor(metadata) {
+    const values = Object.fromEntries(editFields.map(name => [name, field(name).value]));
+    return act('reference-edit', { ...metadata, values, details: $('reference-editor-details').open });
+  }
+  function validateLength() {
+    const issues = [];
+    for (const [name, label] of [['symbol', '符号或名称'], ['evidence', '原文依据']]) {
+      const input = field(name);
+      const message = input.value.length > input.maxLength
+        ? `请将${label}缩短到 ${input.maxLength} 个字符以内。` : '';
+      if (message) issues.push(message);
+      input.setCustomValidity(message);
+    }
+    $('reference-edit-length').hidden = !issues.length;
+    $('reference-edit-length').textContent = issues.join('');
+    if (field('evidence').validity.customError) $('reference-editor-details').open = true;
+  }
+  function openEditor(entry = {}, resume = false) {
+    if (editor || busy) return;
+    previousScroll = $('scroll-area').scrollTop;
+    returnTo = document.activeElement;
+    editor = { ...entry, paperId: resume ? entry.paperId : state.paperId };
+    $('reference-content').hidden = true;
+    $('paper-manage').hidden = true;
     $('paper-select').disabled = true;
     $('reference-editor').hidden = false;
-    $('reference-editor-title').textContent = entry.id ? '修改本文定义' : '记入本文速查';
-    $('reference-symbol').value = entry.symbol || '';
-    $('reference-meaning').value = entry.meaning || '';
-    $('reference-scope').value = entry.scope || '';
-    $('reference-evidence').value = entry.evidence || '';
-    $('reference-editor-details').open = Boolean(entry.evidence || entry.scope);
+    $('reference-editor-actions').hidden = false;
+    if (!resume && !state.references.availability) $('reference-notice').hidden = true;
+    $('reference-refresh').hidden = $('reference-notice').hidden;
+    $('reference-editor-title').textContent = entry.id ? '修改本文定义'
+      : !editor.paperId && !state.references.availability ? '新建速查并记入' : '记入本文速查';
+    const fields = resume ? entry.values : entry;
+    for (const name of editFields) field(name).value = fields[name] || '';
+    $('reference-editor-details').open = resume ? entry.details : Boolean(entry.evidence || entry.scope);
+    validateLength();
+    if (!resume) syncEditor({ id: entry.id, revision: entry.revision, source: entry.source });
     previewEditor();
     renderAvailability();
-    $('reference-editor').scrollIntoView({ block: 'nearest' });
-    (entry.symbol ? $('reference-meaning') : $('reference-symbol')).focus();
+    $('scroll-area').scrollTop = 0;
+    field(fields.symbol && field('symbol').validity.valid ? 'meaning' : 'symbol').focus();
   }
   function previewEditor() {
-    math($('reference-editor-preview'), `${symbolText($('reference-symbol').value)}\n${$('reference-meaning').value}`);
+    const symbol = symbolText(field('symbol').value.trim());
+    const meaning = field('meaning').value.trim();
+    const preview = $('reference-editor-preview');
+    preview.hidden = !meaning || !(window.readingMath.mathRanges(symbol).length || window.readingMath.mathRanges(meaning).length);
+    if (!preview.hidden) math(preview, [symbol, meaning].filter(Boolean).join('   '));
   }
-  function closeEditor() {
+  function finishEditor() {
     editor = null;
     $('reference-editor').hidden = true;
+    $('reference-editor-actions').hidden = true;
+    $('reference-refresh').hidden = !state.paperId && $('reference-notice').hidden;
+    for (const name of editFields) field(name).value = '';
+    $('reference-editor-preview').replaceChildren();
+    $('reference-content').hidden = false;
+    $('paper-manage').hidden = !state.paperId;
     $('paper-select').disabled = Boolean(state.references.availability);
     renderAvailability();
+    const target = returnTo?.isConnected && returnTo !== document.body ? returnTo
+      : state.paperId ? $('reference-search') : $('paper-create');
+    target.focus({ preventScroll: true });
+    $('scroll-area').scrollTop = previousScroll;
+    if (target !== $('reference-search')) target.scrollIntoView({ block: 'nearest' });
+    returnTo = null;
+  }
+  async function closeEditor() {
+    if (!editor || busy) return;
+    busy = true;
+    try {
+      if (await act('reference-cancel')) finishEditor();
+    } finally { busy = false; renderAvailability(); }
   }
 
   function entryNode(entry, candidate = false, lookup = false) {
@@ -108,7 +162,7 @@ window.readingReferences = (() => {
     if (heading.childNodes.length) item.append(heading);
     item.append(meaning);
     if (entry.evidence) {
-      const evidence = node('details');
+      const evidence = node('details', 'reading-disclosure');
       evidence.append(node('summary', '', '原文依据'));
       const quote = node('blockquote');
       math(quote, entry.evidence);
@@ -120,7 +174,7 @@ window.readingReferences = (() => {
       if (candidate) actions.append(button('留下', async () => {
         if (busy) return;
         busy = true;
-        try { await action('reference-accept', { key: entry.key }); } finally { busy = false; }
+        try { await action('reference-accept', { key: entry.key }); } finally { busy = false; renderAvailability(); }
       }));
       actions.append(button(candidate ? '修改后留下' : '修改', () => openEditor(entry)));
       if (!candidate) {
@@ -131,7 +185,7 @@ window.readingReferences = (() => {
           actions.replaceChildren(confirm, cancel);
         }));
       }
-      item.append(actions);
+      heading.after(actions);
     }
     if (lookup && entry.pending) item.append(button('留在本文', () => action('reference-accept', { key: entry.key })));
     return item;
@@ -145,6 +199,9 @@ window.readingReferences = (() => {
     if (!enabled) return;
     const paper = references.paper;
     const only = state.referenceOnly;
+    $('paper-manage').hidden = !only || !paper || Boolean(editor);
+    $('paper-bar').hidden = only && !references.papers.length && !paper;
+    $('paper-select').labels[0].textContent = only ? '切换阅读' : '这张卡片所属的阅读';
     document.body.classList.toggle('reference-only', Boolean(only));
     const optionsKey = JSON.stringify(references.papers);
     if ($('paper-select').dataset.options !== optionsKey) {
@@ -154,11 +211,16 @@ window.readingReferences = (() => {
       $('paper-select').add(new Option('＋ 新建阅读', '__new__'));
     }
     $('paper-select').value = paper?.id || '';
+    $('paper-select').title = paper?.title || '临时阅读';
     const pending = renderAvailability();
     $('paper-select').disabled = Boolean(editor || references.availability);
     $('open-references').hidden = only;
     $('open-references').textContent = pending ? '本文速查 · 待下载' : paper ? `本文速查 · ${paper.entries.length}` : '本文速查';
-    $('reference-content').hidden = !only;
+    $('reference-content').hidden = !only || Boolean(editor);
+    const announceEdit = editor && references.editNotice && $('reference-edit-notice').hidden;
+    $('reference-edit-notice').textContent = references.editNotice || '';
+    $('reference-edit-notice').hidden = !references.editNotice;
+    if (announceEdit) $('reference-edit-notice').scrollIntoView({ block: 'nearest' });
     $('reference-welcome').hidden = Boolean(paper || references.availability);
     $('reference-paper-tools').hidden = !paper;
     if (paperId !== state.paperId) {
@@ -166,13 +228,14 @@ window.readingReferences = (() => {
       if (!editor) $('reference-editor').hidden = true;
       $('paper-title').value = paper?.title || '';
       $('reference-search').value = '';
-      $('paper-delete-confirm').hidden = true;
+      setManagement(false);
+      if (only && !editor) $('scroll-area').scrollTop = 0;
       listKey = '';
     }
-    if (document.activeElement !== $('paper-title')) $('paper-title').value = paper?.title || '';
+    if ($('paper-management').hidden) $('paper-title').value = paper?.title || '';
     $('reference-notice').textContent = references.notice || '';
     $('reference-notice').hidden = !references.notice;
-    $('reference-refresh').hidden = !references.notice;
+    $('reference-refresh').hidden = !references.notice && (!only || !paper || Boolean(editor));
     $('paper-undo').hidden = !references.undoAvailable;
     $('reference-extract').hidden = only || !paper || !['done', 'partial'].includes(state.phase) || !state.explainSupported;
     $('reference-extract').disabled = references.status === 'loading';
@@ -198,8 +261,12 @@ window.readingReferences = (() => {
       $('reference-entries').replaceChildren(...entries.map((entry) => entryNode(entry)));
     }
     $('reference-empty').hidden = entries.length > 0 || visibleCandidates.length > 0;
-    $('reference-empty').textContent = rawQuery ? '本文没有匹配的记录。' : '还没有留下定义。截图阅读时可保存发现的定义，也可以手动记一条。';
-    if (references.draft && references.draft.token !== draftToken && only) {
+    $('reference-empty').textContent = rawQuery ? '没有匹配的定义。试试符号本身或含义中的几个字。'
+      : '还没有定义。可以点「记一条」，也可以从阅读卡片里留下符号和原文。';
+    if (references.resumeEdit && only && !resumed && !editor) {
+      resumed = true;
+      openEditor(references.resumeEdit, true);
+    } else if (references.draft && references.draft.token !== draftToken && only) {
       draftToken = references.draft.token;
       openEditor(references.draft);
     }
@@ -223,13 +290,26 @@ window.readingReferences = (() => {
     if (only) {
       for (const id of ['review', 'reading-content', 'original', 'recovery', 'formula-tools', 'selection-bar', 'lookup-panel']) $(id).hidden = true;
       $('card-label').textContent = state.collapsed ? '双击展开' : '本文速查';
-      $('status').textContent = pending ? '本文速查待下载' : paper ? `${paper.entries.length} 条 · 本机保存` : '按论文保留';
+      $('status').textContent = pending ? '本文速查待下载' : paper ? `${paper.entries.length} 条 · 本机保存` : '按文章分开保存';
+    }
+  }
+
+  function setManagement(open) {
+    $('paper-management').hidden = !open;
+    $('paper-manage').setAttribute('aria-expanded', String(open));
+    $('paper-manage').textContent = open ? '收起' : '管理';
+    $('paper-delete-confirm').hidden = true;
+    $('paper-title').value = state.references.paper?.title || '';
+    if (open) {
+      $('scroll-area').scrollTop = 0;
+      $('paper-title').focus();
+      $('paper-title').select();
     }
   }
 
   function init(performAction) {
     act = performAction;
-    $('reference-entries').after($('reference-candidates'));
+    $('reference-save-hint').textContent = window.readingPin.questionShortcut + ' 留下';
     $('reading-content').after($('reference-offer'), $('reference-extract'));
     $('paper-select').onchange = async () => {
       const value = $('paper-select').value;
@@ -249,10 +329,25 @@ window.readingReferences = (() => {
     };
     $('reference-new').onclick = () => openEditor();
     $('reference-search').oninput = () => render(state);
-    $('paper-rename').onclick = () => action('paper-rename', { title: $('paper-title').value });
-    $('paper-title').onkeydown = (event) => { if (event.key === 'Enter') $('paper-rename').click(); };
-    $('paper-delete').onclick = () => { $('paper-delete-confirm').hidden = false; $('paper-delete-confirmed').focus(); };
-    $('paper-delete-cancel').onclick = () => { $('paper-delete-confirm').hidden = true; };
+    $('paper-manage').onclick = () => setManagement($('paper-management').hidden);
+    $('paper-rename').onclick = async () => {
+      const name = $('paper-title');
+      if (!name.value.trim()) { name.focus(); return; }
+      const id = state.paperId;
+      const title = name.value;
+      if (await action('paper-rename', { title }) && state.paperId === id && name.value === title) {
+        setManagement(false);
+        $('paper-manage').focus();
+      }
+    };
+    $('paper-title').onkeydown = (event) => {
+      if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        $('paper-rename').click();
+      }
+    };
+    $('paper-delete').onclick = () => { $('paper-delete-confirm').hidden = false; $('paper-delete-cancel').focus(); };
+    $('paper-delete-cancel').onclick = () => { $('paper-delete-confirm').hidden = true; $('paper-delete').focus(); };
     $('paper-delete-confirmed').onclick = () => action('paper-remove', { confirm: true });
     $('paper-undo').onclick = () => action('paper-undo');
     $('reference-accept-all').onclick = async () => {
@@ -265,16 +360,24 @@ window.readingReferences = (() => {
         for (const entry of candidates) {
           if (state.paperId !== capturedPaperId || !await action('reference-accept', { key: entry.key })) break;
         }
-      } finally { busy = false; $('reference-accept-all').disabled = false; }
+      } finally { busy = false; $('reference-accept-all').disabled = false; renderAvailability(); }
     };
     $('reference-editor-cancel').onclick = closeEditor;
     $('reference-editor-details').querySelector('summary').onclick = (event) => event.stopPropagation();
-    for (const id of ['reference-symbol', 'reference-meaning']) $(id).oninput = previewEditor;
+    field('evidence').oninvalid = () => { $('reference-editor-details').open = true; };
+    for (const name of editFields) field(name).oninput = () => {
+      if (!editor || busy) return;
+      if (name === 'symbol' || name === 'evidence') validateLength();
+      if (name === 'symbol' || name === 'meaning') previewEditor();
+      syncEditor();
+    };
     $('reference-editor').onsubmit = async (event) => {
       event.preventDefault();
       if (!editor || busy || $('reference-editor-save').disabled) return;
       busy = true;
       $('reference-editor-save').disabled = true;
+      $('reference-editor-cancel').disabled = true;
+      for (const name of editFields) field(name).readOnly = true;
       const draft = editor;
       const evidence = $('reference-evidence').value.trim();
       try {
@@ -288,10 +391,36 @@ window.readingReferences = (() => {
           id: editConflict() ? undefined : draft.id, revision: draft.revision,
           entry: { symbol: $('reference-symbol').value.trim(), meaning: $('reference-meaning').value.trim(),
             scope: $('reference-scope').value.trim(), evidence, source: draft.source || evidence, origin: 'manual' } });
-        if (result) closeEditor();
+        if (result) finishEditor();
         else if ($('pending-references').hidden && !$('reference-notice').hidden) $('reference-notice').scrollIntoView({ block: 'nearest' });
-      } finally { busy = false; renderAvailability(); }
+      } finally {
+        busy = false;
+        $('reference-editor-cancel').disabled = false;
+        for (const name of editFields) field(name).readOnly = false;
+        renderAvailability();
+      }
     };
   }
-  return { init, render, symbolText, closeEditor, isEditing: () => Boolean(editor) };
+  function handleKey(event) {
+    if (!state?.referenceOnly || event.altKey || event.shiftKey) return false;
+    const command = event.metaKey || event.ctrlKey;
+    const search = $('reference-search');
+    if (command && editor && ['s', 'enter'].includes(event.key.toLowerCase())) {
+      if (!busy) $('reference-editor').requestSubmit();
+    } else if (command && !editor && state.paperId && event.key.toLowerCase() === 'f') {
+      search.focus();
+      search.select();
+    } else if (event.key === 'Escape' && editor) closeEditor();
+    else if (event.key === 'Escape' && !$('paper-delete-confirm').hidden) $('paper-delete-cancel').click();
+    else if (event.key === 'Escape' && !$('paper-management').hidden) {
+      setManagement(false);
+      $('paper-manage').focus();
+    } else if (event.key === 'Escape' && search.value) {
+      search.value = '';
+      render(state);
+      search.focus();
+    } else return false;
+    return true;
+  }
+  return { init, render, symbolText, handleKey };
 })();

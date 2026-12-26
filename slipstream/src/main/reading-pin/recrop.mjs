@@ -1,8 +1,9 @@
-import { cropPixels } from '../../shared/image-selection.mjs';
+import { centerImage, imageFocus, startCrop, trackCrop, zoomFactors } from '../../shared/image-selection.mjs';
 
 const element = name => document.getElementById('crop-' + name);
-const dialog = element('dialog'), picture = element('image'), stage = element('stage');
+const dialog = element('dialog'), picture = element('image'), viewport = element('scroll');
 const submit = element('submit'), cancel = element('cancel'), zoom = element('zoom');
+const fit = element('fit'), shrink = element('shrink');
 const box = element('box'), fields = [...element('exact').querySelectorAll('input')];
 const errors = {
   'reading-destination-changed': '处理方式或原图有变化。请取消后重新打开，确认处理位置。',
@@ -24,7 +25,9 @@ function sync() {
   const ready = Boolean(current?.ticket && !current.busy);
   submit.disabled = !ready || !current.region || Boolean(current.drag);
   cancel.disabled = Boolean(current?.busy);
-  zoom.disabled = !ready;
+  fit.disabled = !ready || Boolean(current?.drag);
+  zoom.disabled = fit.disabled || current.zoom >= zoomFactors.length - 1;
+  shrink.disabled = fit.disabled || !current.zoom;
   for (const input of fields) input.disabled = !ready;
 }
 function select(area, editing = false) {
@@ -48,7 +51,7 @@ function select(area, editing = false) {
 async function open(trigger) {
   if (current || dialog.open) return;
   const revision = Number(trigger.dataset.revision);
-  const request = current = { trigger };
+  const request = current = { trigger, zoom: 0 };
   picture.src = document.getElementById('source-image').src;
   element('exact').open = false;
   element('destination').textContent = '正在确认处理位置…';
@@ -56,13 +59,11 @@ async function open(trigger) {
   box.hidden = true;
   for (const input of fields) input.value = '';
   message();
-  zoom.setAttribute('aria-pressed', 'false');
-  zoom.textContent = '放大';
-  stage.classList.remove('zoom');
+  setScale(0);
   sync();
   dialog.showModal();
-  element('scroll').scrollTo(0, 0);
-  dialog.scrollTop = 0;
+  viewport.scrollTo(0, 0);
+  dialog.querySelector('.crop-body').scrollTop = 0;
   try {
     const result = await act('prepare-crop', { revision, stop: trigger.dataset.stop === 'true' });
     if (current !== request) {
@@ -77,6 +78,8 @@ async function open(trigger) {
     if (current !== request) { discard(result.ticket); return; }
     const width = picture.naturalWidth, height = picture.naturalHeight;
     request.size = { width, height };
+    viewport.style.setProperty('--iw', width + 'px');
+    viewport.style.setProperty('--aspect', width / height);
     element('pixels').textContent = `原图 ${width} × ${height} 像素。边距从左上角算起。`;
     for (const input of fields) input.max = (['x', 'width'].includes(input.name) ? width : height)
       - (['x', 'y'].includes(input.name) ? 6 : 0);
@@ -128,38 +131,52 @@ function abortDrag(event) {
 function track(event) {
   const from = current?.drag;
   if (!from || from.pointerId !== event.pointerId) return;
-  const to = { x: event.clientX, y: event.clientY };
-  const area = cropPixels(from, to, picture.getBoundingClientRect(), current.size);
+  const area = trackCrop(event, from, viewport, picture, current.size);
   if (event.type === 'pointerup') {
-    if (!area || Math.abs(from.x - to.x) < 3 || Math.abs(from.y - to.y) < 3) return abortDrag(event);
+    if (!area) return abortDrag(event);
     current.drag = null;
   }
   select(area);
 }
-stage.onpointerdown = event => {
-  if (!event.isPrimary || event.button !== 0 || !current?.ticket || current.busy || current.drag) return;
-  stage.setPointerCapture(event.pointerId);
-  current.drag = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
-  message();
+viewport.onpointerdown = event => {
+  if (!current?.ticket || current.busy || current.drag) return;
+  current.drag = startCrop(event, viewport, picture);
+  if (!current.drag) return;
   select(null);
 };
-stage.onpointermove = stage.onpointerup = track;
-stage.onpointercancel = stage.onlostpointercapture = abortDrag;
+viewport.onpointermove = viewport.onpointerup = track;
+viewport.onpointercancel = viewport.onlostpointercapture = abortDrag;
 for (const input of fields) input.oninput = () => {
   if (!current?.ticket || current.drag || current.busy) return;
   select(Object.fromEntries(fields.map(item => [item.name, item.valueAsNumber])), true);
 };
-zoom.onclick = () => {
-  const large = stage.classList.toggle('zoom');
-  zoom.setAttribute('aria-pressed', String(large));
-  zoom.textContent = large ? '适应窗口' : '放大';
-  if (!box.hidden) box.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-};
+function setScale(index) {
+  current.zoom = index;
+  viewport.style.setProperty('--zoom', zoomFactors[index]);
+  fit.setAttribute('aria-pressed', String(!index));
+  fit.textContent = index ? zoomFactors[index] + '×' : '适应';
+}
+function magnify(index) {
+  if (!current?.ticket || current.busy || current.drag || index < 0 || index >= zoomFactors.length) return;
+  const point = imageFocus(viewport, picture, current.size, current.region);
+  setScale(index);
+  centerImage(viewport, picture, point);
+  sync();
+}
+zoom.onclick = () => magnify(current.zoom + 1);
+shrink.onclick = () => magnify(current.zoom - 1);
+fit.onclick = () => magnify(0);
 dialog.oncancel = e => { e.preventDefault(); close(); };
 dialog.onkeydown = e => {
   if (e.isComposing) return;
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); apply(); }
+  if (e.target.localName === 'input' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === '-' || e.key === '=' || e.key === '+' || e.key === '0') {
+    e.preventDefault();
+    e.stopPropagation();
+    magnify(e.key === '0' ? 0 : current.zoom + (e.key === '-' ? -1 : 1));
+  }
 };
 cancel.onclick = close;
 submit.onclick = apply;

@@ -27,6 +27,8 @@ app.whenReady().then(async () => {
   const window = BrowserWindow.getAllWindows()[0];
   const js = (code) => window.webContents.executeJavaScript(code);
   await until(async () => (await js('document.getElementById("term")?.textContent')) === 'conditional expectation', 'saved concept rendered');
+  assert.equal(await js('document.querySelector("#source mark")?.textContent'), 'conditional expectation',
+    'show the saved term at its original location');
   assert.equal(window.isAlwaysOnTop(), false, 'the card box must stay at ordinary window level');
   assert.equal(await js('typeof require'), 'undefined');
   assert(await js('fetch("https://example.com").then(()=>false,()=>true)'));
@@ -39,7 +41,17 @@ app.whenReady().then(async () => {
   assert.match(fs.readFileSync(await store.filePath(first.card.id), 'utf8'), /## 关联卡片/);
   await js('document.getElementById("search").value="random variable";document.getElementById("search").dispatchEvent(new Event("input"))');
   assert.equal(await js('document.querySelectorAll(".card-item").length'), 1);
+  const enter = (isComposing) => js(`document.getElementById('search').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: ${isComposing} }))`);
+  await enter(true);
+  assert.equal(await js('document.getElementById("term").textContent'), 'conditional expectation',
+    'choosing an IME suggestion must not open another card');
+  await enter(false);
+  assert.equal(await js('document.getElementById("term").textContent'), 'random variable');
   await js('document.querySelector(".card-item").click()');
+  await js('document.getElementById("note-entry").click()');
+  assert.equal(await js('document.activeElement.id'), 'notes');
+  await js('document.getElementById("edit").click()');
   assert.match(await js('document.getElementById("connections").textContent'), /conditional expectation/);
   await js('document.getElementById("search").value="";document.getElementById("search").dispatchEvent(new Event("input"))');
   library.open(first.card.id);

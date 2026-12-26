@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { app, BrowserWindow, ipcMain, screen, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, nativeTheme, nativeImage } = require('electron');
+const { createSupportDiagnostics } = require('../src/main/support-diagnostics');
 const { createReadingPins } = require('../src/main/reading-pins');
 const { createReadingProcessor } = require('../src/main/reading-service');
 const { createTermCardStore } = require('../src/main/term-card-store');
@@ -37,16 +38,97 @@ let pins;
 let navigation;
 let library;
 let providerCalls = 0;
+const readerActions = [];
 let screenRequests = 0;
 let rejectTextHandoff = false;
 let acknowledgeText;
 let rejectSetupTrial = false;
 let shortcutConflict = false;
 let copiedText = '';
+let deliveredImage;
 const invocations = [];
 const quitDecisions = [];
 let lastQuitRisk = true;
 const js = (code) => main.webContents.executeJavaScript(code);
+async function checkSettingsNavigation() {
+  const beforeCalls = providerCalls;
+  await js('document.querySelector("[data-settings-trigger]").click()');
+  await until(() => js('Boolean(document.querySelector(".settings-panel__scroll"))'), 're-open settings');
+  const visit = async (id, label) => {
+    assert.equal(await js(`Boolean(document.querySelector('[aria-controls="${id}"]'))`), true, label);
+    await js(`document.querySelector('[aria-controls="${id}"]').click()`);
+    await until(() => js(`(() => {
+      const target = document.getElementById('${id}');
+      const b = target.getBoundingClientRect();
+      const sc = document.querySelector('.settings-panel__scroll').getBoundingClientRect();
+      return b.top >= sc.top - 1 && b.bottom <= sc.bottom + 1 && b.height
+        && document.activeElement === target
+        && document.querySelector('[aria-controls="${id}"]').getAttribute('aria-current') === 'location';
+    })()`), label + ' receives visible keyboard focus');
+  };
+  await visit('preferences-title', 'privacy');
+  await js('document.querySelector(".secondary-settings > summary").click()');
+  await until(() => js('!document.querySelector(".secondary-settings").open'), 'collapsed preferences');
+  await visit('shortcut-settings-title', 'shortcuts in closed preferences');
+  await visit('support-diagnostics-title', 'app status');
+  await visit('analysis-location-title', 'reading service');
+  assert.equal(await js('document.querySelector(".settings-panel__scroll").scrollTop'), 0);
+  await js('document.querySelector(".secondary-settings").scrollIntoView()');
+  await until(() => js(`document.querySelector('[aria-controls="preferences-title"]').getAttribute('aria-current') === 'location'`), 'navigation follows manual scrolling');
+  main.setContentSize(400, 520);
+  for (const zoom of [1, 2]) {
+    main.webContents.setZoomFactor(zoom);
+    await until(() => js(`innerWidth <= ${401 / zoom}`), 'settings viewport');
+    assert(await js(`Array.from(document.querySelectorAll('.settings-panel__header button')).every(e => {
+      const b = e.getBoundingClientRect();
+      return b.width >= 24 && b.height >= 24 && b.left >= 0 && b.right <= innerWidth + 1;
+    })`), 'settings navigation fits at ' + zoom + '×');
+    await visit('shortcut-settings-title', 'shortcuts at ' + zoom + '×');
+    await visit('support-diagnostics-title', 'status at ' + zoom + '×');
+  }
+  main.webContents.setZoomFactor(1);
+  main.setSize(820, 720);
+  await js('document.querySelector(".settings-return-button").click()');
+  await until(() => js('!document.querySelector(".settings-panel") && Boolean(document.querySelector(".capture-card"))'), 'back from settings');
+  assert.equal(providerCalls, beforeCalls);
+}
+
+async function checkZoomedCrop() {
+  assert(await js('Boolean(document.querySelector(".image-zoom-in"))'), 'preview can magnify a small equation');
+  const frame = async () => js(`(() => {
+    const r = document.querySelector('.image-surface canvas').getBoundingClientRect();
+    const e = document.querySelector('.image-stage');
+    return { width: r.width, x: r.x, y: r.y, height: r.height, viewport: e.clientWidth,
+      left: e.scrollLeft, total: e.scrollWidth };
+  })()`);
+  const before = await frame();
+  await js('document.querySelector(".image-zoom-in").click()');
+  await until(async () => (await frame()).width > before.width * 1.25, 'zoom changed displayed size');
+  const zoomed = await frame();
+  const box = (dx, dy) => ({ x: Math.round(zoomed.x + zoomed.width * dx), y: Math.round(zoomed.y + zoomed.height * dy) });
+  const p = box(.68, .65), q = box(.31, .22);
+  main.focus();
+  for (const [type, point] of [['mouseDown', p], ['mouseMove', q], ['mouseUp', q]]) {
+    main.webContents.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 });
+  }
+  await until(() => js('Boolean(document.querySelector(".image-crop"))'), 'zoomed reverse drag');
+  const mark = () => js('document.querySelector(".image-region [role=status]").textContent');
+  const selected = await mark();
+  await js('document.querySelector(".image-zoom-fit").click()');
+  await until(async () => Math.abs((await frame()).width - before.width) < 1, 'fit after selecting');
+  assert.equal(await mark(), selected, 'zoom keeps native pixel coordinates');
+  assert(!invocations.includes('reading:open-image'));
+  await js('document.querySelector(".image-confirm").click()');
+  await until(() => js('!document.querySelector(".image-review")'), 'submit crop');
+  const edge = (a, b, span, total) => Math.round((a - b) * total / span);
+  const expected = {
+    width: edge(p.x, zoomed.x, zoomed.width, 300) - edge(q.x, zoomed.x, zoomed.width, 300),
+    height: edge(p.y, zoomed.y, zoomed.height, 90) - edge(q.y, zoomed.y, zoomed.height, 90),
+  };
+  assert.deepEqual(nativeImage.createFromDataURL(deliveredImage).getSize(), expected);
+  assert.equal(invocations.filter(x => x === 'reading:open-image').length, 1);
+}
+
 async function showHome() {
   main.show();
   // A reader must see the home before clicking it. Establish a shown, painted
@@ -94,7 +176,7 @@ app.whenReady().then(async () => {
     'app:session-risk-update', 'terms:get', 'clipboard:pending-status', 'app:quit-listener-ready',
     'app:settings-listener-ready', 'capture:listener-ready', 'app:settings-request-handled',
     'reading:open-text', 'reading:open-image', 'reading:library-open', 'reading:references-open', 'screenshot:capture', 'llm:process',
-    'settings:set', 'provider:connection-test', 'app:quit-decision', 'llm:cancel'];
+    'reader:local-pack', 'support:diagnostics-get', 'settings:set', 'provider:connection-test', 'app:quit-decision', 'llm:cancel'];
   for (const channel of channels) ipcMain.handle(channel, (_event, value, settingValue) => {
     invocations.push(channel);
     if (channel === 'reading:show-latest') return navigation.back();
@@ -107,6 +189,14 @@ app.whenReady().then(async () => {
     }
     if (channel === 'app:session-risk-update') { lastQuitRisk = value.hasRisk; return true; }
     if (channel === 'app:quit-decision') { quitDecisions.push(value); return { status: 'preview-confirmed' }; }
+    if (channel === 'reader:local-pack') {
+      readerActions.push(value);
+      if (value === 'install') settings.hasLocalReader = true;
+      return { status: settings.hasLocalReader ? 'installed' : 'missing' };
+    }
+    if (channel === 'support:diagnostics-get') return createSupportDiagnostics({
+      settings, platform: windowsUi ? 'win32' : 'darwin', appVersion: '1.0.0',
+    });
     if (channel === 'settings:get') return { ...settings };
     if (channel === 'settings:set') {
       settings[value] = settingValue;
@@ -139,6 +229,7 @@ app.whenReady().then(async () => {
       assert.equal(value.destination.backend, settings.activeBackend);
       assert.equal(value.destination.model, settings.activeModel);
       assert.ok(value.image.startsWith('data:image/png;base64,'));
+      deliveredImage = value.image;
       return { success: true, pinned: true };
     }
     if (channel === 'reading:open-text') {
@@ -225,6 +316,11 @@ app.whenReady().then(async () => {
   const callsBeforeSwitch = providerCalls;
   const nativeSize = pin.getSize();
   pin.setSize(280, 335);
+  await until(() => pin.webContents.executeJavaScript('innerWidth <= 282'), 'minimum reader width');
+  assert(await pin.webContents.executeJavaScript(`(() => {
+    const close = document.getElementById('close').getBoundingClientRect();
+    return close.width > 0 && close.right <= innerWidth;
+  })()`), 'the close button stays entirely within the smallest window');
   pin.webContents.setZoomFactor(2);
   const cardJs = code => pin.webContents.executeJavaScript(code);
   const shortcut = process.platform === 'darwin' ? '⌘1' : 'Ctrl+1';
@@ -323,7 +419,7 @@ app.whenReady().then(async () => {
   const verifyChoices = async installed => {
     const choice = await js('document.querySelector(".setup-choice--recommended").innerText');
     assert(choice.includes('API Key') && choice.includes('按用量收费'), 'online costs must be disclosed before selecting');
-    assert(choice.includes(installed ? '已装好本机阅读包' : 'Ollama'), 'state local prerequisites');
+    assert(choice.includes(installed ? '已装好本机阅读包' : settings.localReaderSupported ? '3 GB' : 'Ollama'), 'state local prerequisites');
     const privacy = await js('document.querySelector(".setup-privacy").innerText');
     assert(privacy.includes('Google') && privacy.includes('MyMemory'), 'name both possible translation services');
   };
@@ -335,19 +431,35 @@ app.whenReady().then(async () => {
   await until(() => js('Boolean(document.querySelector(".settings-panel"))'), 'reading setup settings');
   if (!windowsUi) {
     settings.localReaderSupported = true;
-    settings.hasLocalReader = true;
+    settings.hasLocalReader = false;
     await main.loadFile(entry);
-    await until(() => js('Boolean(document.querySelector(".setup-primary:not(:disabled)"))'), 'installed reader');
-    await verifyChoices(true);
+    await until(() => js('Boolean(document.querySelector(".setup-primary:not(:disabled)"))'), 'reader supported');
+    await verifyChoices(false);
     await js('document.querySelector(".setup-primary").click()');
     await until(() => js('Boolean(document.querySelector(".analysis-location-options"))'), 'reading setup on this Mac');
     await js(`Array.from(document.querySelectorAll('[role="radio"]')).find(b => b.textContent.includes('使用这台 Mac 上的模型')).click()`);
-    await until(() => js('Boolean(document.querySelector(".provider-connection-test-button:not(:disabled)"))'), 'local trial ready');
+    await until(async () => readerActions.includes('status') &&
+      await js('Boolean(document.querySelector(".provider-connection-test-button:not(:disabled)"))'), 'download offered');
+    const pack = await js('document.querySelector(".provider-connection-card").innerText');
+    for (const label of ['Hugging Face', 'GitHub', '3 GB', '下载本机阅读包']) {
+      assert(pack.includes(label), 'show before download: ' + label);
+    }
+    assert(readerActions.every(action => action === 'status'));
+    const beforeInstall = providerCalls;
+    await js('document.querySelector(".provider-connection-test-button").click()');
+    await until(() => js('document.querySelector(".provider-connection-test-button:not(:disabled)")?.innerText === "开始本机试读"'), 'local trial ready');
+    assert.equal(readerActions.filter(action => action === 'install').length, 1);
+    assert.equal(providerCalls, beforeInstall, 'install does not start a trial');
     assert.equal(settings.activeBackend, 'on_device');
     const testBottom = await js('document.querySelector(".provider-connection-test-button").getBoundingClientRect().bottom');
     assert(testBottom <= await js('innerHeight'), 'installed local reader trial is visible without scrolling');
     assert.equal(await js('Boolean(document.querySelector("#provider-connection-input"))'), false);
     assert.equal(settings.setupMode, 'unconfigured');
+    await main.loadFile(entry);
+    await until(() => js('Boolean(document.querySelector(".setup-primary:not(:disabled)"))'), 'installed reader');
+    await verifyChoices(true);
+    await js('document.querySelector(".setup-primary").click()');
+    await until(() => js('Boolean(document.querySelector(".analysis-location-options"))'), 'reopen after install');
   }
   await js(`Array.from(document.querySelectorAll('[role="radio"]')).find(b => b.textContent.includes('使用在线服务')).click()`);
   await until(() => js(`Boolean(Array.from(document.querySelectorAll('[role="radio"]')).find(b => b.textContent.includes('DeepSeek')))`), 'provider choices');
@@ -396,6 +508,7 @@ app.whenReady().then(async () => {
   assert.equal(settings.screenshotReadingMode, 'image',
     'only the image-tested macOS trial enables image reading');
   assert.equal(providerCalls, callsBeforeActivation, 'activation must not submit a user excerpt or start another trial');
+  await checkSettingsNavigation();
   // A saved, image-enabled profile must reopen a usable home, even before
   // any new capture. Pasting opens a local preview and has no side effects.
   shortcutConflict = true;
@@ -444,9 +557,13 @@ app.whenReady().then(async () => {
   assert(!invocations.includes('reading:open-image'));
   await pasteImage();
   await until(() => js('Boolean(document.querySelector(".image-confirm:not(:disabled)"))'), 'paste again');
+  await checkZoomedCrop();
+  await pasteImage();
+  await until(previewReady, 'preview whole image');
   await js('document.querySelector(".image-confirm").click()');
   await until(() => js('!document.querySelector(".image-review")'), 'submit image');
-  assert.equal(invocations.filter(x => x === 'reading:open-image').length, 1);
+  assert.equal(invocations.filter(x => x === 'reading:open-image').length, 2);
+  assert.deepEqual(nativeImage.createFromDataURL(deliveredImage).getSize(), { width: 300, height: 90 });
   assert.equal(screenRequests, 0, 'pasted images do not need screen permission');
   await until(() => lastQuitRisk === false, 'settled reading home');
   await showHome();

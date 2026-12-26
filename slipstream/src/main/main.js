@@ -696,6 +696,10 @@ function showUpdateMessageBox(options) {
 
 function performConfirmedQuit({ defer = false } = {}) {
   if (app.isQuitting) return;
+  if (readingPins?.confirmQuit() === false) {
+    cancelUpdateInstallRequest();
+    return false;
+  }
   // Enter the committed-quit state before yielding so no later clipboard
   // write can create an unconfirmed consequence between decision and quit.
   app.isQuitting = true;
@@ -1300,6 +1304,11 @@ function createRetryVerificationSummary(brief, summary) {
 
 // --------------- Window ---------------
 
+// Match reader-theme.css before the first renderer paint and during live resizing.
+function readerBackground() {
+  return nativeTheme.shouldUseDarkColors ? '#13161c' : '#f7f9fc';
+}
+
 function createMainWindow(settings = getStartupSettings()) {
   const storageReady = store.isStoreReady();
   const primaryWorkArea = screen.getPrimaryDisplay().workAreaSize;
@@ -1374,7 +1383,7 @@ function createMainWindow(settings = getStartupSettings()) {
     // cards and the active region selector use a floating window level.
     alwaysOnTop: false,
     transparent: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e211f' : '#fffefa',
+    backgroundColor: readerBackground(),
     resizable: true,
     useContentSize: isTextScaleNativeFixture,
     minWidth: 400,
@@ -1395,7 +1404,7 @@ function createMainWindow(settings = getStartupSettings()) {
   const themedWindow = mainWindow;
   const updateWindowBackground = () => {
     if (!themedWindow.isDestroyed()) {
-      themedWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1e211f' : '#fffefa');
+      themedWindow.setBackgroundColor(readerBackground());
     }
   };
   nativeTheme.on('updated', updateWindowBackground);
@@ -2132,7 +2141,7 @@ function registerAppQuitIpcHandlers() {
     }
     if (decision.status === 'confirmed') {
       uiFixtureRuntime?.recordCommandQSafeExitLifecycle?.({ confirmedDecisionCount: 1 });
-      performConfirmedQuit({ defer: true });
+      if (performConfirmedQuit({ defer: true }) === false) return { status: 'cancelled' };
       return { status: 'confirmed' };
     }
     return decision;
@@ -3011,15 +3020,20 @@ app.on('ready', () => {
     profile: appPackageMetadata.slipstreamNext ? app.getPath('userData') : null,
     revision: appPackageMetadata.slipstreamSourceRevision,
   });
-  termLibrary = createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store: termCardStore });
+  termLibrary = createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store: termCardStore, readerBackground });
   const showCaptureHelp = createCaptureHelp({
     showDialog: options => dialog.showMessageBox(options),
     showHome: () => { if (!app.isQuitting) showMainWindow(); },
     openSettings: () => shell.openExternal(SCREEN_RECORDING_SETTINGS_URL, { activate: true }),
   });
   readingPins = createReadingPins({
+    confirmReferenceDiscard: (window, reason) => dialog.showMessageBoxSync(window, {
+      type: 'question', message: '本文速查还有未保存的修改。',
+      buttons: ['继续编辑', reason === 'quit' ? '放弃修改并退出' : reason === 'close' ? '放弃修改并关闭' : '放弃修改'],
+      defaultId: 0, cancelId: 0, noLink: true,
+    }) === 1,
     onCaptureBlocked: issue => showCaptureHelp({ ...issue, shortcut: shortcutRegistrationStatus.clipboard }),
-    BrowserWindow, ipcMain, screen,
+    BrowserWindow, ipcMain, screen, readerBackground,
     captureAppName: appPackageMetadata.slipstreamNext ? require('../shared/next-preview.cjs').name
       : isReadingPreview ? 'Slipstream 阅读预览' : 'Slipstream',
     captureSupported: ['darwin', 'win32'].includes(process.platform),

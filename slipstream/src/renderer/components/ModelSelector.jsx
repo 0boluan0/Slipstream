@@ -134,6 +134,7 @@ const ModelSelector = forwardRef(function ModelSelector({
           disabled={disabled || isSaving}
           onChange={(event) => updateDraft(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === 'Enter') {
               event.preventDefault();
               commit();
@@ -145,12 +146,15 @@ const ModelSelector = forwardRef(function ModelSelector({
         <select
           id={inputId}
           className="slipstream-input"
+          title={draft}
           value={draft}
           disabled={disabled || isSaving}
           onChange={(event) => updateDraft(event.target.value)}
         >
           {hasSavedModelOutsideList && (
-            <option value={value}>{`当前已保存：${value}`}</option>
+            <optgroup label="当前已保存">
+              <option value={value} aria-label={`当前已保存：${value}`}>{value}</option>
+            </optgroup>
           )}
           {models.map((model) => (
             <option key={model} value={model}>

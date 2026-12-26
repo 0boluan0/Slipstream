@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { assessOcrReview } = require('./ocr-review');
+const { updateReferenceEdit } = require('./reference-edit');
 const { mathAssetUrls } = require('./reading-math-assets');
 const { mathRanges, firstInvalidMathDelimiter, needsMathReview, isMathOnly, firstBareFontCommand,
   withEquationNumber } = require('../shared/reading-math.cjs');
@@ -297,7 +298,8 @@ async function captureStep(operation, signal, timeoutMs, fallback) {
   }
 }
 
-function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMainWindow,
+function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMainWindow, readerBackground,
+  confirmReferenceDiscard = () => false,
   captureRegion, getCaptureWindow = async () => null, performOCR, processReadingText, readScreenshot, recognizeReadingFormulas, requestCapturePermission, canCapture = () => true,
   captureAppName = 'Slipstream', onCaptureBlocked, captureSupported = true, localOcrSupported = true,
   onOpenHome, onReadingCount = () => {}, copyText = () => {}, saveTermCard, findTermCard, referenceStore, onOpenLibrary = () => {}, onOpenSettings = () => {}, onError = () => {}, classifyError = () => '处理没有完成，请重试或检查设置。' }) {
@@ -314,6 +316,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   let disposed = false;
   let referenceData = { papers: [], activePaperId: null };
   let referenceError = '';
+  let referenceSequence = 0;
   let referencesLoaded = !referenceStore;
   const referenceReader = createReferenceReader(referenceStore, syncReferences,
     () => [...pins.values()].some(pin => pin.view.referenceOnly));
@@ -394,7 +397,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         sameSymbolCount: entries.filter((other) => referenceKey(other.symbol) === referenceKey(entry.symbol)).length })) } : null,
         papers: referenceData.papers.map(({ id, title, entries: saved }) => ({ id, title, count: saved.length })),
         activePaperId: referenceData.activePaperId, candidates: candidatesFor(pin),
-        notice: referenceError || pin.referenceNotice, status: pin.referenceStatus || '',
+        notice: referenceError || pin.referenceNotice, editNotice: pin.referenceEditNotice, status: pin.referenceStatus || '',
         availability: referenceReader.status,
         undoAvailable: Boolean(pin.referenceUndo), draft: pin.referenceDraft || null } };
   };
@@ -429,7 +432,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     if ((hadLookup !== hasLookup || expandForTerm) && !pin.manuallyResized && !pin.view.collapsed && !pin.view.referenceOnly) {
       const bounds = pin.window.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
       const compact = pin.compactLookupBounds;
-      const target = clarification ? Math.min(bounds.height + 235, 680) : 680;
+      // Even a one-line translation needs room for a question, the first
+      // few lines of an answer and the follow-up composer together.
+      const target = clarification ? Math.min(680, Math.max(496, bounds.height + 235)) : 680;
       const height = Math.min(area.height, hasLookup ? Math.max(bounds.height, target) : compact?.height || bounds.height);
       const proposedY = !hasLookup && bounds.y === pin.lookupExpandedY ? compact?.y ?? bounds.y : bounds.y;
       const y = Math.max(area.y, Math.min(proposedY, area.y + area.height - height));
@@ -499,6 +504,15 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     return true;
   }
 
+  function canDiscard(pin, reason) {
+    if (!pin.referenceEdit?.dirty && !pin.referenceSaving) return true;
+    if (pin.window.isMinimized()) pin.window.restore();
+    pin.window.show();
+    pin.window.focus();
+    if (pin.referenceSaving) return false;
+    return confirmReferenceDiscard(pin.window, reason);
+  }
+
   function close(pin) {
     if (!pins.delete(pin.id)) return;
     if (pin.view.referenceOnly) referenceReader.closeViewer();
@@ -535,7 +549,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       minHeight: Math.min(220, display.workArea.height),
       title: referenceOnly ? 'Slipstream · 本文速查' : 'Slipstream · 阅读卡片',
       frame: false, resizable: true, show: false, alwaysOnTop: !referenceOnly,
-      skipTaskbar: true, backgroundColor: '#f9faf7',
+      skipTaskbar: true, backgroundColor: readerBackground?.() || '#f7f9fc',
       webPreferences: {
         preload: path.join(__dirname, 'reading-pin', 'preload.js'),
         contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -564,16 +578,19 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     window.webContents.on('will-attach-webview', (event) => event.preventDefault());
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
-      const allowedFiles = ['index.html', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'references-view.js', 'references.css',
+      const allowedFiles = ['index.html', '../../shared/reader-theme.css', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'references-view.js', 'references.css',
         'math-controls.js', 'comparison-view.js', 'limit-view.js', '../../shared/reading-limits.cjs',
         'piecewise-view.js', 'piecewise.css', '../../shared/piecewise.cjs',
         'sentence-cues.js', 'sentence-view.js',
-        'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', '../../shared/image-selection.mjs',
+        'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', '../../shared/image-preview.css', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
       callback({ cancel: !allowedFiles.includes(details.url) && !mathAssetUrls.includes(details.url)
         && details.url !== pathToFileURL(path.join(__dirname, '../shared/reading-notation.cjs')).href
         && !details.url.startsWith('data:image/png;base64,') });
+    });
+    if (referenceOnly) window.on('close', event => {
+      if (alive(pin) && !canDiscard(pin, 'close')) event.preventDefault();
     });
     window.on('closed', () => close(pin));
     followReadingWindow(window, levels.arrange);
@@ -646,10 +663,15 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       pin.paperChosen = referencesLoaded || Boolean(origin?.paperChosen || selectedPaper);
       pin.fromScreen = Boolean(origin?.fromScreen);
     }
-    pin.referenceOrigin = origin && alive(origin)
-      ? { id: origin.id, paperId: origin.view.paperId, sourceKey: origin.captureSource?.key || null } : null;
-    pin.captureSource = source;
-    if (draft) pin.referenceDraft = { ...draft, token: Date.now() };
+    if (pin.referenceEdit || pin.referenceDraft) {
+      // A second card must not steal the first one's draft or attribution.
+      if (draft) pin.referenceEditNotice = '正在编辑一条定义。请先留下或取消，再从阅读卡片记入。';
+    } else {
+      pin.referenceOrigin = origin && alive(origin)
+        ? { id: origin.id, paperId: origin.view.paperId, sourceKey: origin.captureSource?.key || null } : null;
+      pin.captureSource = source;
+      if (draft) pin.referenceDraft = { ...draft, token: ++referenceSequence };
+    }
     publish(pin);
     if (origin !== pin) yieldToUtility(origin);
     if (pin.ready) {
@@ -665,6 +687,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     await loadReferences();
     if (!alive(pin)) return false;
     try {
+      if (pin.referenceEdit && ['paper-undo', 'paper-remove', 'paper-select', 'paper-rename'].includes(action)) return false;
       if (action === 'reference-open') return openReferences(pin.view.paperId, null, pin.captureSource, pin);
       if (action === 'reference-draft') {
         const lookup = pin.view.lookup;
@@ -698,6 +721,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
           const name = payload.title || titleForCapture(pin.captureSource);
           const paper = await referenceStore.create(name, pin.captureSource?.key);
           pin.view.paperId = paper.id;
+          if (pin.referenceEdit && !pin.referenceEdit.paperId) pin.referenceEdit.paperId = paper.id;
         } else {
           await referenceStore.select(payload.paperId || null, pin.captureSource?.key);
           pin.view.paperId = payload.paperId || null;
@@ -781,6 +805,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
           if (payload.id) await referenceStore.edit(paperId, payload.id, input, payload.revision);
           else await referenceStore.add(paperId, input);
           pin.referenceDraft = null;
+          pin.referenceEdit = null;
+          pin.referenceEditNotice = '';
           pin.referenceNotice = '已保存在本机，下次继续阅读时仍可使用。';
         } else if (action === 'reference-remove') {
           await referenceStore.removeEntry(paperId, payload.id, payload.revision);
@@ -1713,13 +1739,39 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (firstRender && !pin.view.referenceOnly) publishPositions();
       setImmediate(() => { if (alive(pin)) maybeStart(pin); });
       const snapshot = state(pin);
+      if (pin.referenceEdit) snapshot.references.resumeEdit = pin.referenceEdit;
       if (restored) {
         snapshot.rendererRestored = true;
         if (pin.view.lookup) snapshot.resumeLookup = pin.resumeLookup;
       }
       return { state: snapshot };
     }
-    if (action === 'close') { close(pin); return true; }
+    if (action === 'close') {
+      if (!canDiscard(pin, 'close')) return false;
+      close(pin);
+      return true;
+    }
+    if (action === 'reference-edit') {
+      if (!pin.view.referenceOnly || pin.referenceSaving) return false;
+      const edit = updateReferenceEdit(pin.referenceEdit, payload, pin.view.paperId);
+      if (!edit) return false;
+      if (!pin.referenceEdit) pin.referenceNotice = '';
+      pin.referenceDraft = null;
+      pin.referenceEdit = edit;
+      return true;
+    }
+    if (action === 'reference-cancel') {
+      if (!pin.view.referenceOnly || !canDiscard(pin, 'cancel')) return false;
+      pin.referenceEdit = null;
+      pin.referenceDraft = null;
+      pin.referenceEditNotice = '';
+      return true;
+    }
+    if (pin.referenceEdit && (action === 'reference-save' || action === 'paper-create')) {
+      if (pin.referenceSaving || (action === 'paper-create' && pin.view.paperId)) return false;
+      pin.referenceSaving = true;
+      return referenceAction(pin, action, payload).finally(() => { pin.referenceSaving = false; });
+    }
     if (action === 'show-home') return !selecting && !pin.view.referenceOnly && Boolean(onOpenHome?.());
     if (action === 'next-reader' || action === 'previous-reader') return switchReader(pin, action === 'next-reader' ? 1 : -1);
     if (['prepare-crop', 'apply-crop', 'cancel-crop'].includes(action)) return cropAction(pin, action, payload);
@@ -1769,7 +1821,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const bounds = pin.window.getBounds();
       const display = screen.getDisplayMatching(bounds);
       const area = display.workArea;
-      const height = Math.round(Math.max(Math.min(280, area.height), Math.min(payload.height, 720, area.height)));
+      // The compact card can use the window's actual minimum height. The
+      // renderer reports layout pixels, native bounds use display points.
+      const contentHeight = Math.ceil(payload.height * pin.window.webContents.getZoomFactor());
+      const height = Math.min(area.height, 720, Math.max(220, contentHeight));
       // When expansion nudges a card up at the bottom edge, keep its original
       // top for the return trip, unless the reader has since moved the card.
       const previous = pin.readingFit;
@@ -1959,6 +2014,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     for (const pin of [...pins.values()]) close(pin);
   }
   return { capture, cancelCapture, openText, openImage, openReferences, invalidateProcessing, clear,
+    confirmQuit: () => [...pins.values()].every(pin => canDiscard(pin, 'quit')),
     showLatest: () => showReader([...recent].at(-1)),
     arrange: levels.arrange,
     get readerCount() { return recent.size; },

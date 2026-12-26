@@ -84,6 +84,28 @@ app.whenReady().then(async () => {
     slider.dispatchEvent(new Event('input'));
     return Math.abs(frame.scrollLeft + frame.clientWidth - frame.scrollWidth) <= 1;
   })()`), true, 'wide formulas have a visible way to reach the right edge');
+  const panKey = key => run(`document.getElementById('formula-frame').dispatchEvent(
+    new KeyboardEvent('keydown', {key:${JSON.stringify(key)},bubbles:true,cancelable:true}))`);
+  const horizontal = () => run(`(() => {
+    const frame = document.getElementById('formula-frame');
+    const box = frame.getBoundingClientRect();
+    return { x: Math.floor(box.left), y: Math.floor(box.top + box.height / 2),
+      width: frame.clientWidth, left: frame.scrollLeft, end: frame.scrollWidth - frame.clientWidth };
+  })()`);
+  await panKey('Home');
+  await until(async () => (await horizontal()).left === 0, 'jump to the first term');
+  const scroll = await horizontal();
+  const pointer = (type, x) => card.webContents.sendInputEvent({ type, x, y: scroll.y,
+    button: 'left', clickCount: 1, modifiers: type === 'mouseUp' ? [] : ['leftButtonDown'] });
+  pointer('mouseDown', scroll.x + scroll.width - 18);
+  pointer('mouseMove', scroll.x + 35);
+  pointer('mouseUp', scroll.x + 18);
+  await until(async () => (await horizontal()).left > 0, 'drag the actual picture');
+  assert(await pixels(1), 'pan never redraws a different formula');
+  await panKey('End');
+  await until(async () => Math.abs((await horizontal()).left - scroll.end) < 1, 'jump to the last term');
+  await panKey('Enter');
+  await until(async () => (await horizontal()).end === 0, 'fit the picture with the keyboard');
   await run("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
   await until(() => card.getBounds().height === initial, 'return to translation');
   assert.equal(await run("document.querySelector('.translation-paragraph').textContent"), result.translation);
@@ -103,6 +125,10 @@ app.whenReady().then(async () => {
     const box = id => document.getElementById(id).getBoundingClientRect();
     return box('formula-pixels').bottom <= box('scroll-area').bottom + 1;
   })()`), 'keep the selected close-up in view');
+  await click('tab-translation');
+  await until(() => run("document.getElementById('formula-viewer').hidden"), 'changing tabs returns to the full content');
+  await click('formula-reveal');
+  await until(() => pixels(0), 'reopen the same area in the translation');
   await click('formula-hide');
   assert.equal(await run("document.getElementById('formula-pixels').width"), 0, 'release hidden pixels');
   assert.equal(calls.length, 1);

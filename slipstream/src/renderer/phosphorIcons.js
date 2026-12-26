@@ -25,7 +25,6 @@ export { DownloadSimple } from '@phosphor-icons/react/DownloadSimple';
 export { Eye } from '@phosphor-icons/react/Eye';
 export { EyeSlash } from '@phosphor-icons/react/EyeSlash';
 export { FileText } from '@phosphor-icons/react/FileText';
-export { GearSix } from '@phosphor-icons/react/GearSix';
 export { HardDrives } from '@phosphor-icons/react/HardDrives';
 export { Keyboard } from '@phosphor-icons/react/Keyboard';
 export { LinkSimple } from '@phosphor-icons/react/LinkSimple';

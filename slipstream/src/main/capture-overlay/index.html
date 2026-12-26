@@ -4,15 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>拖动框选要读的英文</title>
+  <title>Slipstream · 框选阅读</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <img id="screen" alt="当前屏幕，只用于本机框选" draggable="false">
   <div id="dim"></div>
-  <div id="selection" hidden><span id="size"></span></div>
-  <div id="pointer" aria-hidden="true"></div>
-  <div id="guide" role="status"><span class="selection-icon" aria-hidden="true"></span><div><strong>拖动框选要读的英文</strong><span>按住鼠标拖出矩形，松开开始阅读 <b>·</b> Esc 取消</span></div></div>
+  <div id="selection" hidden></div>
+  <div id="guide" role="status">
+    <svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none">
+      <rect width="36" height="36" rx="10" fill="#2469ed"/>
+      <path d="M8 15v-4a3 3 0 0 1 3-3h4m6 0h4a3 3 0 0 1 3 3v4M8 21v4a3 3 0 0 0 3 3h4" stroke="white" stroke-width="2.1" stroke-linecap="round"/>
+      <path d="M18 17.5 30 22l-5 2 3 4-2 1.5-3-4-2.1 4Z" fill="white" stroke="white" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <strong id="instruction">拖动框选，松开阅读</strong>
+      <span>按住 <kbd>Shift</kbd> 看细节 <kbd>Esc</kbd> 取消</span>
+    </div>
+  </div>
+  <div id="detail" aria-hidden="true" hidden>
+    <canvas id="lens" width="304" height="176" hidden></canvas>
+    <span id="size" hidden></span>
+  </div>
+  <div id="pointer" aria-hidden="true" hidden></div>
+  <script src="geometry.js"></script>
   <script src="view.js"></script>
 </body>
 </html>

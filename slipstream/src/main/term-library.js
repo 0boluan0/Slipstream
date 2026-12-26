@@ -4,7 +4,7 @@ const { mathAssetUrls } = require('./reading-math-assets');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store }) {
+function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store, readerBackground }) {
   const directory = path.join(__dirname, 'term-library');
   const entry = path.join(directory, 'index.html');
   const entryUrl = pathToFileURL(entry).href;
@@ -20,7 +20,7 @@ function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store }) {
       return;
     }
     window = new BrowserWindow({ width: 1000, height: 730, minWidth: 640, minHeight: 420,
-      title: 'Slipstream · 术语卡片盒', backgroundColor: '#fbfcf9', show: false,
+      title: 'Slipstream · 术语卡片盒', backgroundColor: readerBackground?.() || '#f7f9fc', show: false,
       webPreferences: { preload: path.join(directory, 'preload.js'), contextIsolation: true,
         nodeIntegration: false, sandbox: true, partition: 'term-library', spellcheck: false } });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -32,7 +32,8 @@ function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store }) {
       if (choice === 1) event.preventDefault();
     });
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    const allowed = ['index.html', 'style.css', 'review.js', 'view.js'].map((file) => pathToFileURL(path.join(directory, file)).href);
+    const allowed = ['index.html', '../../shared/reader-theme.css', 'style.css', 'review.js', 'view.js']
+      .map(file => pathToFileURL(path.join(directory, file)).href);
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowed.includes(details.url) && !mathAssetUrls.includes(details.url) }));
     window.once('ready-to-show', () => { window?.show(); window?.focus(); });
     window.on('closed', () => { window = null; });

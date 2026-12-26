@@ -40,6 +40,7 @@ let manager;
 let providerCalls = 0;
 let copied = '';
 let savedConcepts = 0;
+let discardCount = 0, allowDiscard = false;
 let settings = { setupMode: 'full', activeBackend: 'custom', activeModel: 'fixture', customEndpointUrl: 'http://127.0.0.1:11434/v1' };
 const errors = [];
 const provider = createReadingProcessor(async (...args) => {
@@ -54,6 +55,7 @@ const provider = createReadingProcessor(async (...args) => {
 });
 function createManager(referenceStore = store) {
   return createReadingPins({ BrowserWindow, ipcMain, screen, referenceStore,
+    confirmReferenceDiscard: () => { discardCount++; return allowDiscard; },
     getSettings: () => settings, getMainWindow: () => null, processReadingText: provider,
     saveTermCard: async () => { savedConcepts += 1; return { card: { id: 'fixture' } }; },
     copyText: (value) => { copied = value; }, onError: (message) => errors.push(message), captureSupported: false });
@@ -125,7 +127,22 @@ app.whenReady().then(async () => {
   // the corresponding controls. Operate only once the actual form is ready.
   await until(() => js(reference, `document.getElementById('paper-select').value === ${JSON.stringify(paperA)}
     && !document.getElementById('reference-paper-tools').hidden`), 'new paper form rendered');
-  await js(reference, 'document.getElementById("paper-title").value = "正则化 · 阅读速查"; document.getElementById("paper-rename").click()');
+  const title = (await snapshot(reference)).references.paper.title;
+  await js(reference, 'document.getElementById("paper-manage").click()');
+  assert.equal(await js(reference, 'document.activeElement.id'), 'paper-title');
+  await js(reference, `(() => {
+    const title = document.getElementById('paper-title');
+    title.value = '未确认的输入';
+    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
+  })()`);
+  await act(reference, 'reference-refresh');
+  assert.equal((await snapshot(reference)).references.paper.title, title);
+  assert.equal(await js(reference, 'document.getElementById("paper-title").value'), '未确认的输入');
+  await js(reference, `(() => {
+    const title = document.getElementById('paper-title');
+    title.value = '正则化 · 阅读速查';
+    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  })()`);
   await until(async () => (await snapshot(reference)).references.paper.title === '正则化 · 阅读速查', 'paper rename');
   assert.equal(await act(reference, 'reference-save', { paperId: paperA,
     entry: { symbol: 'x_i', meaning: '无来源的说法。', scope: '', evidence: 'A fabricated quote.', source, origin: 'manual' } }), false);
@@ -163,7 +180,58 @@ app.whenReady().then(async () => {
     'a lookup draft carries the exact source segment for the reader to review');
   assert(await js(reference, 'document.getElementById("reference-editor-details").open'),
     'the source evidence is visible before saving');
+  const editValue = () => js(reference, 'document.getElementById("reference-meaning").value');
+  const editing = () => js(reference, '!document.getElementById("reference-editor").hidden');
+  reference.setContentSize(305, 385);
+  await until(() => js(reference, 'innerWidth <= 310 && innerHeight <= 390'), 'short form');
+  assert(await js(reference, `(() => {
+    const save = document.getElementById('reference-editor-save').getBoundingClientRect();
+    const body = document.getElementById('scroll-area').getBoundingClientRect();
+    return save.top >= body.bottom && save.bottom <= innerHeight;
+  })()`), 'edit actions do not cover the input or the original quote');
+  reference.setContentSize(460, 540);
+  const editText = '此处 q 只在本节定义';
+  await js(reference, `(() => {
+    const field = document.getElementById('reference-meaning');
+    field.value = ${JSON.stringify(editText)};
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await act(reading, 'reference-draft');
+  await snapshot(reference);
+  await js(reference, 'document.getElementById("reference-new").click()');
+  assert.equal(await editValue(), editText, 'neither a reader nor the new button can replace an unfinished definition');
+  assert.equal(await act(reference, 'paper-select', { paperId: null }), false);
+  assert.equal((await snapshot(reference)).paperId, paperA);
+  await js(reference, 'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))');
+  await until(() => discardCount === 1, 'protect edited definition on Escape');
+  assert(await editing());
+  assert.equal(await act(reference, 'close'), false);
+  assert.equal(manager.confirmQuit(), false);
+  assert.equal(discardCount, 3);
+  assert.equal(await editValue(), editText);
+  const reloaded = new Promise(resolve => reference.webContents.once('did-finish-load', resolve));
+  reference.webContents.reload();
+  await reloaded;
+  await until(editing, 'restore the editor on reload');
+  assert.equal(await editValue(), editText);
+  assert.equal(await js(reference, 'document.getElementById("reference-evidence").value'), usage);
+  assert.equal(await act(reading, 'reference-edit', { values: {} }), false, 'editing only belongs to a reference window');
+  allowDiscard = true;
   await js(reference, 'document.getElementById("reference-editor-cancel").click()');
+  await until(async () => !await editing(), 'intentional discard');
+  allowDiscard = false;
+  await js(reference, 'document.getElementById("reference-search").dispatchEvent(new Event("input"))');
+  assert.equal(await editing(), false, 'focus and search do not revive a discarded draft');
+  assert.equal(discardCount, 4);
+  assert.equal((await snapshot(reference)).references.draft, null);
+  await act(reading, 'reference-draft');
+  await until(editing, 'reopen a clean draft');
+  assert.equal(await editValue(), '');
+  await js(reference, 'document.getElementById("reference-editor-cancel").click()');
+  await until(async () => !await editing(), 'dismiss unchanged entry without another question');
+  assert.equal(discardCount, 4);
+  assert.equal((await store.read()).papers[0].entries.length, 2);
+  console.log('ok - an unfinished definition survives another request, Escape, close and quit without writing');
   await manager.openReferences(paperA);
   await lookup(reading, '\\lambda');
   await act(reference, 'reference-save', { paperId: paperA,
@@ -202,8 +270,15 @@ app.whenReady().then(async () => {
 
   // Edit through actual form controls; a subsequent capture must see the correction.
   await js(reference, `document.querySelector('[data-reference-id="${entry.id}"] .reference-actions button').click()`);
-  await js(reference, 'document.getElementById("reference-meaning").value = "正则化权重，已结合本篇原文核对。"; document.getElementById("reference-editor").requestSubmit()');
+  await js(reference, `(() => {
+    const meaning = document.getElementById('reference-meaning');
+    meaning.value = '正则化权重，已结合本篇原文核对。';
+    meaning.dispatchEvent(new Event('input'));
+    meaning.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }));
+  })()`);
   await until(async () => (await snapshot(reference)).references.paper.entries.some((item) => item.meaning.includes('已结合')), 'edit definition');
+  await until(async () => !await editing(), 'saved form closes');
+  assert.equal(manager.confirmQuit(), true, 'the saved form no longer blocks quit');
   assert((await lookup(reading, '\\lambda')).meaning.includes('已结合'));
   await act(reference, 'reference-save', { paperId: paperA,
     entry: { symbol: 'λ', meaning: '附录中表示另一个标量。', scope: '附录', evidence: '', source: '', origin: 'manual' } });
@@ -220,9 +295,13 @@ app.whenReady().then(async () => {
   const readingB = await openText(usage);
   assert.equal((await lookup(readingB, '\\lambda')).meaning, '本文的特征值。');
   assert.equal((await lookup(reading, '\\lambda')).definitions.length, 2);
+  await js(reference, 'document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true }))');
+  assert.equal(await js(reference, 'document.activeElement.id'), 'reference-search');
   await js(reference, 'document.getElementById("reference-search").value = "λ"; document.getElementById("reference-search").dispatchEvent(new Event("input"))');
   assert.equal(await js(reference, 'document.querySelectorAll("#reference-entries .reference-entry").length'), 1, 'Unicode search finds a LaTeX symbol');
   assert.equal(await act(reference, 'reference-save', { paperId: paperA, entry: {} }), false, 'stale-paper writes must be rejected');
+  await js(reference, 'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))');
+  assert.equal(await js(reference, 'document.getElementById("reference-search").value'), '');
 
   for (const window of [readingB, reference]) {
     window.setSize(280, 440);

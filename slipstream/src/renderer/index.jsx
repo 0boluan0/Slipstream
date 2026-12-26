@@ -2,6 +2,8 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './App.css';
+import '../shared/reader-theme.css';
+import './components/ReadingHome.css';
 import { Copy, MagnifyingGlass } from './phosphorIcons';
 
 // These workspace-only leaf icons intentionally belong to the eager entry.

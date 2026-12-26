@@ -1,0 +1,72 @@
+/* The viewport owns scrolling. Its size is independent of the size of the
+   image and the selection, so drawing a box cannot move its origin. */
+.image-stage:not([hidden]) {
+  position: relative;
+  display: flex;
+  align-items: start;
+  cursor: crosshair;
+  touch-action: none;
+  flex: 0 1 auto;
+  container-type: size;
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 100px;
+  height: clamp(140px, calc(91vw / var(--aspect) + 26px), min(62vh, 620px));
+  border: 1px solid var(--reader-line);
+  border-radius: 11px;
+  background: radial-gradient(var(--reader-edge) .9px, transparent 1px) 0 0 / 13px 13px var(--reader-soft);
+}
+.image-stage:focus-visible { outline: 2px solid var(--reader-link); outline-offset: 1px; }
+.image-surface {
+  position: relative;
+  overflow: hidden;
+  margin: auto;
+  flex: none;
+  width: calc(min(100cqw - 14px, (100cqh - 14px) * var(--aspect), var(--iw)) * var(--zoom));
+  aspect-ratio: var(--aspect);
+  box-shadow: 0 1px 4px #11224424;
+  user-select: none;
+}
+.image-surface :is(canvas, img) { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.image-crop {
+  position: absolute;
+  pointer-events: none;
+  outline: 2px solid #246fff;
+  box-shadow: 0 0 0 1px #fff inset, 0 0 0 800vmax #101b3482;
+}
+.image-crop::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 3px solid #246fff;
+  --corner: #000 8px, transparent 8px calc(100% - 8px), #000 calc(100% - 8px);
+  mask: linear-gradient(to right, var(--corner)), linear-gradient(to bottom, var(--corner));
+  mask-composite: intersect;
+}
+.image-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--reader-soft);
+  padding: 2px;
+}
+:is(.image-review, .image-reselect) .image-tools button {
+  min-height: 29px;
+  min-width: 30px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--reader-secondary);
+  background: transparent;
+  font-size: 17px;
+  font-weight: 500;
+}
+:is(.image-review, .image-reselect) .image-tools button:hover:not(:disabled) { background: var(--reader-sheet); color: var(--reader-link); }
+:is(.image-review, .image-reselect) .image-tools .image-zoom-fit { min-width: 37px; font-size: 12px; font-weight: 600; }
+@media (forced-colors: active) {
+  .image-crop { outline: 3px solid Highlight; }
+  .image-crop::before { border-color: CanvasText; }
+  :is(.image-review, .image-reselect) .image-tools button { border: 1px solid ButtonText; }
+}

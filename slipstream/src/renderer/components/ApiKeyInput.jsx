@@ -307,6 +307,7 @@ const ApiKeyInput = forwardRef(function ApiKeyInput({
           disabled={disabled || isSaving || isDeleting}
           onChange={(e) => updateDraft(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === 'Enter') {
               e.preventDefault();
               commit();

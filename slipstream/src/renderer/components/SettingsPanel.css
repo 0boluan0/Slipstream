@@ -1,4 +1,5 @@
 @import 'katex/dist/katex.min.css';
+@import './ReadingSettings.css';
 
 .settings-panel {
   position: relative;

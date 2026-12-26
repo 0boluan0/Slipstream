@@ -248,6 +248,23 @@ async function checkImageRecovery() {
   assert(!await enter({ x: 0, y: 0, ...fixture.getSize() }), 'whole image is never a crop');
   assert(!await enter({ ...region, width: 5 }), 'a missed click must stay inactive');
   assert(await enter(region));
+  const view = await js(original, `(() => {
+    const picture = document.getElementById('crop-image');
+    const width = picture.getBoundingClientRect().width;
+    document.getElementById('crop-zoom').click();
+    const enlarged = picture.getBoundingClientRect().width;
+    document.getElementById('crop-fit')?.click();
+    return [width, enlarged, picture.getBoundingClientRect().width];
+  })()`);
+  assert(view[1] > view[0] && view[2] === view[0], 'return to fit without losing selection');
+  assert(!await js(original, 'document.getElementById("crop-submit").disabled'));
+  original.setSize(280, 220);
+  await until(() => js(original, 'innerHeight <= 221'), 'short reselect window');
+  assert(await js(original, `['crop-submit', 'crop-cancel', 'crop-zoom'].every(id => {
+    const b = document.getElementById(id).getBoundingClientRect();
+    return b.left >= 0 && b.right <= innerWidth + 1 && b.top >= 0 && b.bottom <= innerHeight + 1;
+  })`), 'the smallest reading card shows confirm, cancel and zoom while the contents scroll');
+  original.setSize(460, 520);
   settings.activeModel = 'other';
   await js(original, 'document.querySelector("#crop-submit").click()');
   await until(() => js(original, '!document.querySelector("#crop-error").hidden'), 'service changed warning');
@@ -295,6 +312,22 @@ async function checkDirectQuestions() {
   await until(async () => (await state(card)).phase === 'done', 'translated paragraph');
   assert.equal(await run('document.querySelector(".source-times span").textContent'), '10:00 am → 10:00');
   assert.equal((await state(card)).translation, '第一间九点开。另一间十点开。', 'time hints never enter translation or copy data');
+  await until(() => run('document.getElementById("paper-select").offsetWidth > 0'), 'paper picker');
+  await until(() => card.getBounds().height < 500, 'first automatic fit');
+  await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+  const brief = await run(`(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const text = box('.translation-paragraph'), ask = box('.ask-paragraph');
+    const tab = box('#tab-translation'), paper = box('#paper-select');
+    return {
+      readsFirst: text.bottom <= ask.top,
+      usable: ask.width > 0 && ask.bottom <= box('#scroll-area').bottom,
+      compact: box('#scroll-area').bottom - ask.bottom <= 40,
+      sharesRow: paper.top < tab.bottom && paper.bottom > tab.top && paper.left >= tab.right,
+    };
+  })()`);
+  assert.deepEqual(brief, { readsFirst: true, usable: true, compact: true, sharesRow: true },
+    'a short translation and its actions should fit under a single row of reading tools');
   await click('.ask-paragraph');
   await ready('composing');
   await until(() => run('document.activeElement.id === "clarify-question"'), 'keyboard focus');
@@ -515,6 +548,14 @@ async function checkWideComparison(previous) {
   const card = cards().find(w => w !== previous);
   const run = code => js(card, code);
   await until(async () => (await state(card)).phase === 'done', 'wide source');
+  await run('document.getElementById("tab-parallel").click()');
+  await until(() => run('!!document.querySelector(".source-paragraph .math-scroll")'), 'formula paragraph');
+  await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+  assert(await run(`(() => {
+    const ask = document.querySelector('.ask-paragraph').getBoundingClientRect();
+    return ask.height > 0 && ask.bottom <= document.querySelector('.source-paragraph').getBoundingClientRect().top;
+  })()`), 'a long paragraph should offer direct questions before the source');
+  await run('document.getElementById("tab-translation").click()');
   await run('document.querySelector(".ask-paragraph").click()');
   await until(async () => (await state(card)).lookupStatus === 'composing', 'wide source question');
   card.emit('will-resize', {}, card.getBounds());

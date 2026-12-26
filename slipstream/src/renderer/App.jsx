@@ -111,7 +111,7 @@ function SettingsWorkspaceFallback() {
       aria-labelledby="settings-workspace-loading-title"
       tabIndex={-1}
     >
-      <div className="setup-loading-mark" aria-hidden="true">S</div>
+      <div className="setup-loading-mark" aria-hidden="true"><span className="stream-mark" /></div>
       <p id="settings-workspace-loading-title" role="status" aria-live="polite">
         正在打开设置…当前任务和输入仍保留。
       </p>
@@ -395,6 +395,11 @@ export default function App() {
       }
       if (response?.status === 'preview-confirmed') {
         setQuitPreviewNotice('预览状态：真实应用此时会安全退出。');
+      }
+      if (response?.status === 'cancelled') {
+        lastSettledQuitRequestIdRef.current = requestId;
+        clearCurrentQuitRequest(requestId);
+        return true;
       }
       if (response?.status === 'confirmed' || response?.status === 'preview-confirmed') {
         setSettingsCaptureRequest(null);

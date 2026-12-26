@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Slipstream · 阅读卡片</title>
+  <link rel="stylesheet" href="../../shared/reader-theme.css">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./references.css">
+  <link rel="stylesheet" href="../../shared/image-preview.css">
   <link rel="stylesheet" href="./recrop.css">
   <link rel="stylesheet" href="./formula-viewer.css">
   <link rel="stylesheet" href="./piecewise.css">
@@ -15,7 +17,7 @@
 </head>
 <body>
   <header class="titlebar" id="titlebar">
-    <span class="brand">Slipstream <span id="card-label">阅读</span></span>
+    <span class="brand"><span class="stream-mark" aria-hidden="true"></span>Slipstream <span id="card-label">阅读</span></span>
     <button id="more-readers" hidden popovertarget="reader-actions" title="更多阅读操作" aria-label="更多阅读操作">•••</button>
     <div id="reader-actions">
       <button id="next-reader" hidden title="下一张 · Ctrl Tab，上一张 · Ctrl Shift Tab">
@@ -35,6 +37,12 @@
       <button id="tab-parallel" role="tab" aria-selected="false" aria-controls="reading-content" data-mode="parallel" tabindex="-1">对照</button>
       <button id="tab-image" role="tab" aria-selected="false" aria-controls="original" data-mode="image" tabindex="-1">截图</button>
     </div>
+    <div id="paper-bar" hidden>
+      <label for="paper-select" class="sr-only">这张卡片所属的阅读</label>
+      <select id="paper-select"><option value="">临时阅读</option></select>
+      <button id="open-references" class="text-button">本文速查</button>
+      <button id="paper-manage" class="text-button" aria-controls="paper-management" aria-expanded="false" hidden>管理</button>
+    </div>
     <div class="type-controls" aria-label="阅读字号"><button id="smaller" aria-label="缩小字号" title="缩小字号">A−</button><button id="larger" aria-label="放大字号" title="放大字号">A+</button></div>
     <div id="selection-bar" role="group" aria-label="查询所选内容" hidden>
       <span id="selection-preview" lang="en"></span>
@@ -43,11 +51,6 @@
       <button id="ask-selection" title="按回车打开提问框" aria-keyshortcuts="Enter" hidden>问这一处</button>
       <button id="clear-selection" class="icon-button" aria-label="取消选择，恢复阅读工具" title="取消选择 · Esc"><img src="./icons/X.svg" alt=""></button>
     </div>
-  </div>
-  <div id="paper-bar" hidden>
-    <label for="paper-select" class="sr-only">这张卡片所属的阅读</label>
-    <select id="paper-select"><option value="">临时阅读</option></select>
-    <button id="open-references" class="text-button">本文速查</button>
   </div>
   <main id="scroll-area">
     <div id="restored" role="status" hidden>窗口已恢复。请检查未提交的输入。<button type="button" class="text-button">知道了</button></div>
@@ -59,7 +62,13 @@
     </div>
     <section id="formula-viewer" aria-label="公式原图" hidden>
       <div class="formula-bar">
-        <strong>原图局部<canvas id="formula-label-pixels" width="0" height="0" role="img" hidden></canvas></strong>
+        <strong>
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke-width="1.8" stroke-linecap="round">
+            <path d="M2 7V4a2 2 0 0 1 2-2h3m6 0h3a2 2 0 0 1 2 2v3m0 6v3a2 2 0 0 1-2 2h-3M7 18H4a2 2 0 0 1-2-2v-3M7 10h6"/>
+          </svg>
+          <span>公式原图</span>
+          <canvas id="formula-label-pixels" width="0" height="0" role="img" hidden></canvas>
+        </strong>
         <div id="formula-nav" hidden>
           <button id="formula-prev" aria-label="上一处公式" title="上一处公式">‹</button>
           <span id="formula-number" aria-live="polite"></span>
@@ -68,38 +77,72 @@
         <button id="formula-zoom" aria-pressed="false">放大</button>
         <button id="formula-hide" aria-label="收起公式原图">收起</button>
       </div>
-      <div id="formula-frame" tabindex="0" aria-label="原图局部，放大后可滚动查看">
+      <div id="formula-frame" tabindex="0" role="group" aria-label="公式原图。回车切换放大，方向键移动，Home 和 End 查看两端。" aria-keyshortcuts="Enter Home End">
         <canvas id="formula-pixels" width="0" height="0" role="img" aria-label="原图中的公式"></canvas>
       </div>
-      <label id="formula-slider" hidden>左右查看<input id="formula-pan" type="range" min="0" value="0" aria-label="左右查看原图"></label>
+      <label id="formula-slider" hidden>拖动查看<input id="formula-pan" type="range" min="0" value="0" aria-label="左右查看原图"></label>
     </section>
     <section id="reference-content" aria-label="本文速查" hidden>
-      <div class="reference-intro"><h2>本文速查</h2><p class="muted">记住本文的符号与约定，下次接着读。</p></div>
       <div id="pending-references" hidden>
         <p id="reference-availability" role="status"></p>
         <button id="download-references" class="primary" type="button">下载到本机</button>
       </div>
-      <div id="reference-welcome"><p class="muted">为正在读的论文或章节开一份速查。同一文档的截图可以继续使用。</p><button id="paper-create" class="primary">新建阅读</button></div>
-      <div id="reference-paper-tools" hidden>
-        <div class="reference-title-row"><label for="paper-title" class="sr-only">阅读名称</label><input id="paper-title" maxlength="120" placeholder="给这篇阅读起个名字"><button id="paper-rename">改名</button></div>
-        <div class="reference-tools"><label for="reference-search" class="sr-only">搜索本文符号或含义</label><input id="reference-search" type="search" placeholder="查符号、缩写或含义"><button id="reference-new">记一条</button></div>
-        <p id="reference-empty" class="muted">还没有留下定义。截图阅读时可保存发现的定义，也可以手动记一条。</p>
-        <div id="reference-entries"></div>
-        <details class="paper-management"><summary>管理这篇阅读</summary><p class="muted">关闭浮窗会保留这份速查。读完后可以删除。</p><button id="paper-delete">删除本文速查</button><div id="paper-delete-confirm" hidden><p>删除这篇阅读及其全部定义？</p><button id="paper-delete-confirmed">删除</button><button id="paper-delete-cancel">保留</button></div></details>
+      <div id="reference-welcome">
+        <figure class="paper-example">
+          <figcaption>同一个 λ，两种含义<span>示例</span></figcaption>
+          <div><em>线性代数</em><i>Av = <b>λ</b>v</i><span>特征值</span></div>
+          <div><em>机器学习</em><i>L + <b>λ</b>R</i><span>正则项的权重</span></div>
+        </figure>
+        <h2>记下它在本文里的意思</h2>
+        <p>定义按文章分开保存。下次遇到它，点译文下的符号就能查。</p>
+        <button id="paper-create" class="primary">新建本文速查</button>
       </div>
-    </section>
-    <section id="reference-candidates" aria-label="从原文找到的定义" hidden>
-      <div class="reference-candidate-heading"><h2 id="candidate-heading">原文中的定义</h2><button id="reference-accept-all">全部留下</button></div>
-      <p class="muted">从原文提取，留下前可展开依据核对。</p><div id="candidate-entries"></div>
+      <div id="reference-paper-tools" hidden>
+        <div id="paper-management" hidden>
+          <label for="paper-title">阅读名称</label>
+          <div class="reference-title-row">
+            <input id="paper-title" maxlength="120" placeholder="给这篇阅读起个名字">
+            <button id="paper-rename">改名</button>
+          </div>
+          <p class="muted">关掉窗口后，定义仍保存在这台电脑上。</p>
+          <button id="paper-delete" class="text-button">删除本文速查</button>
+          <div id="paper-delete-confirm" hidden>
+            <p>删除这篇阅读及其全部定义？</p>
+            <button id="paper-delete-cancel">保留</button><button id="paper-delete-confirmed">删除</button>
+          </div>
+        </div>
+        <div class="reference-tools">
+          <label for="reference-search">
+            <img src="./icons/MagnifyingGlass.svg" alt="">
+            <span class="sr-only">搜索本文符号或含义</span>
+            <input id="reference-search" type="search" placeholder="查符号、缩写或含义">
+          </label>
+          <button id="reference-new" class="primary">记一条</button>
+        </div>
+        <p id="reference-empty" class="muted"></p>
+        <div id="reference-entries"></div>
+      </div>
+      <section id="reference-candidates" aria-label="从原文找到的定义" hidden>
+        <div class="reference-candidate-heading">
+          <h2 id="candidate-heading">原文中的定义</h2><button id="reference-accept-all">全部留下</button>
+        </div>
+        <p class="muted">展开原文核对后，再选择要留下哪些。</p>
+        <div id="candidate-entries"></div>
+      </section>
     </section>
     <form id="reference-editor" hidden>
       <h2 id="reference-editor-title">记入本文速查</h2>
+      <p id="reference-edit-notice" role="status" hidden></p>
+      <p id="reference-edit-length" role="status" hidden></p>
       <label for="reference-symbol">符号或名称</label><input id="reference-symbol" maxlength="120" required placeholder="例如 x_i、λ、ELBO">
       <label for="reference-meaning">在本文里的意思</label><textarea id="reference-meaning" maxlength="1500" required placeholder="例如：第 i 个样本的特征向量"></textarea>
-      <details id="reference-editor-details"><summary>适用位置与原文依据</summary><label for="reference-scope">适用位置（选填）</label><input id="reference-scope" maxlength="160" placeholder="例如：第 3 节；实验部分"><label for="reference-evidence">原文依据（选填）</label><textarea id="reference-evidence" maxlength="3000" placeholder="粘贴定义所在的原句"></textarea></details>
-      <div id="reference-editor-preview"></div>
+      <details id="reference-editor-details" class="reading-disclosure">
+        <summary>适用位置与原文依据</summary>
+        <label for="reference-scope">适用位置（选填）</label><input id="reference-scope" maxlength="160" placeholder="例如第 3 节、实验部分">
+        <label for="reference-evidence">原文依据（选填）</label><textarea id="reference-evidence" maxlength="3000" placeholder="粘贴定义所在的原句"></textarea>
+      </details>
+      <div id="reference-editor-preview" aria-label="排版预览" hidden></div>
       <p id="reference-newer" role="status" hidden></p>
-      <div class="reference-tools"><button id="reference-editor-save" class="primary" type="submit">留下</button><button id="reference-editor-cancel" type="button">取消</button></div>
     </form>
     <p id="reference-notice" role="status" hidden></p><button id="paper-undo" class="text-button" hidden>撤销删除</button><button id="reference-refresh" class="text-button" hidden>刷新本文资料</button>
     <div id="reference-offer" hidden><span id="reference-offer-text"></span><button id="reference-offer-open">查看并留下</button></div>
@@ -138,6 +181,11 @@
     <div id="recovery" hidden><button id="retry" class="primary"><img src="./icons/ArrowClockwise.svg" alt="">重试未完成段落</button><button id="retry-crop" data-crop-open hidden>在原图重选</button><button id="retake">重新框选</button><button id="settings">设置</button></div>
     <details id="formula-tools" hidden><summary>公式识别与核对</summary><p id="formula-notice" role="status" class="muted"></p><p class="muted" id="formula-destination">需要重新识别时，可将本次截图交给 DeepSeek 视觉服务。图片只会在点击下方按钮后发送。</p><button id="recognize-formulas">发送截图到 DeepSeek，重新识别</button><p id="formula-unavailable" class="muted" hidden>可以在“校正识别文字”中修改 LaTeX，并实时预览公式。</p></details>
   </main>
+  <div class="reference-tools" id="reference-editor-actions" hidden>
+    <button id="reference-editor-save" class="primary" type="submit" form="reference-editor">留下</button>
+    <button id="reference-editor-cancel" type="button">取消</button>
+    <span id="reference-save-hint"></span>
+  </div>
   <aside id="lookup-panel" aria-labelledby="lookup-title" hidden>
     <div class="lookup-heading">
       <button id="lookup-back" class="text-button" title="返回刚才的原文对照" aria-label="返回刚才的原文对照" hidden>返回</button>
@@ -189,25 +237,40 @@
       <button id="copy" class="icon-button" title="复制完整译文" aria-label="复制完整译文" disabled><img src="./icons/Copy.svg" alt=""></button>
     </div>
   </footer>
-  <dialog id="crop-dialog" aria-labelledby="crop-heading" aria-describedby="crop-help">
-    <div class="crop-head"><h2 id="crop-heading">在原图重选</h2><button id="crop-zoom" aria-pressed="false">放大</button></div>
-    <p id="crop-help" class="muted">只读框内的内容，请带上必要的前后文。结果另开一张卡。</p>
-    <div id="crop-scroll" tabindex="0" aria-label="原图，可滚动查看">
-      <div id="crop-stage"><img id="crop-image" draggable="false" alt="本次阅读的原图"><span id="crop-box" hidden></span></div>
-    </div>
-    <details id="crop-exact">
-      <summary><span id="crop-size" aria-live="polite">还未框选</span> · 调整范围</summary>
-      <div class="crop-fields">
-        <label>左边距<input name="x" type="number" min="0" step="1"></label>
-        <label>上边距<input name="y" type="number" min="0" step="1"></label>
-        <label>宽度<input name="width" type="number" min="6" step="1"></label>
-        <label>高度<input name="height" type="number" min="6" step="1"></label>
+  <dialog id="crop-dialog" class="image-reselect" aria-labelledby="crop-heading" aria-describedby="crop-help crop-destination">
+    <div class="crop-head">
+      <h2 id="crop-heading">在原图重选</h2>
+      <div class="image-tools" role="group" aria-label="缩放预览">
+        <button id="crop-shrink" aria-label="缩小预览" title="缩小预览 (−)">−</button>
+        <button id="crop-fit" class="image-zoom-fit" aria-pressed="true" aria-label="适应窗口" title="适应窗口 (0)">适应</button>
+        <button id="crop-zoom" aria-label="放大预览" title="放大预览 (+)">+</button>
       </div>
-      <p id="crop-pixels" class="muted"></p>
-    </details>
-    <p id="crop-destination" class="muted"></p>
-    <p id="crop-error" role="alert" hidden></p>
-    <div class="crop-actions"><button id="crop-cancel" autofocus>取消</button><button id="crop-submit" class="primary" disabled>只读选区</button></div>
+    </div>
+    <div class="crop-body">
+      <p id="crop-help" class="muted">拖动框选几行。只读选区，结果另开一张卡。</p>
+      <div id="crop-scroll" class="image-stage" tabindex="0" aria-label="原图，可滚动查看">
+        <div id="crop-stage" class="image-surface">
+          <img id="crop-image" draggable="false" alt="本次阅读的原图">
+          <span id="crop-box" class="image-crop" hidden></span>
+        </div>
+      </div>
+      <details id="crop-exact">
+        <summary><span id="crop-size" aria-live="polite">还未框选</span> · 调整范围</summary>
+        <div class="crop-fields">
+          <label>左边距<input name="x" type="number" min="0" step="1"></label>
+          <label>上边距<input name="y" type="number" min="0" step="1"></label>
+          <label>宽度<input name="width" type="number" min="6" step="1"></label>
+          <label>高度<input name="height" type="number" min="6" step="1"></label>
+        </div>
+        <p id="crop-pixels" class="muted"></p>
+      </details>
+      <p id="crop-destination" class="muted"></p>
+      <p id="crop-error" role="alert" hidden></p>
+    </div>
+    <div class="crop-actions">
+      <button id="crop-cancel" autofocus>取消</button>
+      <button id="crop-submit" class="primary" disabled aria-describedby="crop-destination">只读选区</button>
+    </div>
   </dialog>
   <script type="module" src="./recrop.mjs"></script>
   <script src="../../../node_modules/katex/dist/katex.min.js"></script>

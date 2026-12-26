@@ -10,6 +10,8 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
   const reveal = get('formula-reveal'), fromImage = get('formula-original');
   const zoom = get('formula-zoom');
   const pan = get('formula-pan');
+  const scroll = get('scroll-area');
+  let drag = null, inspecting = false;
   let revision, areas, index = 0, zoomed = false, choice = null;
   let waiting = false, imageTab = false;
   let drawn = null, origin = null;
@@ -37,6 +39,9 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
     pan.max = Math.max(0, frame.scrollWidth - frame.clientWidth);
     pan.value = frame.scrollLeft;
     get('formula-slider').hidden = Number(pan.max) < 1;
+    const canPan = Number(pan.max) > 0 || frame.scrollHeight > frame.clientHeight;
+    frame.toggleAttribute('data-overflow', canPan);
+    frame.title = !zoomed ? '点一下，放大这一处' : canPan ? '拖动原图查看，点一下缩回' : '点一下缩回';
   }
 
   function draw() {
@@ -68,6 +73,8 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
     fromImage.hidden = !available || !imageTab || visible;
     for (const button of [reveal, fromImage]) button.setAttribute('aria-expanded', String(visible));
     if (!visible) {
+      inspecting = false;
+      stopDrag();
       if (drawn !== null) {
         canvas.width = canvas.height = 0;
         drawNumber(null);
@@ -76,6 +83,7 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
       return;
     }
     if (drawn !== index) draw();
+    panel.toggleAttribute('data-zoom', zoomed);
     zoom.setAttribute('aria-pressed', String(zoomed));
     zoom.textContent = zoomed ? '适应宽度' : '放大';
     fit();
@@ -98,6 +106,13 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
       drawn = null;
       canvas.width = canvas.height = 0;
     }
+    if (areas && next && imageTab !== (mode === 'image')) {
+      // Opening the screenshot asks for the whole picture. Keep the selected
+      // equation number for a deliberate return, without obscuring either tab.
+      choice = false;
+      zoomed = false;
+      origin = null;
+    }
     areas = next;
     imageTab = mode === 'image';
     waiting = state.phase === 'recognizing' || (state.phase === 'translating' && !state.segments?.length);
@@ -106,6 +121,7 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
 
   function change(open) {
     choice = open;
+    inspecting = open;
     update();
     onLayout();
     if (open) panel.scrollIntoView({ block: 'nearest' });
@@ -122,7 +138,10 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
       return;
     }
     const from = imageTab ? fromImage : reveal;
-    if (!from.hidden) from.focus({ preventScroll: true });
+    if (!from.hidden) {
+      from.focus({ preventScroll: true });
+      from.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function linkNumbers() {
@@ -158,26 +177,87 @@ window.createFormulaViewer = function createFormulaViewer(onLayout) {
   }
 
   function move(step) {
+    stopDrag();
     index = (index + step + areas.boxes.length) % areas.boxes.length;
     change(true);
   }
+
+  function toggleZoom(point) {
+    const box = canvas.getBoundingClientRect();
+    const x = point && box.width ? (point.clientX - box.left) / box.width : 0;
+    const y = point && box.height ? (point.clientY - box.top) / box.height : 0;
+    zoomed = !zoomed;
+    change(true);
+    // Clicking a subscript near the end should not jump to the first term.
+    frame.scrollTo(zoomed ? x * canvas.offsetWidth - frame.clientWidth / 2 : 0,
+      zoomed ? y * canvas.offsetHeight - frame.clientHeight / 2 : 0);
+  }
+
+  function stopDrag() {
+    drag = null;
+    frame.removeAttribute('data-panning');
+  }
+
+  function panTo(event) {
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true;
+    if (!zoomed) return;
+    frame.setAttribute('data-panning', '');
+    frame.scrollTo(drag.left - dx, drag.top - dy);
+  }
+  frame.onpointerdown = event => {
+    if (event.button !== 0 || drag) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY,
+      left: frame.scrollLeft, top: frame.scrollTop, moved: false };
+    frame.setPointerCapture(event.pointerId);
+    frame.focus({ preventScroll: true });
+  };
+  frame.onpointermove = event => { if (drag?.id === event.pointerId) panTo(event); };
+  frame.onpointerup = event => {
+    if (event.pointerId !== drag?.id || event.button !== 0) return;
+    panTo(event);
+    const moved = drag.moved;
+    stopDrag();
+    if (!moved) toggleZoom(event);
+  };
+  frame.onpointercancel = frame.onlostpointercapture = event => {
+    if (event.pointerId === drag?.id) stopDrag();
+  };
+  frame.onkeydown = event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+    switch (event.key) {
+      case 'Enter':
+      case ' ': if (!event.repeat) toggleZoom(); break;
+      case 'Home': frame.scrollLeft = 0; break;
+      case 'End': frame.scrollLeft = frame.scrollWidth; break;
+      default: return;
+    }
+    event.preventDefault();
+  };
 
   reveal.onclick = fromImage.onclick = () => {
     change(true);
     frame.focus({ preventScroll: true });
   };
-  panel.addEventListener('focusin', () => { choice = true; });
+  panel.addEventListener('focusin', () => { choice = inspecting = true; });
   pan.oninput = () => { frame.scrollLeft = Number(pan.value); };
   frame.addEventListener('scroll', () => { pan.value = frame.scrollLeft; });
   get('formula-prev').onclick = () => move(-1);
   get('formula-next').onclick = () => move(1);
   get('formula-hide').onclick = close;
-  zoom.onclick = () => { zoomed = !zoomed; change(true); };
+  zoom.onclick = () => toggleZoom();
   original.addEventListener('load', () => { if (areas) { update(); onLayout(); } });
-  new ResizeObserver(() => {
-    fit();
-    if (choice && !panel.hidden && panel.contains(document.activeElement)) panel.scrollIntoView({ block: 'nearest' });
-  }).observe(frame);
+  scroll.addEventListener('scroll', () => {
+    if (!inspecting) return;
+    const box = frame.getBoundingClientRect(), viewport = scroll.getBoundingClientRect();
+    if (box.bottom <= viewport.top || box.top >= viewport.bottom) inspecting = false;
+  });
+  function keepVisible() {
+    if (inspecting && !panel.hidden) panel.scrollIntoView({ block: 'nearest' });
+  }
+  new ResizeObserver(() => { fit(); keepVisible(); }).observe(frame);
+  window.addEventListener('resize', keepVisible);
   return {
     render,
     linkNumbers,
