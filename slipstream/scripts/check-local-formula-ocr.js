@@ -31,6 +31,8 @@ async function readingOCR(file, options) {
   stage(`ocr:${path.basename(file)}`);
   const result = await service.performReadingOCR(file, options);
   stage(`assert:${path.basename(file)}`);
+  assert.equal(result.formulaOcr?.status, 'done',
+    `${path.basename(file)} formula recognition: ${result.formulaOcr?.reason || 'missing status'}`);
   return result;
 }
 // This authored image suite includes disputed-row rereads. The watchdog is

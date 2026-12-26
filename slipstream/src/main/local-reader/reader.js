@@ -82,13 +82,12 @@ async function readOnDevice({ systemPrompt, userMessage, structuredOutput, signa
   const limit = AbortSignal.timeout(options.timeoutMs || 90000);
   const parent = signal ? AbortSignal.any([signal, limit]) : limit;
   parent.throwIfAborted();
-  const task = Array.isArray(userMessage)
-    ? imageProtocol(userMessage, parent, options.onLocalFormulaAreas).catch(error => ({ error }))
-    : readingProtocol(systemPrompt, userMessage, options);
-  // Start hashing/loading the model while the smaller formula detector works.
-  return engine.use(async (server, running) => {
-    const { system, content, properties, finish, transcription, captionOnly, error } = await task;
-    if (error) throw error;
+  const prepare = Array.isArray(userMessage)
+    ? running => imageProtocol(userMessage, running, options.onLocalFormulaAreas)
+    : undefined;
+  return engine.use(async (server, running, image) => {
+    const { system, content, properties, finish, transcription, captionOnly } =
+      image ?? readingProtocol(systemPrompt, userMessage, options);
     running.throwIfAborted();
     if (captionOnly) options.onLocalCaption?.();
     if (transcription) return transcription;
@@ -105,7 +104,7 @@ async function readOnDevice({ systemPrompt, userMessage, structuredOutput, signa
       onText: options.onText || (() => {}), onUsage: options.onUsage,
     });
     return finish ? finish(raw) : raw;
-  }, parent);
+  }, parent, prepare);
 }
 
 module.exports = { readOnDevice, stop: engine.close, setMemoryPressure: engine.setMemoryPressure };

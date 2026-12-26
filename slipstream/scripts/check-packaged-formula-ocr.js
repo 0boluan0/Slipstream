@@ -30,12 +30,14 @@ app.whenReady().then(async () => {
     const started = Date.now();
     const result = await service.performReadingOCR(file);
     assert.equal(result.formulaOcr.status, 'done');
+    assert(app.getAppMetrics().some(p => p.type === 'Utility' && p.name === 'Slipstream Formula OCR'),
+      'the packaged formula helper must run outside the main process');
     const tex = mathRanges(result.text).map((item) => item.tex.replace(/\s+/g, '')).join(' ');
     if (name === 'fraction') { assert.match(tex, /\\(?:c)?frac/); assert.match(tex, /\\sqrt/); }
     if (name === 'accent') { assert.match(tex, /\\(?:widehat|hat)\{(?:\\boldsymbol\{)?m\}/); assert.match(tex, /\\beta/); }
     if (name === 'expectation') { assert.match(tex, /\\theta/); assert.match(tex, /U/); }
     cases.push({ name, count: result.formulaOcr.count, elapsedMs: Date.now() - started });
   }
-  console.log(JSON.stringify({ version: pkg.version, architecture: process.arch, cases, network: 'blocked', source: 'packaged ASAR, models, native runtime and Swift OCR' }));
+  console.log(JSON.stringify({ version: pkg.version, architecture: process.arch, cases, network: 'main process HTTP requests blocked', source: 'packaged ASAR, models, native runtime and Swift OCR' }));
 }).then(async () => { await service?.cleanup(); fs.rmSync(work, { recursive: true, force: true }); app.exit(0); })
   .catch(async (error) => { console.error(error); await service?.cleanup(); fs.rmSync(work, { recursive: true, force: true }); app.exit(1); });

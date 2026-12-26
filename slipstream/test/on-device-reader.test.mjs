@@ -115,6 +115,36 @@ test('one card cancelling during loading cannot cancel another card or leak a wa
   assert.equal(closed, 2);
 });
 
+test('image preparation overlaps boot, stops on startup failure and cannot retire a healthy server', async t => {
+  const { createEngine } = await import('../src/main/local-reader/engine.js');
+  const boot = Promise.withResolvers();
+  let starts = 0, closed = 0, preparation;
+  const engine = createEngine({ start: async () => {
+    if (++starts === 1) return boot.promise;
+    return { close: () => closed++ };
+  } });
+  t.after(engine.close);
+  const blocked = engine.use(() => assert.fail('no server'), undefined, signal => {
+    preparation = signal;
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  });
+  await Promise.resolve();
+  assert(preparation && !preparation.aborted, 'image processing starts while the model is loading');
+  boot.reject(new Error('invalid pack'));
+  await assert.rejects(blocked, /invalid pack/);
+  assert(preparation.aborted);
+  const read = (_server, running, source) => {
+    assert.equal(running.aborted, false);
+    return source;
+  };
+  assert.equal(await engine.use(read, undefined, async () => 'new selection'), 'new selection');
+  const missing = Object.assign(new Error('no OCR model'), { code: 'ENOENT' });
+  await assert.rejects(engine.use(read, undefined, async () => { throw missing; }), /no OCR model/);
+  assert.equal(closed, 0);
+  assert.equal(await engine.use(read, undefined, async () => 'still working'), 'still working');
+  assert.equal(starts, 2);
+});
+
 test('memory pressure retires an idle model and never interrupts work on either card', async t => {
   const { createEngine } = await import('../src/main/local-reader/engine.js');
   t.mock.timers.enable({ apis: ['setTimeout'] });

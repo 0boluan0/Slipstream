@@ -81,6 +81,8 @@ function build() {
     const metadata = checkBundle(app, source.sourceRevision);
     assert.equal(metadata.slipstreamMacSelection, true);
     assert.equal(metadata.slipstreamMemoryPressure, true);
+    execFileSync(require('electron'), [path.join(__dirname, 'check-packaged-formula-ocr.js'), app],
+      { stdio: 'inherit', cwd: root });
     fs.symlinkSync('/Applications', path.join(contents, 'Applications'));
     const output = path.join(root, 'release/next');
     fs.mkdirSync(output, { recursive: true });

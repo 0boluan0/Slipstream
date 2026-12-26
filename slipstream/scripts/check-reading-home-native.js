@@ -38,6 +38,7 @@ let library;
 let providerCalls = 0;
 let screenRequests = 0;
 let rejectTextHandoff = false;
+let acknowledgeText;
 let rejectSetupTrial = false;
 let shortcutConflict = false;
 const invocations = [];
@@ -89,9 +90,10 @@ app.whenReady().then(async () => {
     'app:session-risk-update', 'terms:get', 'clipboard:pending-status', 'app:quit-listener-ready',
     'app:settings-listener-ready', 'capture:listener-ready', 'app:settings-request-handled',
     'reading:open-text', 'reading:open-image', 'reading:library-open', 'reading:references-open', 'screenshot:capture', 'llm:process',
-    'settings:set', 'provider:connection-test', 'app:quit-decision'];
+    'settings:set', 'provider:connection-test', 'app:quit-decision', 'llm:cancel'];
   for (const channel of channels) ipcMain.handle(channel, (_event, value, settingValue) => {
     invocations.push(channel);
+    if (channel === 'llm:cancel') return false; // No workspace task in this fixture.
     if (channel === 'clipboard:read') {
       assert.equal(value?.image, true);
       return { text: '', previewPng: samplePixels };
@@ -132,8 +134,13 @@ app.whenReady().then(async () => {
       assert.ok(value.image.startsWith('data:image/png;base64,'));
       return { success: true, pinned: true };
     }
-    if (channel === 'reading:open-text') return rejectTextHandoff
-      ? { success: false, errorCode: 'reading-busy' } : pins.openText(value);
+    if (channel === 'reading:open-text') {
+      if (rejectTextHandoff) return { success: false, errorCode: 'reading-busy' };
+      const result = pins.openText(value);
+      // The card and home are separate renderers. A fast card can finish
+      // before home receives the opening acknowledgement. Force that order.
+      return new Promise(resolve => { acknowledgeText = () => { acknowledgeText = null; resolve(result); }; });
+    }
     if (channel === 'reading:library-open') { library.open(); return true; }
     if (channel === 'reading:references-open') return pins.openReferences();
     if (channel === 'screenshot:capture') { screenRequests += 1; return { success: false, cancelled: true }; }
@@ -190,6 +197,12 @@ app.whenReady().then(async () => {
   await pin.webContents.executeJavaScript('document.getElementById("tab-translation").dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }))');
   assert.equal(await pin.webContents.executeJavaScript('document.activeElement.id'), 'tab-parallel');
   await pin.webContents.executeJavaScript('document.getElementById("tab-translation").click()');
+  const isOpening = () => js('document.querySelector(".process-button").getAttribute("aria-busy") === "true"');
+  const hasSettled = () => js('document.querySelector(".process-button").getAttribute("aria-busy") === "false"');
+  await until(isOpening, 'home waits for the open card');
+  assert.match(await js('document.querySelector("textarea").value'), /eigenvector/, 'keep source until acceptance');
+  acknowledgeText();
+  await until(hasSettled, 'home received the opening acknowledgement');
   assert.equal(await js('document.querySelector("textarea").value'), '', 'accepted text transfers into the independent card');
   await pin.webContents.executeJavaScript('document.querySelector(".term-chip").click()');
   await until(async () => (await stateOf(pin)).lookupStatus === 'done', 'contextual term explanation');
@@ -218,6 +231,22 @@ app.whenReady().then(async () => {
   assert(await js('document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1'), 'home must reflow at 200%');
   await shot(main, '05-reading-home-200.png');
   main.webContents.setZoomFactor(1); main.setSize(820, 720);
+  await js('document.querySelector(".capture-sample > button").click()');
+  await js('document.querySelector(".process-button").click()');
+  await until(() => acknowledgeText && isOpening(), 'second handoff in progress');
+  await showHome();
+  await js(`(() => {
+    const textarea = document.querySelector("textarea");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(textarea, "A different draft.");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  acknowledgeText();
+  await until(hasSettled, 'second handoff acknowledged');
+  assert.equal(await js('document.querySelector("textarea").value'), 'A different draft.',
+    'a late acknowledgement must not erase newer text');
+  await js('document.querySelector(".capture-input__clear").click()');
+  await until(() => js('document.querySelector("textarea").value === ""'), 'clear test draft before fresh setup');
+  pins.clear();
   Object.assign(settings, { setupMode: 'unconfigured', activeBackend: 'free_translate', activeModel: 'google-translate' });
   await main.loadFile(entry);
   await until(() => js('Boolean(document.querySelector("#setup-title"))'), 'first use');

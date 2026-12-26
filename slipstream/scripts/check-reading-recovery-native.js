@@ -65,6 +65,115 @@ function DelayedFirstLoad(options) {
   };
   return window;
 }
+async function checkStopAndReselect() {
+  const { nativeImage } = require('electron');
+  const fixture = nativeImage.createFromPath(path.join(__dirname, '../src/shared/reading-setup.png'));
+  const settings = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local', screenshotReadingMode: 'image' };
+  const destination = { backend: 'on_device', model: 'local', endpoint: '' };
+  const attempts = [];
+  pins = createReadingPins({ BrowserWindow: HiddenWindow, ipcMain, screen, getMainWindow: () => null,
+    getSettings: () => settings,
+    readScreenshot: args => new Promise(resolve => attempts.push({ ...args, resolve })) });
+  assert(pins.openImage({ image: fixture.toDataURL(), destination }).success);
+  const card = cards()[0];
+  await until(() => js(card, 'Boolean(window.readingPin && document.querySelector("#loading")?.offsetWidth)'), 'reading image');
+  const { revision } = await state(card);
+  const prepare = payload => js(card, 'window.readingPin.act("prepare-crop",' + JSON.stringify(payload) + ')');
+  assert.equal((await prepare({ revision })).success, false);
+  assert.equal((await prepare({ revision: revision - 1, stop: true })).success, false);
+  settings.activeBackend = 'openai';
+  assert.equal((await prepare({ revision, stop: true })).success, false, 'check the destination again before stopping');
+  settings.activeBackend = 'on_device';
+  assert(!attempts[0].signal.aborted, 'no implicit or stale interruption');
+  assert(await js(card, 'Boolean(document.querySelector("#stop-crop")?.offsetWidth)'), 'stop before any translation');
+  const stop = async selector => {
+    await js(card, 'document.querySelector(' + JSON.stringify(selector) + ').click()');
+    await until(() => js(card, 'document.querySelector("#crop-dialog").open && !document.querySelector("#crop-zoom").disabled'), 'stop and select');
+    assert.equal((await state(card)).phase, 'stopped');
+    assert(attempts.at(-1).signal.aborted);
+    assert(await js(card, 'document.querySelector("#crop-submit").disabled'));
+    await js(card, 'document.querySelector("#crop-cancel").click()');
+    assert(await js(card, 'document.querySelector("#retry").offsetWidth > 0'));
+  };
+  await stop('#stop-crop');
+  const late = { text: 'Old answer.', translation: '迟到的译文。', terms: [] };
+  attempts[0].onTranscription(late.text);
+  attempts[0].onPreview(late);
+  attempts[0].onTranslation(late);
+  attempts[0].resolve(late);
+  const stopped = await state(card);
+  assert.equal(stopped.phase, 'stopped');
+  assert.equal(stopped.translation, '');
+  assert.equal(stopped.image, attempts[0].image);
+  assert(!stopped.canEditSource);
+  assert.equal(attempts.length, 1, 'cancel preserves the original without sending it again');
+  await js(card, 'document.querySelector("#retry").click()');
+  await until(() => attempts.length === 2, 'retry original image');
+  assert.equal(attempts[1].image, attempts[0].image);
+  assert.equal(attempts[1].transcribedText, undefined);
+  attempts[1].onTranscription('Correct image.');
+  await js(card, 'document.querySelector("#tab-image").click()');
+  await until(() => js(card, 'document.querySelector("#original [data-crop-open]").innerText === "停止并重选"'), 'stop on image tab');
+  await stop('#original [data-crop-open]');
+  attempts[1].resolve(late);
+  assert((await state(card)).canEditSource);
+  await js(card, 'document.querySelector("#retry").click()');
+  await until(() => attempts.length === 3, 'retry known text');
+  assert.equal(attempts[2].transcribedText, 'Correct image.');
+  assert(!(await state(card)).canStopForCrop);
+  attempts[2].resolve({ text: 'Correct image.', translation: '正确的图片。', terms: [] });
+  await until(async () => (await state(card)).phase === 'done', 'translation after stop');
+  assert.equal((await state(card)).translation, '正确的图片。');
+  assert.equal(cards().length, 1);
+  settings.activeBackend = 'openai';
+  assert(pins.openImage({ image: fixture.toDataURL(), destination: { ...destination, backend: 'openai' } }).success);
+  const external = cards().find(w => w !== card);
+  await until(() => js(external, 'Boolean(window.readingPin && document.querySelector("#loading")?.offsetWidth)'), 'external image');
+  assert(!(await state(external)).canStopForCrop);
+  assert(!await js(external, 'document.getElementById("stop-crop").offsetWidth'));
+  assert(!await js(external, 'window.readingPin.act("ready").then(({state}) => window.readingPin.act("prepare-crop", { revision: state.revision, stop: true })).then(r => r.success)'));
+  assert(!attempts.at(-1).signal.aborted);
+  attempts.at(-1).resolve(late);
+  pins.dispose();
+  console.log('Stopped active image read, ignored late answers and resumed the right image or recognized text.');
+}
+async function checkFormulaRecovery() {
+  const { nativeImage } = require('electron');
+  const fixture = nativeImage.createFromPath(path.join(__dirname, '../src/shared/reading-setup.png'));
+  const settings = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local', screenshotReadingMode: 'image' };
+  const destination = { backend: 'on_device', model: 'local', endpoint: '' };
+  const attempts = [];
+  pins = createReadingPins({ BrowserWindow: HiddenWindow, ipcMain, screen, getMainWindow: () => null,
+    getSettings: () => settings,
+    readScreenshot: async ({ image }) => {
+      attempts.push(image);
+      if (attempts.length === 1) throw new Error('formula-ocr-timeout');
+      if (attempts.length === 2) throw new Error('formula-worker-failed');
+      return { text: 'A short formula.', translation: '一个短公式。', terms: [] };
+    } });
+  assert(pins.openImage({ image: fixture.toDataURL(), destination }).success);
+  const card = cards()[0];
+  for (const [index, expected] of [/超时/u, /意外中断/u].entries()) {
+    await until(async () => (await state(card)).phase === 'error' && js(card, 'document.querySelector("#retry")?.offsetWidth'),
+      'original image recovery');
+    assert.match(await js(card, 'document.getElementById("notice").innerText'), expected);
+    assert.equal(attempts.length, index + 1, 'no silent retries');
+    assert(await js(card, 'document.getElementById("notice-image").offsetWidth > 0'));
+    assert(await js(card, 'document.getElementById("retry-crop").offsetWidth > 0'));
+    await js(card, 'document.getElementById("retry-crop").click()');
+    await until(() => js(card, 'document.getElementById("crop-dialog").open'), 'reselect after interrupted formula pass');
+    await js(card, 'document.getElementById("crop-cancel").click()');
+    await until(() => js(card, '!document.getElementById("crop-dialog").open'), 'cancel reselect and keep this card');
+    assert.equal(attempts.length, index + 1);
+    await js(card, 'document.getElementById("retry").click()');
+    await until(() => attempts.length === index + 2, 'one explicit retry');
+  }
+  await until(async () => (await state(card)).phase === 'done', 'reading recovered');
+  assert.equal(new Set(attempts).size, 1, 'preserve the original region across retries');
+  assert.equal((await state(card)).translation, '一个短公式。');
+  pins.dispose();
+  console.log('Formula recovery passed: timeout, interrupted worker, original pixels and explicit retry.');
+}
 // Reopen the stored PNG without another system capture, and keep the first card intact.
 async function checkImageRecovery() {
   const { nativeImage } = require('electron');
@@ -403,6 +512,8 @@ app.whenReady().then(async () => {
   pins.dispose();
   await checkDirectQuestions();
   pins.dispose();
+  await checkStopAndReselect();
+  await checkFormulaRecovery();
   await checkImageRecovery();
   finish(0);
 }).catch(error => { console.error(error); finish(1); });

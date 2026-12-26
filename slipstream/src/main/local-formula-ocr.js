@@ -1,12 +1,11 @@
 'use strict';
 
-// Specialized image-to-LaTeX inference only. No provider, credential or network
-// client belongs in this module. Weights are loaded lazily, then released idle.
-const fs = require('node:fs/promises');
-const path = require('node:path');
-const crypto = require('node:crypto');
+// Keep nativeImage and geometry here. Heavyweight model sessions and all
+// blocking ONNX calls live in the on-demand formula utility process.
 const { nativeImage } = require('electron');
-const manifest = require('./local-formula-models.json');
+const { createFormulaRuntime } = require('./formula-runtime');
+const { marginFor, detectorInput, cropSide } = require('./formula-pixels');
+const { tokenDecoder } = require('./formula-decoder');
 const { proseSuperscript, conditionalAccentCandidate } = require('./formula-document');
 
 function cancelled(signal, deadline) {
@@ -18,35 +17,10 @@ function cancelled(signal, deadline) {
   if (Date.now() > deadline) throw new Error('formula-ocr-timeout');
 }
 
-function rgbTensor(image, size, normalize, ort) {
-  const bitmap = normalize ? image.resize({ width: size, height: size, quality: 'best' }).toBitmap() : image.toBitmap();
-  const source = normalize ? { width: size, height: size } : image.getSize();
-  const plane = size * size, data = new Float32Array(3 * plane);
-  for (let i = 0; i < plane; i++) for (let c = 0; c < 3; c++) {
-    // Native bitmaps are BGRA on both supported Mac architectures.
-    const px = Math.max(0, Math.min(source.width - 1, ((i % size) + .5) * source.width / size - .5));
-    const py = Math.max(0, Math.min(source.height - 1, (Math.floor(i / size) + .5) * source.height / size - .5));
-    const x = Math.floor(px), y = Math.floor(py), dx = px - x, dy = py - y;
-    const at = (xx, yy) => bitmap[(yy * source.width + xx) * 4 + 2 - c];
-    const value = Math.round((1 - dy) * ((1 - dx) * at(x, y) + dx * at(Math.min(x + 1, source.width - 1), y))
-      + dy * ((1 - dx) * at(x, Math.min(y + 1, source.height - 1)) + dx * at(Math.min(x + 1, source.width - 1), Math.min(y + 1, source.height - 1)))) / 255;
-    data[c * plane + i] = normalize ? (value - .5) / .5 : value;
-  }
-  return new ort.Tensor('float32', data, [1, 3, size, size]);
-}
-
-function detectorInput(image, ort) {
-  // A real screenshot can end directly against a symbol. Give the detector
-  // page-like margins without discarding or inventing any source pixels.
-  const { width, height } = image.getSize(), margin = Math.max(8, Math.round(width * .04));
-  const paddedSize = { width: width + margin * 2, height: Math.max(height + margin * 2, Math.ceil((width + margin * 2) / 2)) };
-  const pixels = image.toBitmap(), padded = Buffer.alloc(paddedSize.width * paddedSize.height * 4, 255);
-  for (let y = 0; y < height; y++) pixels.copy(padded,
-    ((y + margin) * paddedSize.width + margin) * 4, y * width * 4, (y + 1) * width * 4);
-  const canvas = nativeImage.createFromBitmap(padded, paddedSize);
-  return { image: rgbTensor(canvas, 800, false, ort),
-    im_shape: new ort.Tensor('float32', Float32Array.of(800, 800), [1, 2]),
-    scale_factor: new ort.Tensor('float32', Float32Array.of(800 / paddedSize.height, 800 / paddedSize.width), [1, 2]) };
+async function detect(model, image, deadline) {
+  const size = image.getSize();
+  const data = await model.detect(detectorInput(size, image.toBitmap()), deadline);
+  return detectBoxes({ data }, size);
 }
 
 function overlap(a, b) {
@@ -56,7 +30,7 @@ function overlap(a, b) {
 }
 
 function detectBoxes(output, size) {
-  const margin = Math.max(8, Math.round(size.width * .04));
+  const margin = marginFor(size.width);
   const data = output.data, boxes = [];
   // PP-DocLayoutV3: class, score, left, top, right, bottom, reading order.
   // The published model labels display formulas 5 and inline formulas 15.
@@ -382,30 +356,10 @@ function stronglyCutAtBottom(image, box, size) {
   return true;
 }
 
-async function recognizeCrop(model, image, signal, deadline) {
+function recognizeCrop(model, image, signal, deadline) {
   cancelled(signal, deadline);
-  const encoded = await model.encoder.run({ pixel_values: rgbTensor(image, 384, true, model.ort) });
-  const ids = [1];
-  let confidence = 1;
-  for (let step = 0; step < 384; step++) {
-    cancelled(signal, deadline);
-    const output = await model.decoder.run({
-      input_ids: new model.ort.Tensor('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]),
-      encoder_hidden_states: encoded.last_hidden_state,
-    });
-    const logits = output.logits.data, vocab = output.logits.dims[2], offset = logits.length - vocab;
-    let best = 0;
-    for (let i = 1; i < vocab; i++) if (logits[offset + i] > logits[offset + best]) best = i;
-    let sum = 0;
-    for (let i = 0; i < vocab; i++) sum += Math.exp(logits[offset + i] - logits[offset + best]);
-    confidence = Math.min(confidence, 1 / sum);
-    ids.push(best);
-    if (best === 2) break;
-  }
-  if (ids.at(-1) !== 2) throw new Error('formula-token-limit');
-  const latex = model.decode(ids);
-  if (!latex || latex.includes('�')) throw new Error('formula-invalid-latex');
-  return { latex, confidence };
+  const bitmap = image.resize({ width: cropSide, height: cropSide, quality: 'best' }).toBitmap();
+  return model.crop(bitmap, deadline);
 }
 
 function regularizerTerms(latex) {
@@ -463,66 +417,18 @@ async function recheckMultilineRegularizer(model, crop, latex, confidence, signa
   return { latex: corrected, rechecked: corrected !== latex };
 }
 
-// Decode the published ByteLevel tokenizer without importing a language-model
-// framework. IDs 0–3 are its special tokens; regular tokens include UTF-8 bytes.
-function tokenDecoder(json) {
-  const bytes = [...Array(94)].map((_, i) => i + 33)
-    .concat([...Array(12)].map((_, i) => i + 161), [...Array(82)].map((_, i) => i + 174));
-  const chars = [...bytes];
-  for (let i = 0, extra = 0; i < 256; i++) if (!bytes.includes(i)) { bytes.push(i); chars.push(256 + extra++); }
-  const byteOf = new Map(chars.map((code, i) => [String.fromCodePoint(code), bytes[i]]));
-  const tokens = Object.fromEntries(Object.entries(json.model.vocab).map(([text, id]) => [id, text]));
-  return (ids) => Buffer.from([...ids.filter((id) => id > 3).map((id) => tokens[id]).join('')]
-    .map((char) => byteOf.get(char))).toString('utf8').trim();
-}
-
 function createLocalFormulaOcr(modelDir) {
-  let loading, sessions, idle;
-  let queue = Promise.resolve();
-  async function load() {
-    if (sessions) return sessions;
-    if (loading) return loading;
-    loading = (async () => {
-      for (const file of manifest.files) {
-        const content = await fs.readFile(path.join(modelDir, file.name));
-        if (crypto.createHash('sha256').update(content).digest('hex') !== file.sha256) throw new Error('formula-model-integrity');
-      }
-      const ort = require('onnxruntime-node');
-      const options = { executionProviders: ['cpu'], intraOpNumThreads: 4, interOpNumThreads: 1 };
-      const opened = [];
-      try {
-        for (const name of ['detector', 'encoder', 'decoder']) opened.push(await ort.InferenceSession.create(path.join(modelDir, `${name}.onnx`), options));
-        const decode = tokenDecoder(JSON.parse(await fs.readFile(path.join(modelDir, 'tokenizer.json'), 'utf8')));
-        sessions = { ort, detector: opened[0], encoder: opened[1], decoder: opened[2], decode };
-        return sessions;
-      } catch (error) { await Promise.all(opened.map((session) => session.release())); throw error; }
-    })().finally(() => { loading = null; });
-    return loading;
-  }
-  async function cleanup() {
-    clearTimeout(idle);
-    const previous = sessions;
-    sessions = null;
-    if (previous) await Promise.all(['detector', 'encoder', 'decoder'].map((key) => previous[key].release()));
-  }
-  async function recognize(imagePath, { signal } = {}) {
-    // One capture at a time bounds native model memory and CPU competition.
-    const run = queue.then(async () => {
-      clearTimeout(idle);
-      // A fresh install must hash and open all three models before its first
-      // inference. Give that one cold start more time; subsequent captures
-      // keep the shorter interactive deadline.
+  const runtime = createFormulaRuntime(modelDir);
+  function recognize(imagePath, { signal } = {}) {
+    return runtime.run(signal, async model => {
       const started = Date.now();
-      let deadline = started + (sessions ? 25000 : 60000);
-      cancelled(signal, deadline);
-      const model = await load();
+      let deadline = started + (model.warm ? 25000 : 60000);
       cancelled(signal, deadline);
       const image = Buffer.isBuffer(imagePath) ? nativeImage.createFromBuffer(imagePath) : nativeImage.createFromPath(imagePath);
       const size = image.getSize();
       if (image.isEmpty() || size.width * size.height > 20_000_000) throw new Error('formula-image-size');
-      const detected = await model.detector.run(detectorInput(image, model.ort));
+      const boxes = await detect(model, image, deadline);
       cancelled(signal, deadline);
-      const boxes = detectBoxes(detected.fetch_name_0, size);
       // A wide, shallow crop of a numbered algorithm can make the layout
       // model classify every equation as prose. Revisit overlapping 1000px
       // strips at a readable scale, and discard regions cut by an inner seam.
@@ -535,8 +441,7 @@ function createLocalFormulaOcr(modelDir) {
           cancelled(signal, deadline);
           const x = Math.round(last * index / (count - 1));
           const tile = image.crop({ x, y: 0, width, height: size.height });
-          const inferred = await model.detector.run(detectorInput(tile, model.ort));
-          for (const candidate of detectBoxes(inferred.fetch_name_0, tile.getSize())) {
+          for (const candidate of await detect(model, tile, deadline)) {
             if (candidate.score < .3 || (x > 0 && candidate.x <= 2)
               || (x + width < size.width && candidate.x + candidate.w >= width - 2)) continue;
             const box = { ...candidate, x: candidate.x + x };
@@ -555,8 +460,7 @@ function createLocalFormulaOcr(modelDir) {
         for (const x of [0, size.width - width]) {
           cancelled(signal, deadline);
           const tile = image.crop({ x, y: 0, width, height: size.height });
-          const inferred = await model.detector.run(detectorInput(tile, model.ort));
-          for (const candidate of detectBoxes(inferred.fetch_name_0, tile.getSize())) {
+          for (const candidate of await detect(model, tile, deadline)) {
             const box = { ...candidate, x: candidate.x + x, tiled: true };
             if (box.score < .12 || !weakAccentGeometry(box, size)
               || boxes.some((existing) => overlap(existing, box) > .65)) continue;
@@ -679,13 +583,9 @@ function createLocalFormulaOcr(modelDir) {
       const masked = maskFormulaRegions(image, formulas, size);
       return { formulas, masked, size, milliseconds: Date.now() - started, clippedBottomY };
     });
-    queue = run.catch(() => {});
-    try { return await run; }
-    finally { idle = setTimeout(() => { queue = queue.then(cleanup).catch(() => {}); }, 120000); idle.unref(); }
   }
-  async function recheckCharacters(imagePath, original, detected, { signal } = {}) {
-    const run = queue.then(async () => {
-      clearTimeout(idle);
+  function recheckCharacters(imagePath, original, detected, { signal } = {}) {
+    return runtime.run(signal, async model => {
       const image = Buffer.isBuffer(imagePath) ? nativeImage.createFromBuffer(imagePath) : nativeImage.createFromPath(imagePath);
       const size = image.getSize();
       if (image.isEmpty() || !detected.formulas.length) return detected;
@@ -693,7 +593,7 @@ function createLocalFormulaOcr(modelDir) {
         reviewSymbol: formula.reviewSymbol || sourceDisagreesOnDelta(formula, original, size) }));
       const candidates = characterCandidates(original, size, baseline);
       if (!candidates.length) return { ...detected, formulas: baseline };
-      const model = await load(), deadline = Date.now() + 20000;
+      const deadline = Date.now() + 20000;
       const pixels = image.toBitmap();
       const supplements = [];
       for (const candidate of candidates) {
@@ -706,13 +606,13 @@ function createLocalFormulaOcr(modelDir) {
         // small screenshot sizes the decoder can mistake that blank border for
         // an empty subscript, making otherwise agreeing symbol reads disagree.
         const crop = trimFormulaCrop(image.crop({ x: box.x, y: box.y, width: box.w, height: box.h }));
-        let readings;
+        const readings = [];
         try {
-          readings = await Promise.all([0, .1, .2].map((ratio) => recognizeCrop(model,
-            ratio ? padFormulaCrop(crop, ratio) : crop, signal, deadline)));
+          for (const ratio of [0, .1, .2]) readings.push(await recognizeCrop(model,
+            ratio ? padFormulaCrop(crop, ratio) : crop, signal, deadline));
         } catch (error) {
           if (signal?.aborted || error?.isCancellation) throw error;
-          if (Date.now() >= deadline) break;
+          if (Date.now() >= deadline || !['formula-token-limit', 'formula-invalid-latex'].includes(error.message)) break;
           continue;
         }
         const atoms = readings.map(({ latex }) => box.sourceToken
@@ -730,11 +630,8 @@ function createLocalFormulaOcr(modelDir) {
       const formulas = [...baseline, ...supplements].sort((a, b) => a.y - b.y || a.x - b.x);
       return { ...detected, formulas, masked: maskFormulaRegions(image, formulas, size) };
     });
-    queue = run.catch(() => {});
-    try { return await run; }
-    finally { idle = setTimeout(() => { queue = queue.then(cleanup).catch(() => {}); }, 120000); idle.unref(); }
   }
-  return { recognize, recheckCharacters, cleanup: () => { queue = queue.then(cleanup); return queue; } };
+  return { recognize, recheckCharacters, cleanup: runtime.cleanup, setMemoryPressure: runtime.setMemoryPressure };
 }
 
 module.exports = { createLocalFormulaOcr, detectBoxes, tokenDecoder, characterCandidates,

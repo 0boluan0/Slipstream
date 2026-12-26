@@ -112,11 +112,12 @@
       </section>
       <p id="reading-hint" class="muted" hidden>选中英文词句，查看这一处的意思。</p>
       <div id="loading" aria-hidden="true"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton short"></div></div>
+      <button id="stop-crop" data-crop-open hidden>停止并重选</button>
       <div id="translation" lang="zh-CN"></div>
     </div>
     <section id="original" role="tabpanel" aria-labelledby="tab-image" tabindex="0" hidden>
       <img id="source-image" alt="本次框选的原始截图">
-      <div class="source-caption"><button id="formula-original" aria-controls="formula-viewer" aria-expanded="false" hidden>放大公式</button><button data-crop-open hidden>在原图重选</button><span id="source-caption">原始截图</span><button id="image-zoom" aria-pressed="false">原始尺寸</button></div>
+      <div class="source-caption"><button id="formula-original" aria-controls="formula-viewer" aria-expanded="false" hidden>放大公式</button><button id="original-crop" data-crop-open hidden>在原图重选</button><span id="source-caption">原始截图</span><button id="image-zoom" aria-pressed="false">原始尺寸</button></div>
       <p id="source-text" lang="en" hidden></p>
       <button id="edit-source">校正识别文字</button>
     </section>

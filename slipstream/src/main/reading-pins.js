@@ -10,6 +10,7 @@ const { formulaRecognitionAvailable } = require('./formula-recognition');
 const { imageReadingAvailable } = require('./reading-image');
 const { imageDestination, imageForReading, cropForReading } = require('./reading-image-input');
 const { canRenderMath } = require('./formula-document');
+const { formulaMessage } = require('./formula-errors');
 const { DEFAULTS } = require('../shared/constants.cjs');
 const { processingLocationForSettings } = require('../shared/endpoint-location.cjs');
 const { validateEndpointUrl, validateOllamaEndpointUrl } = require('./validation');
@@ -352,10 +353,15 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     return pin.view.sourceText || (retained && retained.generation === generation
       && retained.image === pin.view.image ? retained.text : '');
   }
+  function canStopForCrop(pin) {
+    return Boolean(pin.localImageRevision === pin.revision && pin.generation === generation
+      && pin.controller && !pin.controller.signal.aborted && pin.view.imageReading && pin.view.image
+      && ['recognizing', 'translating'].includes(pin.view.phase) && !pin.view.segments.length && !pin.view.sourceText);
+  }
   const state = (pin) => {
     const paper = paperFor(pin);
     const entries = paper?.entries || [];
-    return { ...pin.view, revision: pin.revision, canEditSource: Boolean(editableSource(pin)),
+    return { ...pin.view, revision: pin.revision, canEditSource: Boolean(editableSource(pin)), canStopForCrop: canStopForCrop(pin),
       segments: deduplicateReadingTerms(pin.view.segments).map((segment) => {
         const seen = new Set();
         const referenceHits = entries.flatMap((entry) => {
@@ -1124,15 +1130,25 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (payload?.ticket === pin.crop?.ticket) pin.crop = null;
       return true;
     }
+    const stop = action === 'prepare-crop' && payload?.stop === true && canStopForCrop(pin);
     if (!pin.view.imageReading || !pin.view.image || disposed
-      || !['done', 'error', 'partial'].includes(pin.view.phase)) return stale;
+      || (!stop && !['done', 'error', 'partial', 'stopped'].includes(pin.view.phase))) return stale;
     if (action === 'prepare-crop') {
-      pin.crop = null;
       if (payload?.revision !== pin.revision) return stale;
       try {
         const { settings, destination } = settingsForReading();
-        pin.crop = { ticket: require('node:crypto').randomUUID(), destination: imageDestination(settings),
-          revision: pin.revision, generation };
+        if (payload.stop && (pin.generation !== generation || settings.activeBackend !== 'on_device')) return stale;
+        const ticket = require('node:crypto').randomUUID(), target = imageDestination(settings);
+        if (stop) {
+          // Invalidate callbacks before aborting. Keep a clean transcription for explicit retry.
+          pin.revision += 1;
+          pin.controller.abort();
+          pin.controller = null;
+          update(pin, { phase: 'stopped', notice: pin.view.imageTextReady
+            ? '原图和识别出的文字已保留。可以继续翻译或重选范围。'
+            : '原图已保留，可以重选范围或重新读图。' });
+        }
+        pin.crop = { ticket, destination: target, revision: pin.revision, generation };
         return { success: true, ticket: pin.crop.ticket, description: destination };
       } catch { return stale; }
     }
@@ -1410,7 +1426,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         const spacedOperator = document.spacedOperatorUnresolved > 0;
         const formulaNotice = localFormula?.count
           ? `已在本机识别 ${localFormula.count} 处公式${localFormula.uncertain ? `（${localFormula.uncertain} 处需留意${markedUncertain ? '，已在公式预览标出' : ''}）` : ''}。${unrenderableFormula ? `其中 ${localFormula.unrenderable} 处无法排版，保留了 LaTeX 原文；请校正后再翻译。` : ''}${repairedCaseDelimiter ? `已为 ${localFormula.caseDelimiterRepairs} 处分段公式补上仅用于排版的不可见右定界符，请与截图核对。` : ''}${spacedOperator ? '公式中的 e x p 可能是指数函数 exp，但本地读数不足以确认；请对照原图校正。' : ''}${denseFormula ? '这一框公式较密集。先点击标出的公式与截图逐一对照；若字形难辨，再缩小到一两条公式重框。' : '请对照原图核对。'}`
-          : formulaIssue ? '本地公式识别组件未就绪，本次只完成了文字识别。若原文包含公式，请先对照截图校正。' : '';
+          : formulaIssue ? `${formulaMessage(localFormula.reason) || '本机未能读出公式。'}本次只完成了文字识别，请先对照截图校正。` : '';
         pin.generation = generation;
         update(pin, { sourceText: document.text, destination,
           formulaNotice: `${formulaNotice}${referenceHint}${dimensionHint}${primeHint}${spellingHint}${hyphenationHint}${multiplierHint}${regularizerHint}${proseGlyphHint}`.trim(),
@@ -1503,6 +1519,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const transcribedUncertain = pin.imageCorrection === null ? [] : pin.imageUncertain;
     if (transcribedText === undefined) pin.imageTranscription = null;
     const revision = ++pin.revision, requestGeneration = generation, paperId = pin.view.paperId;
+    pin.localImageRevision = configuration.settings.activeBackend === 'on_device' && transcribedText === undefined ? revision : null;
     const active = () => alive(pin) && !controller.signal.aborted && pin.revision === revision && generation === requestGeneration;
     // A source shown only because its translation failed is not an accepted reading.
     const clearFallbackSource = pin.sourceFallback ? { sourceText: '' } : {};
@@ -1588,7 +1605,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
               ? '这次结果中的数学含义未通过核对，已停止显示。原图保留在“截图”中，请重试。'
               : error?.message === 'reading-image-invalid-output' || error instanceof SyntaxError
                 ? '这张图没有读完整，原图已保留。请重试，或重新框选清晰的一段英文。'
-                : classifyError(error, configuration.settings.activeBackend) });
+                : configuration.settings.activeBackend === 'on_device' && formulaMessage(error?.message)
+                  ? `${formulaMessage(error.message)}原图保留在“截图”中。`
+                  : classifyError(error, configuration.settings.activeBackend) });
       return false;
     } finally { if (pin.controller === controller) pin.controller = null; }
   }
@@ -1681,7 +1700,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return true;
     }
     if (action === 'review') {
-      if (!['done', 'partial', 'error'].includes(pin.view.phase)) return false;
+      if (!['done', 'partial', 'error', 'stopped'].includes(pin.view.phase)) return false;
       const source = editableSource(pin);
       if (!source) {
         update(pin, { notice: '尚无可校正的文字，请重新读这张图或重新框选。' }); return false;

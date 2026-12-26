@@ -459,6 +459,7 @@ function render(next) {
       ? '选中中文追问 · 展开原文查词' : '划英文查词 · 中英文都能问';
   }
   if (state.imageReading && state.formulaStatus === 'uncertain') labels.done = '请对照截图核对';
+  labels.stopped = '已停止';
   if (state.captionOnly) {
     labels.done = '仅依据图注 · 可对照截图';
     labels.translating = '正在翻译图注…';
@@ -474,12 +475,15 @@ function render(next) {
   byId('notice').hidden = !state.notice;
   byId('notice').textContent = state.notice || '';
   const uncertainImage = state.imageReading && state.formulaStatus === 'uncertain' && state.phase === 'done';
-  const showOriginal = state.imageReading && state.image && mode !== 'image' && state.phase === 'error';
+  const showOriginal = state.imageReading && state.image && mode !== 'image' && ['error', 'stopped'].includes(state.phase);
   byId('notice-tools').hidden = !uncertainImage && !showOriginal;
   byId('notice-image').hidden = mode === 'image';
+  const canCrop = state.imageReading && state.image && ['done', 'partial', 'error', 'stopped'].includes(state.phase);
   for (const action of document.querySelectorAll('[data-crop-open]')) {
-    action.hidden = !state.imageReading || !state.image || !['done', 'partial', 'error'].includes(state.phase)
-      || (action.id === 'notice-crop' && !uncertainImage);
+    const stop = state.canStopForCrop && ['stop-crop', 'original-crop'].includes(action.id);
+    action.hidden = !stop && (!canCrop || action.id === 'stop-crop' || (action.id === 'notice-crop' && !uncertainImage));
+    if (action.id === 'original-crop') action.textContent = stop ? '停止并重选' : '在原图重选';
+    action.dataset.stop = String(Boolean(stop));
     action.dataset.revision = state.revision;
   }
   byId('notice-retake').hidden = !uncertainImage;
@@ -538,10 +542,12 @@ function render(next) {
   byId('reading-content').setAttribute('aria-labelledby', mode === 'parallel' ? 'tab-parallel' : 'tab-translation');
   byId('reading-hint').hidden = state.explainSupported || (mode !== 'parallel' && !sourceOpen.size) || !segments.length;
   byId('reading-hint').textContent = '选中英文词句可单独翻译。解释术语需要配置模型。';
-  byId('recovery').hidden = !['error', 'partial'].includes(state.phase);
+  byId('recovery').hidden = !['error', 'partial', 'stopped'].includes(state.phase);
+  byId('settings').hidden = state.phase === 'stopped';
   byId('retry').hidden = !state.sourceText && !state.imageReading;
-  byId('retry').lastChild.textContent = state.imageReading
-    ? state.imageTextReady ? '重试这段文字' : '重新读这张图' : '重试未完成段落';
+  const retryText = state.phase === 'stopped' ? '继续翻译' : '重试这段文字';
+  byId('retry').lastChild.textContent = !state.imageReading ? '重试未完成段落'
+    : state.imageTextReady ? retryText : '重新读这张图';
   byId('original').hidden = mode !== 'image' || !state.image;
   const figure = Boolean(state.captionOnly && state.image);
   byId('figure-reading').hidden = !figure;

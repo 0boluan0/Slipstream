@@ -5247,6 +5247,7 @@ export default function FloatingPanel({
                   type="button"
                   className="process-button"
                   onClick={() => triggerProcessing()}
+                  aria-busy={isOpeningReading}
                   disabled={
                     !inputText.trim()
                     || isSourceTooLong

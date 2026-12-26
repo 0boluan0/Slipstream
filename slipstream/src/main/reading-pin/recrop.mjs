@@ -48,7 +48,7 @@ function select(area, editing = false) {
 async function open(trigger) {
   if (current || dialog.open) return;
   const revision = Number(trigger.dataset.revision);
-  const request = current = {};
+  const request = current = { trigger };
   picture.src = document.getElementById('source-image').src;
   element('exact').open = false;
   element('destination').textContent = '正在确认处理位置…';
@@ -64,14 +64,7 @@ async function open(trigger) {
   element('scroll').scrollTo(0, 0);
   dialog.scrollTop = 0;
   try {
-    await picture.decode();
-    if (current !== request) return;
-    const width = picture.naturalWidth, height = picture.naturalHeight;
-    request.size = { width, height };
-    element('pixels').textContent = `原图 ${width} × ${height} 像素。边距从左上角算起。`;
-    for (const input of fields) input.max = (['x', 'width'].includes(input.name) ? width : height)
-      - (['x', 'y'].includes(input.name) ? 6 : 0);
-    const result = await act('prepare-crop', { revision });
+    const result = await act('prepare-crop', { revision, stop: trigger.dataset.stop === 'true' });
     if (current !== request) {
       if (result?.ticket) discard(result.ticket);
       return;
@@ -80,6 +73,13 @@ async function open(trigger) {
       element('destination').textContent = '';
       return message(errors[result?.errorCode] || failure);
     }
+    try { await picture.decode(); } catch (error) { discard(result.ticket); throw error; }
+    if (current !== request) { discard(result.ticket); return; }
+    const width = picture.naturalWidth, height = picture.naturalHeight;
+    request.size = { width, height };
+    element('pixels').textContent = `原图 ${width} × ${height} 像素。边距从左上角算起。`;
+    for (const input of fields) input.max = (['x', 'width'].includes(input.name) ? width : height)
+      - (['x', 'y'].includes(input.name) ? 6 : 0);
     request.ticket = result.ticket;
     element('destination').textContent = result.description;
     sync();
@@ -91,10 +91,12 @@ async function open(trigger) {
 }
 function close() {
   if (!current || current.busy) return;
+  const trigger = current.trigger;
   if (current.ticket) discard(current.ticket);
   current = null;
   picture.removeAttribute('src');
   dialog.close();
+  if (!trigger.offsetWidth) document.getElementById('retry').focus();
 }
 async function apply() {
   if (submit.disabled || !current?.region || current.busy) return;

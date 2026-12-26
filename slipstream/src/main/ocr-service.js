@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('node:fs/promises');
 const { createOcrEnvironment } = require('./ocr-environment');
 const { createLocalFormulaOcr } = require('./local-formula-ocr');
+const { formulaFailure } = require('./formula-errors');
 const { mergeFormulaDocument } = require('./formula-document');
 const { reconcileProseOcr, isolatedGlyphDisagreements, proseTokenDisagreements } = require('./prose-ocr-reconciliation');
 const { missingInteriorRows, orderedAgreement, rect } = require('./interior-prose-recheck');
@@ -647,7 +648,7 @@ async function performReadingOCR(imagePath, { signal, onProgress, detected } = {
   if (formulaResult.status === 'rejected') {
     const error = formulaResult.reason;
     if (signal?.aborted || error?.isCancellation) throw error;
-    return { ...original, formulaOcr: { status: error.code === 'ENOENT' ? 'unavailable' : 'failed', count: 0 } };
+    return { ...original, formulaOcr: formulaFailure(error) };
   }
   let recognized = formulaResult.value;
   if (recognized.formulas.length) {
@@ -801,6 +802,7 @@ module.exports = {
   performOCR,
   performReadingOCR,
   recognizeReadingFormulas: formulaOcr.recognize,
+  setMemoryPressure: formulaOcr.setMemoryPressure,
   recheckIsolatedProseGlyphs,
   recheckProseTokens,
   recheckMergedProseAboveFormula,

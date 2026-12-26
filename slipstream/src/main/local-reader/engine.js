@@ -151,23 +151,34 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
     return state;
   }
 
-  async function use(operation, signal) {
+  async function use(operation, signal, prepare) {
     signal?.throwIfAborted();
     const state = current || boot();
-    const requestSignal = signal ? AbortSignal.any([signal, state.controller.signal]) : state.controller.signal;
+    const preparation = prepare && new AbortController();
+    const requestSignal = AbortSignal.any([signal, state.controller.signal, preparation?.signal].filter(Boolean));
+    let connected = false;
     state.users++;
     clearTimeout(state.timer);
     try {
-      const server = await waitForServer(state.ready, requestSignal);
+      // Prepare the selected image during boot. If either side fails, release
+      // this card's work without destroying a server being used by other cards.
+      const [server, input] = await Promise.all([
+        waitForServer(state.ready, requestSignal),
+        prepare && Promise.resolve().then(() => {
+          requestSignal.throwIfAborted();
+          return prepare(requestSignal);
+        }),
+      ]);
       requestSignal.throwIfAborted();
-      const result = await operation(server, requestSignal);
+      connected = true;
+      const result = await operation(server, requestSignal, input);
       requestSignal.throwIfAborted();
       return result;
     } catch (error) {
       // Aborting one stream can itself surface as ECONNRESET. Never retire
       // a shared model or turn this into a failure of the other card.
       requestSignal.throwIfAborted();
-      if (current === state && state.instance
+      if (connected && current === state && state.instance
         && ['ENOENT', 'ECONNREFUSED', 'ECONNRESET', 'EPIPE'].includes(error.code)) {
         // Do not replay a request which might already have streamed text.
         // A user retry must start with a fresh verified process and socket.
@@ -176,6 +187,7 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
       }
       throw error;
     } finally {
+      preparation?.abort();
       state.users--;
       if (!state.users && current === state) {
         // Even under pressure leave one short handoff between transcription

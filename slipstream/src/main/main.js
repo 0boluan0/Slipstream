@@ -3040,7 +3040,11 @@ app.on('ready', () => {
     && appPackageMetadata.slipstreamNext === true && appPackageMetadata.slipstreamMemoryPressure === true) {
     try {
       const monitor = require(path.join(process.resourcesPath, 'scripts', 'reading-memory.node'));
-      monitor(require('./local-reader/reader').setMemoryPressure);
+      const reader = require('./local-reader/reader');
+      monitor(active => {
+        reader.setMemoryPressure(active);
+        OCRService.setMemoryPressure(active);
+      });
     } catch { /* The regular idle timer remains active if notifications are unavailable. */ }
   }
   autoUpdateManager = createAutoUpdateManager({
