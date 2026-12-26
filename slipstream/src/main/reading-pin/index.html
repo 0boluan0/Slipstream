@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./references.css">
   <link rel="stylesheet" href="./recrop.css">
   <link rel="stylesheet" href="./formula-viewer.css">
+  <link rel="stylesheet" href="./piecewise.css">
 <link rel="stylesheet" href="../../../node_modules/katex/dist/katex.min.css">
 <link rel="stylesheet" href="../reading-math/style.css">
 </head>
@@ -149,7 +150,7 @@
       <p id="clarify-focus" class="muted" hidden></p>
       <blockquote id="lookup-quote" lang="en"></blockquote>
       <p id="clarify-limit" role="note" hidden></p>
-      <div id="lookup-result" aria-live="polite"><p id="lookup-basis" class="muted" hidden></p><p class="lookup-label" id="meaning-label">概念是什么</p><p id="lookup-meaning"></p><p class="lookup-label" id="note-label">放在这段里</p><p id="lookup-note" class="muted"></p><details id="lookup-evidence" hidden><summary>查看相关原文</summary><blockquote id="lookup-evidence-quote" lang="en"></blockquote></details><p id="lookup-notice" role="alert" hidden></p></div>
+      <div id="lookup-result" aria-live="polite"><p id="lookup-basis" class="muted" hidden></p><p class="lookup-label" id="meaning-label">概念是什么</p><div id="case-evidence" role="note" hidden></div><p id="lookup-meaning"></p><p class="lookup-label" id="note-label">放在这段里</p><p id="lookup-note" class="muted"></p><details id="lookup-evidence" hidden><summary>查看相关原文</summary><blockquote id="lookup-evidence-quote" lang="en"></blockquote></details><p id="lookup-notice" role="alert" hidden></p></div>
     </div>
     <div class="questions">
       <div class="turn-line">
@@ -207,6 +208,7 @@
   <script type="module" src="./recrop.mjs"></script>
   <script src="../../../node_modules/katex/dist/katex.min.js"></script>
 <script src="../../shared/reading-math.cjs"></script>
+<script src="../../shared/piecewise.cjs"></script>
 <script src="../../shared/reading-limits.cjs"></script>
 <script src="../../shared/reading-notation.cjs"></script>
 <script src="../reading-math/view.js"></script>
@@ -214,6 +216,7 @@
 <script src="./questions-view.js"></script>
 <script src="./math-controls.js"></script>
 <script src="./comparison-view.js"></script>
+<script src="./piecewise-view.js"></script>
 <script src="./limit-view.js"></script>
 <script src="./window-controls.js"></script>
 <script src="./formula-viewer.js"></script>

@@ -2,7 +2,7 @@
 
 const { mathRanges, displayEquationParts } = require('../../shared/reading-math.cjs');
 const { samePrintedEquation, reconcileFormulas } = require('./formulas');
-const { layoutAgrees, proseForCounting } = require('./layout-agreement');
+const { shortDisplay, layoutAgrees, proseForCounting } = require('./layout-agreement');
 const { verifiedDisplay } = require('./named-display');
 
 function proseLayout(reading) {
@@ -91,8 +91,12 @@ function checkedLayout(rows, formulas) {
   return ranges;
 }
 
-function hasDisplay(original, padded, { size, formulas, clippedBottomY }) {
-  return size && clippedBottomY == null && original?.confidence >= .7 && padded?.confidence >= .7
+function hasDisplay(original, padded, detected) {
+  return original?.confidence >= .7 && padded?.confidence >= .7 && completeDisplay(detected);
+}
+
+function completeDisplay({ size, formulas, clippedBottomY }) {
+  return size && clippedBottomY == null
     && formulas.some(f => f.display && !f.reviewEdge && f.confidence >= .65
       && f.x > 0 && f.y > 0 && f.w > 0 && f.h > 0 && f.x + f.w < size.width && f.y + f.h < size.height
       && /[=<>]|\\(?:gets|leq|geq|approx|equiv)\b/u.test(f.latex));
@@ -180,11 +184,38 @@ async function recoverEchoedFormulas(value, original, padded, detected, readRows
   return { source: doc.text, uncertain: ['公式排版不完整，已在本机逐行补读。请核对符号、运算和字形。'] };
 }
 
+// A one-line instruction may have too few distinct words for the coverage
+// estimate. Require the entire display plus the position, order and exact
+// surrounding text from both views. Never join fragments of the readings.
+async function shortContext(result, original, padded, detected, readRows) {
+  const { formulas } = detected;
+  if (formulas.length !== 1 || result.uncertain.length || !original?.blocks?.length || !padded?.blocks?.length
+    || !completeDisplay(detected)) return result;
+  const [formula] = formulas;
+  const [only] = mathRanges(result.source);
+  if (!only?.display || only.start !== 0 || only.end !== result.source.length
+    || formula.reviewAccent || formula.reviewSymbol || !samePrintedEquation(only.tex, formula.latex)) return result;
+  let rows;
+  try { rows = await readRows(); }
+  catch (error) {
+    if (error.name === 'AbortError' || error.isCancellation) throw error;
+    return { source: result.source, uncertain: ['公式旁可能有漏字，请核对原图。'] };
+  }
+  const ranges = checkedLayout(rows, formulas);
+  if (ranges?.length !== 1 || rows.formulaOcr.uncertain) return result;
+  const doc = rows.document;
+  if (doc.spacedOperatorUnresolved || doc.uncertainFormulaCount || doc.proseSpellingConflicts?.length
+    || doc.hyphenationReview?.length || !samePrintedEquation(ranges[0].tex, only.tex)) return result;
+  if (!shortDisplay(doc, ranges[0], original, padded)) return result;
+  return { source: doc.text, uncertain: ['已补读公式旁的短句。请核对原图和条件。'] };
+}
+
 // An image model can return just one formula crop instead of the whole
 // excerpt. Recover only an extensive omission supported by both local readings.
 async function recoverMissingLines(result, original, padded, detected, readRows) {
   const coverage = proseCoverage(original, padded);
-  if (!coverage || coverage(result.source) >= .55) return result;
+  if (!coverage) return shortContext(result, original, padded, detected, readRows);
+  if (coverage(result.source) >= .55) return result;
   const invalid = () => new Error('reading-image-no-text');
   const { readingTextFromOcr } = require('../reading-document');
   const rows = await readRows();

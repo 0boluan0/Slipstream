@@ -18,7 +18,7 @@ function atRight(box, region) {
     && Math.abs(1 - box.y - box.h / 2 - region.y - region.h / 2) < .45 * region.h;
 }
 
-function project(view, regions, labels, joins) {
+function project(view, regions, labels, joins, spaceInside = false) {
   if (!view.blocks?.length || view.text.includes('@') || view.blocks.map(b => b.text).join('\n') !== view.text) return null;
   const inside = regions.map(() => ''), seen = new Set();
   let current = -1, outside = '';
@@ -34,7 +34,11 @@ function project(view, regions, labels, joins) {
       continue;
     }
     for (const letter of row.characters) {
-      if (/^\s+$/u.test(letter.text)) { outside += ' '; continue; }
+      if (/^\s+$/u.test(letter.text)) {
+        outside += ' ';
+        if (spaceInside && current >= 0) inside[current] += ' ';
+        continue;
+      }
       const b = letter.boundingBox;
       if (!valid(b)) return null;
       // Vision measures from the lower left, formula regions from the top.
@@ -49,6 +53,7 @@ function project(view, regions, labels, joins) {
         current = i;
       }
     }
+    if (spaceInside && current >= 0) inside[current] += ' ';
     outside += '\n';
   }
   if (seen.size !== labels.length) return null;
@@ -102,7 +107,7 @@ function layoutAgrees(doc, ranges, original, padded, conflicts) {
 // A named expression can look like several missing words when the formula
 // decoder spaces its letters. Require all prose, including punctuation and
 // negations, on the same side of one isolated display in both readings.
-function isolatedDisplay(doc, range, original, padded) {
+function isolatedDisplay(doc, range, original, padded, spaceInside = false) {
   const regions = doc.formulaRegions;
   if (regions?.length !== 1 || !valid(regions[0]) || !range.display || doc.text.includes('@')) return null;
   const before = doc.text.slice(0, range.start), after = doc.text.slice(range.end);
@@ -111,11 +116,48 @@ function isolatedDisplay(doc, range, original, padded) {
   const outside = flatten(before + ' @0@ ' + after);
   const prints = [];
   for (const view of [original, padded]) {
-    const projected = project(view, regions, [], []);
+    const projected = project(view, regions, [], [], spaceInside);
     if (!projected?.inside[0] || flatten(projected.outside) !== outside) return null;
     prints.push(projected.inside[0]);
   }
   return prints;
 }
 
-module.exports = { atRight, isolatedDisplay, layoutAgrees, proseForCounting };
+// A math block can arrive before a sentence higher up the page and can
+// lower a page's average confidence. Move one whole, high-confidence line
+// only when its exact text and physical side of the display both match.
+function separateLine(view, region, line, above) {
+  const blocks = view.blocks;
+  if (!valid(region) || !blocks?.length || blocks.map(b => b.text).join('\n') !== view.text) return null;
+  const lines = blocks.filter(({ boundingBox: box }) => valid(box)
+    && (1 - box.y <= region.y || 1 - box.y - box.h >= region.y + region.h));
+  if (lines.length !== 1 || !(lines[0].confidence >= .97) || lines[0].text !== line) return null;
+  const [outer] = lines;
+  if ((1 - outer.boundingBox.y <= region.y) !== above) return null;
+  const ordered = blocks.filter(block => block !== outer);
+  if (above) ordered.unshift(outer);
+  else ordered.push(outer);
+  return { ...view, blocks: ordered, text: ordered.map(b => b.text).join('\n') };
+}
+
+function shortDisplay(doc, range, original, padded) {
+  const before = doc.text.slice(0, range.start).trim(), after = doc.text.slice(range.end).trim();
+  let views = [original, padded];
+  const oneLine = Boolean(before) !== Boolean(after) && !/[\r\n]/u.test(before + after);
+  const ordered = oneLine && views.map(v => separateLine(v, doc.formulaRegions[0], before || after, Boolean(before)));
+  if (ordered && ordered.every(Boolean)) views = ordered;
+  else if (!views.every(v => v.confidence >= .7)) return false;
+  const prints = isolatedDisplay(doc, range, views[0], views[1], true);
+  if (!prints) return false;
+  // Avoid forming a word by joining two labels from different rows. A
+  // printed label with nonbreaking space may touch one variable in OCR.
+  const labels = [...range.tex.matchAll(/\\(?:text|mathrm)\s*\{([a-zA-Z ]+)(~?)\s*\}/gu)]
+    .map(([, label, space]) => ({ name: label.replace(/ /gu, ''), space }));
+  return prints.every(raw => coveredByFormula(raw.replace(/[a-zA-Z]+/gu, word => {
+    if (/^(?:no|not|and|for|but)$/iu.test(word)) return word;
+    return labels.some(({ name, space }) => name === word || (space && name.length >= 2
+      && word.startsWith(name) && word.length === name.length + 1)) ? ' ' : word;
+  }), range.tex));
+}
+
+module.exports = { atRight, shortDisplay, isolatedDisplay, layoutAgrees, proseForCounting };

@@ -156,3 +156,82 @@ test('a case disagreement near an index needs a corroborating whole formula and 
     await assert.rejects(complete(sample), /reading-image-no-text/u, String(change));
   }
 });
+
+function shortIntro() {
+  const s = namedDisplay();
+  const first = 'Do not count 12 twice.';
+  const text = 'g(t) = t + 1';
+  for (const view of [s.a, s.b]) {
+    revise(view, 0, first);
+    revise(view, 1, text);
+  }
+  s.detector.formulas[0].latex = text;
+  s.value.source = '$$' + text + '$$';
+  s.doc.text = first + '\n\n' + s.value.source;
+  s.doc.formulaRegions[0].start = first.length + 2;
+  return s;
+}
+
+test('a whole short instruction can be recovered outside a matching isolated formula', async () => {
+  const s = shortIntro();
+  assert.equal(await read(s), null);
+  const recovered = await complete(s);
+  assert.equal(recovered.source, s.doc.text);
+  assert.match(recovered.uncertain[0], /核对/u);
+});
+
+test('never silently borrow a different formula or instruction for a short excerpt', async () => {
+  for (const change of [
+    s => { revise(s.b, 0, 'Do count 12 twice.'); },
+    s => { revise(s.a, 0, 'Do not count 21 twice.'); },
+    s => { revise(s.b, 0, 'Do not count 12 twice?'); },
+    s => { revise(s.a, 1, 'not g(t) = t + 1'); },
+    s => { s.value.source = s.value.source.replace('+', '-'); },
+    s => { s.doc.text = s.doc.text.replace('+', '-'); },
+    s => { s.doc.formulaRegions[0].y = .05; },
+    s => { s.result.confidence = .87; },
+    s => { s.detector.formulas[0].reviewSymbol = true; },
+    s => { s.result.formulaOcr.uncertain = 1; },
+    s => { s.doc.spacedOperatorUnresolved = 1; },
+    s => { s.value.source = 'Check this. ' + s.value.source; },
+    s => { s.value.uncertain = ['not sure']; },
+  ]) {
+    const sample = shortIntro();
+    change(sample);
+    assert.equal((await complete(sample)).source, sample.value.source, String(change));
+  }
+});
+
+function mathFirst() {
+  const s = shortIntro();
+  s.a.blocks = [line('g(t)=', .25, .44, .15), line('t+1', .45, .44, .18), s.a.blocks[0]];
+  s.a.text = s.a.blocks.map(b => b.text).join('\n');
+  s.a.confidence = .65;
+  return s;
+}
+
+test('an intact instruction above the display can be read after out-of-order math blocks', async () => {
+  const s = mathFirst();
+  assert.equal((await complete(s)).source, s.doc.text);
+  for (const change of [
+    t => { t.a.blocks.at(-1).confidence = .57; },
+    t => { t.b.blocks[0].confidence = .64; },
+    t => { t.a.blocks[2] = line(t.a.blocks[2].text, .05, .50); },
+    t => { t.a.text = t.a.text.replace('not ', ''); },
+    t => { t.b.blocks[0] = line(t.b.blocks[0].text, .05, .7); },
+    t => { t.a.blocks[0].characters[0].boundingBox.x = .05; },
+  ]) {
+    const sample = mathFirst();
+    change(sample);
+    assert.equal((await complete(sample)).source, sample.value.source, String(change));
+  }
+});
+
+test('a supplementary row check must not lose the formula or swallow cancellation', async () => {
+  const s = shortIntro();
+  const fail = error => completeVisualReading(s.value, s.a, s.b, s.detector, async () => { throw error; });
+  const result = await fail(new Error('row engine unavailable'));
+  assert.equal(result.source, s.value.source);
+  assert.match(result.uncertain[0], /核对/u);
+  await assert.rejects(fail(new DOMException('stop', 'AbortError')), { name: 'AbortError' });
+});

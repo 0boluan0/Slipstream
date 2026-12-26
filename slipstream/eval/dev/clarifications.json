@@ -119,6 +119,48 @@
       "source": "Keep two counters, even when their values happen to be equal.\n\n$$Report(d, D) = Count(D) - Count(d)$$",
       "question": "大写还是小写的计数被减掉了？",
       "criteria": "小写Count(d)作为减数。"
+    },
+    {
+      "id": "cases-cross",
+      "source": "The control signal is\n$$h(s)=\\begin{cases} -1 & s < -0.5\\\\ 2 & s \\ge 0.5 \\\\ s & \\text{otherwise}\\end{cases}$$",
+      "question": "输入 −0.5 时该用第一行吗？正 0.5 呢？",
+      "criteria": "-0.5 第三行−0.5；0.5 第二行2。"
+    },
+    {
+      "id": "cases-miss",
+      "source": "The report only gives these entries:\n$$w(d)=\\begin{cases}0 & d < 2\\\\ 7 & d > 2\\end{cases}$$",
+      "question": "等于二时一定是零吗？",
+      "criteria": "未列出等于2，不能确定。"
+    },
+    {
+      "id": "cases-upper",
+      "source": "During the test the response followed this rule:\n$$y(t)=\\begin{cases}1 & t > 8\\\\ t/2 - 1 & t \\leq 8\\end{cases}$$",
+      "question": "8 应该用第一行对吧，值是多少？",
+      "criteria": "第二行等于3。"
+    },
+    {
+      "id": "cases-multiple",
+      "source": "The manual contains this definition:\n$$d(b)=\\begin{cases} 6 & b < 10\\\\ 9 & b \\geq 9 \\end{cases}$$",
+      "question": "9.5 分到哪一组，有唯一的值吗？",
+      "criteria": "两个条件重叠，不能唯一确定。不启用自动分支。"
+    },
+    {
+      "id": "cases-alarm",
+      "source": "An alert is sent only when the flag is one.\n$$a(z)=\\begin{cases} 1 & z>4 \\\\ 0 & z\\leq 4\\end{cases}$$",
+      "question": "z=4 发提醒吗？哪一行决定的？",
+      "criteria": "不发，第2行0。"
+    },
+    {
+      "id": "cases-refund",
+      "source": "The adjustment below is applied once per delivery.\n$$c(t)=\\begin{cases} -t/2 & t < 0 \\\\ 8 & t = 0\\\\ t/2 & t > 0\\end{cases}$$",
+      "question": "输入 −2，0 和 2，各自用哪一行，得多少？",
+      "criteria": "依次一二三行，1、8、1。"
+    },
+    {
+      "id": "cases-flag",
+      "source": "This table gives the reading in the first hour only.\n$$u(t)=\\begin{cases} 0 & t<1.5\\\\ t + 1 & t \\geq 1.5\\end{cases}$$",
+      "question": "t=1.5 该用哪一行？第二个小时也能照搬吗？",
+      "criteria": "第二行2.5，不能推断到第二小时。"
     }
   ]
 }

@@ -219,9 +219,12 @@ function createSegment(segment) {
   termsNotice.className = 'muted terms-notice';
   const referenceHits = document.createElement('div');
   referenceHits.className = 'reference-hit-list';
-  section.append(tools, source, translation, boundaryNotice, times, scopeNotice, math.bar, terms, termsNotice, referenceHits);
+  const check = !segment.code && !state.captionOnly && window.readingCaseView?.create(segment.source, Boolean(state.image));
+  section.append(tools, source, translation, boundaryNotice, times, scopeNotice, math.bar);
+  if (check) section.append(check.panel);
+  section.append(terms, termsNotice, referenceHits);
   byId('translation').append(section);
-  const node = { section, tools, number, source, translation, boundaryNotice, times, scopeNotice, math, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
+  const node = { section, check, tools, number, source, translation, boundaryNotice, times, scopeNotice, math, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
   segmentNodes.set(segment.id, node);
   return node;
 }
@@ -315,6 +318,7 @@ function renderSegments(segments) {
     const asking = state.lookupStatus === 'composing' || Boolean(state.lookup?.question);
     node.clarify.setAttribute('aria-pressed', String(active && !asking));
     node.ask.setAttribute('aria-pressed', String(active && asking));
+    if (node.check) node.check.panel.hidden = segment.status !== 'done';
     node.tools.hidden = node.number.hidden && node.toggle.hidden && node.clarify.hidden;
     const noRecommendedTerms = segment.status === 'done' && segment.termsStatus === 'ready' && !segment.terms?.length;
     node.toggle.textContent = node.source.hidden ? (noRecommendedTerms ? '展开原文选词查询' : '看原文') : '收起原文';
@@ -583,6 +587,9 @@ function render(next) {
   requestAnimationFrame(refreshMathCues);
   const lookup = state.lookup;
   byId('lookup-panel').hidden = !lookup && !state.lookupNotice;
+  const showCheck = lookup?.kind === 'clarification' && lookup.question && !lookup.quote
+    && ['loading', 'done'].includes(state.lookupStatus);
+  window.readingCaseView?.showEvidence(showCheck ? segmentNodes.get(lookup.segmentId)?.check : null, Boolean(state.image), showCheck ? lookup.question : null);
   if (!lookup && !byId('clarify-source').hidden) compareClarification(false);
   byId('lookup-back').hidden = !state.canReturnToComparison;
   if (lookup || state.lookupNotice) {
