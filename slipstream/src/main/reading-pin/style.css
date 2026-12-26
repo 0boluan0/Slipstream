@@ -218,6 +218,15 @@ p { margin: 0; }
   &:hover { background: var(--reader-highlight); }
 }
 #clarify-source:not([hidden]) ~ #check-direction { display: none; }
+/* On a single passage the controls are already above this same question.
+   Keep the translation in sight without shrinking the reader's font. */
+#scroll-area:has(.segment:only-child .sentence-notes:not([hidden]) .condition-check[open]):has(.ask-paragraph[aria-pressed="true"]) {
+  & ~ #lookup-panel #check-direction { display: none; }
+  @media (min-height: 541px) {
+    padding-block: 8px;
+    & ~ #lookup-panel:not(:has(#clarify-source:not([hidden]))) { padding-bottom: 10px; }
+  }
+}
 @media (max-height: 394px), (max-width: 319px) {
   #lookup-panel[data-asked] #check-direction { order: 0; }
 }

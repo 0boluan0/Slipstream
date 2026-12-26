@@ -253,11 +253,20 @@ function createSegment(segment) {
 function compareClarification(open, assume) {
   const segment = open && state.lookup?.kind === 'clarification'
     && state.segments.find(item => item.id === state.lookup.segmentId);
+  const node = segment && segmentNodes.get(segment.id);
+  const source = byId('clarify-source');
+  if (!open && !source.hidden) {
+    const origin = segmentNodes.get(Number(source.dataset.segmentId));
+    if (origin && origin.sourceValue === source.dataset.mathSource) {
+      window.readingConditions.remember(origin.condition, source.dataset.assume);
+    }
+  }
   comparison.show(segment, {
     range: state.lookup?.originalRange, translationRange: state.lookup?.translationRange,
     imageMath: imageMath(segment), image: Boolean(state.image),
-    hasNotes: Boolean(segment && segmentNodes.get(segment.id)?.sentenceNote),
-    assume,
+    hasNotes: Boolean(node?.sentenceNote),
+    assume: assume === undefined && node?.condition?.open && !node.source.hidden
+      ? node.source.dataset.assume : assume,
     answered: state.lookupStatus === 'done',
   });
   showReadingStatus();
@@ -311,7 +320,7 @@ async function returnToComparison() {
   lookupReveal = null;
   const restored = await act('return-comparison', { revision: state.revision, lookupSequence: state.lookupSequence });
   if (!restored?.state?.returnedComparison || request !== lookupRequest) return;
-  compareClarification(true, position?.assume);
+  compareClarification(true, position?.assume || null);
   const focus = position?.resume() || byId('clarify-source');
   focus.focus({ preventScroll: true });
 }
@@ -836,7 +845,8 @@ byId('lookup-close').onclick = dismissLookup;
 byId('lookup-back').onclick = returnToComparison;
 byId('clarify-compare').onclick = () => compareClarification(byId('clarify-source').hidden);
 byId('check-direction').onclick = () => {
-  compareClarification(true, 'left');
+  const node = segmentNodes.get(state.lookup?.segmentId);
+  compareClarification(true, (node?.condition?.open && node.source.dataset.assume) || 'left');
   byId('lookup-body').querySelector('.condition-check summary')?.focus();
 };
 byId('save-term').onclick = () => act(state?.saveStatus === 'saved' ? 'library' : 'save-term');

@@ -19,7 +19,10 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(predicate, label) {
   const deadline = Date.now() + 10000;
   while (Date.now() < deadline) { if (await predicate()) return; await pause(25); }
-  throw new Error(`Timed out: ${label}`);
+  const windows = BrowserWindow.getAllWindows().map(w => ({
+    id: w.id, visible: w.isVisible(), focused: w.isFocused(), floating: w.isAlwaysOnTop(),
+  }));
+  throw new Error(`Timed out: ${label}. Fixture windows: ${JSON.stringify(windows)}`);
 }
 const act = (window, action) => window.webContents.executeJavaScript(`window.readingPin.act(${JSON.stringify(action)})`);
 const state = async (window) => (await act(window, 'ready')).state;

@@ -66,8 +66,16 @@ app.whenReady().then(async () => {
       return !node.hidden && r.top >= rect.top && r.bottom <= rect.bottom - 8;
     });
   })()`);
-  await until(() => !card.webContents.isLoadingMainFrame() && card.getBounds().height < 500
-    && js("document.querySelector('.segment')?.dataset.status === 'done'"), 'first fit');
+  // Distinguish slow fixture startup from a rendered card that never fits.
+  // Both share the same deadline. Only record dimensions and status.
+  let progress = 'loading';
+  await until(async () => {
+    if (card.webContents.isLoadingMainFrame()) return false;
+    const status = await js("document.querySelector('.segment')?.dataset.status");
+    const height = card.getBounds().height;
+    progress = (status || 'no segment') + ', height ' + height;
+    return height < 500 && status === 'done';
+  }, 'first fit').catch(error => { throw new Error(error.message + ' (' + progress + ')', { cause: error }); });
   card.setPosition(card.getBounds().x, area.y + area.height - card.getBounds().height);
   const initial = card.getBounds();
   assert.equal(initial.y + initial.height, area.y + area.height, 'initially flush with the work area');

@@ -6,6 +6,13 @@ const conditionHints = {
   necessary: '英文从前往后推，反过来不一定',
 };
 
+// The comparison is disposable. Mirror its choice into the mounted paragraph
+// without scrolling the document or reopening a deliberately folded note.
+const conditionChoices = new WeakMap();
+function rememberCondition(panel, side) {
+  if (panel?.open && side) conditionChoices.get(panel)?.(side === 'right' ? 1 : 0, false);
+}
+
 function conditionCheck(paragraph, { kind }, label, assume) {
   const panel = document.createElement('details');
   panel.className = 'condition-check';
@@ -29,11 +36,11 @@ function conditionCheck(paragraph, { kind }, label, assume) {
     return button;
   });
   let side = 'left';
-  function showSide() {
+  function showSide(reveal = true) {
     action.textContent = panel.open ? '收起' : '正反看';
     if (panel.open) {
       paragraph.dataset.assume = side;
-      if (!panel.isConnected) return;
+      if (!reveal || !panel.isConnected) return;
       const mark = paragraph.querySelector('[data-clause="' + side + '"]');
       if (mark && paragraph.scrollHeight > paragraph.clientHeight) {
         const gap = mark.getBoundingClientRect().top - paragraph.getBoundingClientRect().top;
@@ -45,7 +52,7 @@ function conditionCheck(paragraph, { kind }, label, assume) {
       panel.scrollIntoView({ block: 'nearest' });
     } else delete paragraph.dataset.assume;
   }
-  function select(index) {
+  function select(index, reveal = true) {
     side = index ? 'right' : 'left';
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(index === i)));
     const uncertain = index && kind !== 'both';
@@ -53,7 +60,7 @@ function conditionCheck(paragraph, { kind }, label, assume) {
     result.textContent = uncertain ? '只知道英文后半句，还不能保证前半句成立。'
       : index ? '英文前半句也一定成立。'
         : kind === 'order' ? '说明英文后半句的事已经发生。' : '英文后半句也一定成立。';
-    showSide();
+    showSide(reveal);
   }
   // Restore a saved assumption without moving the reader's scroll bookmark.
   panel.open = Boolean(assume);
@@ -67,6 +74,7 @@ function conditionCheck(paragraph, { kind }, label, assume) {
     summary.focus();
   };
   panel.append(summary, toggles, result);
+  conditionChoices.set(panel, select);
   select(assume === 'right' ? 1 : 0);
   return panel;
 }
@@ -147,4 +155,4 @@ function conditionButton(check, index, showSource) {
   return button;
 }
 
-window.readingConditions = { show: showCondition, create: conditionButton };
+window.readingConditions = { show: showCondition, create: conditionButton, remember: rememberCondition };
