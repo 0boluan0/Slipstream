@@ -4756,8 +4756,8 @@ async function finishUiFixtureRuntimeCheck() {
             'First-use privacy disclosure is not vertically reachable without horizontal clipping',
           );
           ensure(
-            setupPrivacy.textContent.includes('基础翻译使用 Google / MyMemory')
-              && setupPrivacy.textContent.includes('剪贴板自动检测默认关闭'),
+            ['基础翻译', 'Google', 'MyMemory', '剪贴板自动检测默认关闭']
+              .every(label => setupPrivacy.innerText.includes(label)),
             'First-use privacy disclosure lost its destination or default-state explanation',
           );
           const setupUsedOnlyVerticalScroll = setupGate.scrollTop > 0

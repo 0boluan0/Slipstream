@@ -4820,7 +4820,9 @@ export default function FloatingPanel({
           {!settings.privacyNoticeSeen && !(readingStart && privacyProvider === 'on_device') && (
             <div className="privacy-notice" role="note">
               <ShieldCheck size={21} weight="fill" />
-              <span>{privacyProvider === 'on_device' ? '内容只在这台 Mac 上处理。' : '只处理你主动提交的内容。'}剪贴板自动检测默认关闭。</span>
+              <span>{isFreeTranslate ? '只有你主动处理的文字才会发送给 Google 或 MyMemory。'
+                : privacyProvider === 'on_device' ? '内容只在这台 Mac 上处理。' : '只把你提交的内容交给所选服务。'}
+                {settings.clipboardMonitoring ? '剪贴板自动检测已开启。' : '剪贴板自动检测默认关闭。'}</span>
               <button type="button" onClick={() => updateSettings('privacyNoticeSeen', true).catch(() => {})}>知道了</button>
             </div>
           )}

@@ -275,8 +275,18 @@ app.whenReady().then(async () => {
   await until(() => js('Boolean(document.querySelector(".reading-setup-sample"))'), 'recovered reading trial');
 
   main.setSize(400, 400); main.webContents.setZoomFactor(2);
-  await pause(120);
-  assert(await js('document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1'), 'trial results must reflow at 200%');
+  await until(() => js('innerWidth <= 200 && innerHeight <= 200'), 'trial at 200%');
+  const trialViewport = await js(`(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const { clientWidth, scrollWidth } = document.documentElement;
+    const overflow = Array.from(document.querySelectorAll('body *'))
+      .filter(el => el.getBoundingClientRect().right > clientWidth + 1)
+      .map(el => [el.localName, el.classList[0], Math.round(el.getBoundingClientRect().right)]).slice(0, 14);
+    return { clientWidth, scrollWidth, overflow };
+  })()`);
+  assert(trialViewport.scrollWidth <= trialViewport.clientWidth + 1,
+    'trial results must reflow at 200%: ' + JSON.stringify(trialViewport));
   assert(await js('Array.from(document.querySelectorAll(".reading-setup-sample")).every(e => e.scrollWidth <= e.clientWidth + 1)'));
   main.webContents.setZoomFactor(1); main.setSize(820, 720);
   const callsBeforeActivation = providerCalls;
