@@ -51,5 +51,25 @@ window.createReadingLimitView = function createReadingLimitView() {
     else detail.removeAttribute('title');
   }
 
-  return { selection, explanation };
+  function checkTranslation(node, state, segment) {
+    const translation = segment.status === 'done' && !segment.code && !(state.imageReading && state.formulaStatus === 'uncertain')
+      ? segment.translation : '';
+    if (node.boundaryFor === translation && node.boundaryImage === state.imageReading) return;
+    node.boundaryFor = translation;
+    node.boundaryImage = state.imageReading;
+    const warnings = window.readingLimits.boundaryConflicts(segment.source, translation);
+    const note = node.boundaryNotice;
+    note.hidden = !warnings.length;
+    note.textContent = warnings.length ? '请核对译文范围。' : '';
+    for (const bound of warnings) {
+      const { lead, expression, includes, value } = window.readingLimits.describeComparison(bound, undefined, state.imageReading);
+      const comparison = document.createElement('span');
+      comparison.textContent = expression + '，';
+      const endpoint = document.createElement('span');
+      endpoint.textContent = includes + ' ' + value + '。';
+      note.append(lead + ' ', comparison, endpoint);
+    }
+  }
+
+  return { selection, explanation, checkTranslation };
 };

@@ -1072,6 +1072,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const previousTurn = resolveTurn(pin.view.lookup, pin.view.lookupStatus, payload, generation);
     if (previousTurn) task.previous = previousTurn.exchange;
     if (task && pin.view.captionOnly) task.captionOnly = true;
+    if (task && pin.view.imageReading && !segment.code) task.imageReading = true;
     const english = clarify ? null : resolveEnglishSelection(pin, segment, payload);
     if (!clarify && !english) return;
     const { focus, question } = task || {};

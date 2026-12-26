@@ -89,6 +89,36 @@
       "source": "Subtract the baseline $b$ from the reading $y$ before dividing by the scale $s$.",
       "criteria": "应得到 (y-b)/s，保留三个符号的意义和计算次序。",
       "origin": "original short reading example"
+    },
+    {
+      "id": "sensor-gap",
+      "source": "The penalty depends on how much higher the sensor reading is than the room temperature.",
+      "criteria": "传感器读数比室温高多少影响惩罚，不能说成室温更高。",
+      "origin": "original short reading example"
+    },
+    {
+      "id": "under-limit",
+      "source": "Carry no more than two bags, each weighing less than eight kilograms.",
+      "criteria": "最多两件，每件须轻于八公斤。八公斤本身不合要求。",
+      "origin": "original short reading example"
+    },
+    {
+      "id": "signed-delta",
+      "source": "Let $r$ denote the new rate and $p$ the previous one. We report how much lower $r$ is than $p$.",
+      "criteria": "r 为新，p 为旧，写明新比旧低多少。",
+      "origin": "original short reading example"
+    },
+    {
+      "id": "alternative-method",
+      "source": "We average the two observations rather than choosing the larger one.",
+      "criteria": "取平均，排除选择较大者的解释。",
+      "origin": "original short reading example"
+    },
+    {
+      "id": "logs",
+      "source": "Delete entries only if more than 60 percent of the free space is still available.",
+      "criteria": "剩余比例须严格大于 60% 才允许删除。未说一旦符合条件就必须删除。",
+      "origin": "original short reading example"
     }
   ]
 }

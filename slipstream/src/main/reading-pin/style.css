@@ -56,7 +56,9 @@ p { margin: 0; }
 .translation-paragraph { font-size: var(--reading-size); line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
 .source-times { display: flex; flex-wrap: wrap; gap: 3px 13px; margin-top: 7px; font-size: max(12px, var(--reading-size) - 4px); line-height: 1.6; color: var(--english); font-variant-numeric: tabular-nums; }
 .source-times span { max-width: 100%; overflow-wrap: anywhere; }
-.scope-notice { margin-top: 8px; padding: 7px 10px; border-left: 2px solid var(--accent); background: var(--soft); color: var(--muted); font-size: 11px; line-height: 1.6; }
+.scope-notice, .boundary-notice { margin-top: 8px; padding: 7px 10px; border-left: 2px solid var(--accent); background: var(--soft); color: var(--muted); font-size: 11px; line-height: 1.6; }
+.boundary-notice span { display: inline-block; max-width: 100%; }
+.boundary-notice { border-left-color: light-dark(#956305, #ebc677); color: inherit; background: color-mix(in srgb, #cc9011 10%, var(--paper)); font-size: max(12px, var(--reading-size) - 3px); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .math-scroll-hint { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .math-scroll-hint button { min-height: 25px; padding: 2px 7px; font-size: 11px; }
 .segment[data-status="error"] .translation-paragraph { font-size: 12px; color: var(--muted); padding: 12px; background: var(--soft); border-radius: 6px; }

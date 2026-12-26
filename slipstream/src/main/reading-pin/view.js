@@ -209,6 +209,9 @@ function createSegment(segment) {
   const scopeNotice = document.createElement('p');
   scopeNotice.className = 'scope-notice';
   scopeNotice.setAttribute('role', 'note');
+  const boundaryNotice = scopeNotice.cloneNode();
+  boundaryNotice.className = 'boundary-notice';
+  boundaryNotice.hidden = true;
   const math = window.createReadingMathControls([source, translation], `第 ${segment.id + 1} 段`);
   const terms = document.createElement('div');
   terms.className = 'term-list';
@@ -216,9 +219,9 @@ function createSegment(segment) {
   termsNotice.className = 'muted terms-notice';
   const referenceHits = document.createElement('div');
   referenceHits.className = 'reference-hit-list';
-  section.append(tools, source, translation, times, scopeNotice, math.bar, terms, termsNotice, referenceHits);
+  section.append(tools, source, translation, boundaryNotice, times, scopeNotice, math.bar, terms, termsNotice, referenceHits);
   byId('translation').append(section);
-  const node = { section, tools, number, source, translation, times, scopeNotice, math, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
+  const node = { section, tools, number, source, translation, boundaryNotice, times, scopeNotice, math, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
   segmentNodes.set(segment.id, node);
   return node;
 }
@@ -324,6 +327,7 @@ function renderSegments(segments) {
     node.translation.setAttribute('aria-busy', String(segment.status === 'translating'));
     window.renderReadingMath(node.translation, value, { append: Boolean(segment.preview), imageMath: imageMath(segment),
       annotation: segment.status === 'done' ? state.formulaAreas?.annotation : undefined });
+    limits.checkTranslation(node, state, segment);
     node.times.hidden = segment.status !== 'done' || !segment.times?.length;
     if (!node.times.hidden && node.timesFor !== segment.translation) {
       node.timesFor = segment.translation;

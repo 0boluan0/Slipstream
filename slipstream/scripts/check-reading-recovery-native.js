@@ -263,17 +263,23 @@ async function checkImageRecovery() {
   console.log('Card image recovery passed: immutable pixels, destination, cancellation, scope and independent windows.');
 }
 async function checkDirectQuestions() {
+  const rangeSource = 'Each parcel must weigh less than nine pounds.';
+  const rangeTranslation = '每个包裹重量不得超过九磅。';
   const excerpt = 'The first room opens at nine. The other room opens at 10:00 am.';
   const first = '第一间几点开？', follow = '那另一间呢？';
   const settings = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' };
   const requests = [];
+  let copied;
   let failNext = false;
   const gate = {};
   pins = createReadingPins({ BrowserWindow: HiddenWindow, ipcMain, screen, getMainWindow: () => null,
     referenceStore: { read: async () => ({ papers: [], activePaperId: null }) },
     getSettings: () => ({ ...settings }),
+    copyText: text => { copied = text; },
     processReadingText: async request => {
-      if (request.kind === 'translate') return { translation: '第一间九点开。另一间十点开。', terms: [] };
+      if (request.kind === 'translate') return request.text === rangeSource
+        ? { translation: rangeTranslation, terms: [], scopeNotice: '另有提示' }
+        : { translation: '第一间九点开。另一间十点开。', terms: [] };
       requests.push(request);
       if (gate.pending) return gate.pending;
       if (failNext) { failNext = false; throw new Error('reading-invalid-output'); }
@@ -484,6 +490,20 @@ async function checkDirectQuestions() {
   })()`), 'the answer, composer and footer must remain reachable together');
   await checkComparisonQuestions({ card, run, click, ready, ask, requests, gate });
   await checkWideComparison(card);
+  const open = cards();
+  assert(pins.openText(rangeSource).success);
+  const parcel = cards().find(w => !open.includes(w));
+  await until(async () => (await state(parcel)).phase === 'done', 'translated boundary');
+  assert.equal((await state(parcel)).translation, rangeTranslation);
+  assert(await js(parcel, `(() => {
+    const note = document.querySelector('.boundary-notice');
+    return note?.offsetHeight > 0 && note.innerText.includes('less than nine')
+      && document.querySelector('.scope-notice')?.innerText === '另有提示'
+      && note.innerText.includes('< 9') && note.innerText.includes('不含 9')
+      && document.querySelector('.translation-paragraph').textContent === ${JSON.stringify(rangeTranslation)};
+  })()`), 'mark the original limit beside a conflicting translation without rewriting its text');
+  await js(parcel, 'document.getElementById("copy").click()');
+  await until(() => copied === rangeTranslation, 'only the unmodified translation is copied');
   console.log('Direct questions passed: no speculative calls, previous answer, retry, recovery, scope and per-request consent.');
 }
 

@@ -77,6 +77,18 @@
       },
       "question": "这个过滤器会删除记录吗？",
       "criteria": "The selected second filter flags incomplete records. No deletion by it is stated."
+    },
+    {
+      "id": "weight-cumulative",
+      "source": "For a reading $r$, let $F$ be the cumulative distribution function. Our adjusted reading is\n$$h ( r ) = r \\cdot F \\left ( r \\right ) = r \\cdot \\Pr { ( X \\le r ) } .$$",
+      "question": "这里的 F 是密度还是累计概率？原来的读数是怎么调的？",
+      "criteria": "F(r) 是不超过 r 的累计概率。用 r 乘它，不能改为加、除或标准化。"
+    },
+    {
+      "id": "root-and-shift",
+      "source": "We compute the typical error and the adjusted score as follows.\n$$s = \\sqrt { \\frac { 1 } { m } \\sum _ { j = 1 } ^ m e _ j ^ 2 }, \\quad z = g s + c.$$",
+      "question": "除以 m 在根号里面吗？什么时候加 c？",
+      "criteria": "平方误差之和先除以 m 再开根号。得到 s 后，先乘 g，最后加 c。"
     }
   ]
 }
