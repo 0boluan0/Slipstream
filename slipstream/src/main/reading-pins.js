@@ -298,7 +298,7 @@ async function captureStep(operation, signal, timeoutMs, fallback) {
   }
 }
 
-function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMainWindow, readerBackground,
+function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMainWindow, readerTheme,
   confirmReferenceDiscard = () => false,
   captureRegion, getCaptureWindow = async () => null, performOCR, processReadingText, readScreenshot, recognizeReadingFormulas, requestCapturePermission, canCapture = () => true,
   captureAppName = 'Slipstream', onCaptureBlocked, captureSupported = true, localOcrSupported = true,
@@ -549,13 +549,14 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       minHeight: Math.min(220, display.workArea.height),
       title: referenceOnly ? 'Slipstream · 本文速查' : 'Slipstream · 阅读卡片',
       frame: false, resizable: true, show: false, alwaysOnTop: !referenceOnly,
-      skipTaskbar: true, backgroundColor: readerBackground?.() || '#f7f9fc',
+      skipTaskbar: true, backgroundColor: readerTheme?.background || '#f7f9fc',
       webPreferences: {
         preload: path.join(__dirname, 'reading-pin', 'preload.js'),
         contextIsolation: true, nodeIntegration: false, sandbox: true,
         partition: 'reading-pins', spellcheck: false,
       },
     });
+    readerTheme?.watch(window);
     const pin = { id: window.webContents.id, window, ready: false, revision: 0, generation, controller: null,
       captureSource: source, referenceNotice: source && !paperId ? '检测到新文档。这张截图先作为临时阅读；选中或新建阅读后，下次截图会自动找回。' : '',
       lookupController: null, lookupCache: new Map(), lookupSequence: 0, manuallyResized: false, readingFit: null,

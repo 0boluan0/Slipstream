@@ -727,6 +727,22 @@ function render(next) {
   }
 }
 
+// On short, zoomed cards the document itself scrolls. When the toolbar has
+// gone offscreen, keep its actions on the edge with room around the selection.
+function placeSelectionBar() {
+  const bar = byId('selection-bar');
+  if (bar.hidden) return;
+  const toolbar = bar.parentElement.getBoundingClientRect();
+  const selection = window.getSelection();
+  if ((toolbar.top >= 0 && toolbar.bottom <= innerHeight) || !selection?.rangeCount) {
+    delete bar.dataset.edge;
+    return;
+  }
+  const rect = selection.getRangeAt(0).getBoundingClientRect();
+  const edge = innerHeight - rect.bottom > rect.top ? 'bottom' : 'top';
+  if (bar.dataset.edge !== edge) bar.dataset.edge = edge;
+}
+
 function captureSelection() {
   if (!state || !['done', 'partial', 'translating'].includes(state.phase)) return;
   const selection = window.getSelection();
@@ -764,6 +780,7 @@ function captureSelection() {
   byId('ask-selection').hidden = !state.explainSupported || segment.status !== 'done';
   byId('selection-bar').hidden = false;
   limits.selection(state, segment, text, translated ? undefined : { start, end });
+  placeSelectionBar();
 }
 
 byId('confirm').onclick = () => { setMode('translation'); return act('translate', { revision: state?.revision, text: byId('source-editor').value }); };
@@ -858,6 +875,8 @@ document.querySelectorAll('[role="tab"]').forEach((button) => {
   };
 });
 document.addEventListener('selectionchange', captureSelection);
+window.addEventListener('scroll', placeSelectionBar, { passive: true });
+window.addEventListener('resize', placeSelectionBar);
 window.addEventListener('resize', () => requestAnimationFrame(refreshMathCues));
 document.fonts.ready.then(refreshMathCues);
 function questionKey(event) {

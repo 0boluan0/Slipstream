@@ -77,6 +77,7 @@ export function ReadingCapture({ onCapture, shortcut, platform, image, allowImag
       <HelpTip label="截图阅读的操作步骤">
         在变暗的屏幕上拖出亮框，松开看中文。按住 Shift 放大细节，按 Esc 取消。
         {platform === 'darwin' && '首次截图需要屏幕录制权限。'}
+        {platform === 'darwin' && !allowImage && '粘贴文字无需授权屏幕录制。'}
         {allowImage && (platform === 'darwin'
           ? '也可按 ⌃⇧⌘4 框选，回到这里粘贴截图或点击读取。无需授权屏幕录制。'
           : '也可粘贴截图或选择图片，先预览再确认。')}

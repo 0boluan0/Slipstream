@@ -59,6 +59,7 @@ const { sameShortcutAccelerator } = require('../shared/shortcut-accelerator.cjs'
 const ScreenshotService = require('./screenshot-service');
 const { createReadingPins } = require('./reading-pins');
 const { connectReadingHome } = require('./reading-home');
+const readerTheme = require('./reader-window-theme').createReaderTheme(nativeTheme);
 const { addClipboardPreview, readManualClipboard } = require('./reading-image-input');
 const { createCaptureHelp } = require('./capture-help');
 const { createTermCardStore } = require('./term-card-store');
@@ -1304,11 +1305,6 @@ function createRetryVerificationSummary(brief, summary) {
 
 // --------------- Window ---------------
 
-// Match reader-theme.css before the first renderer paint and during live resizing.
-function readerBackground() {
-  return nativeTheme.shouldUseDarkColors ? '#13161c' : '#f7f9fc';
-}
-
 function createMainWindow(settings = getStartupSettings()) {
   const storageReady = store.isStoreReady();
   const primaryWorkArea = screen.getPrimaryDisplay().workAreaSize;
@@ -1383,7 +1379,7 @@ function createMainWindow(settings = getStartupSettings()) {
     // cards and the active region selector use a floating window level.
     alwaysOnTop: false,
     transparent: false,
-    backgroundColor: readerBackground(),
+    backgroundColor: readerTheme.background,
     resizable: true,
     useContentSize: isTextScaleNativeFixture,
     minWidth: 400,
@@ -1401,14 +1397,7 @@ function createMainWindow(settings = getStartupSettings()) {
     home: mainWindow, getReaders: () => readingPins,
     show: showMainWindow, hide: hideMainWindowForUser,
   });
-  const themedWindow = mainWindow;
-  const updateWindowBackground = () => {
-    if (!themedWindow.isDestroyed()) {
-      themedWindow.setBackgroundColor(readerBackground());
-    }
-  };
-  nativeTheme.on('updated', updateWindowBackground);
-  themedWindow.once('closed', () => nativeTheme.removeListener('updated', updateWindowBackground));
+  readerTheme.watch(mainWindow);
   mainWindowInitialLoadReady = uiFixtureMode.enabled;
   mainWindowRevealRequested = false;
   if (!uiFixtureMode.enabled) {
@@ -3020,7 +3009,7 @@ app.on('ready', () => {
     profile: appPackageMetadata.slipstreamNext ? app.getPath('userData') : null,
     revision: appPackageMetadata.slipstreamSourceRevision,
   });
-  termLibrary = createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store: termCardStore, readerBackground });
+  termLibrary = createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store: termCardStore, readerTheme });
   const showCaptureHelp = createCaptureHelp({
     showDialog: options => dialog.showMessageBox(options),
     showHome: () => { if (!app.isQuitting) showMainWindow(); },
@@ -3033,7 +3022,7 @@ app.on('ready', () => {
       defaultId: 0, cancelId: 0, noLink: true,
     }) === 1,
     onCaptureBlocked: issue => showCaptureHelp({ ...issue, shortcut: shortcutRegistrationStatus.clipboard }),
-    BrowserWindow, ipcMain, screen, readerBackground,
+    BrowserWindow, ipcMain, screen, readerTheme,
     captureAppName: appPackageMetadata.slipstreamNext ? require('../shared/next-preview.cjs').name
       : isReadingPreview ? 'Slipstream 阅读预览' : 'Slipstream',
     captureSupported: ['darwin', 'win32'].includes(process.platform),

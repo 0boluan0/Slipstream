@@ -4,7 +4,7 @@ const { mathAssetUrls } = require('./reading-math-assets');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store, readerBackground }) {
+function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store, readerTheme }) {
   const directory = path.join(__dirname, 'term-library');
   const entry = path.join(directory, 'index.html');
   const entryUrl = pathToFileURL(entry).href;
@@ -20,9 +20,10 @@ function createTermLibrary({ BrowserWindow, ipcMain, shell, dialog, store, reade
       return;
     }
     window = new BrowserWindow({ width: 1000, height: 730, minWidth: 640, minHeight: 420,
-      title: 'Slipstream · 术语卡片盒', backgroundColor: readerBackground?.() || '#f7f9fc', show: false,
+      title: 'Slipstream · 术语卡片盒', backgroundColor: readerTheme?.background || '#f7f9fc', show: false,
       webPreferences: { preload: path.join(directory, 'preload.js'), contextIsolation: true,
         nodeIntegration: false, sandbox: true, partition: 'term-library', spellcheck: false } });
+    readerTheme?.watch(window);
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', (event) => event.preventDefault());
     window.webContents.on('will-attach-webview', (event) => event.preventDefault());

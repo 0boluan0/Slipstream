@@ -7,6 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { app, BrowserWindow, nativeTheme, screen } = require('electron');
 const { DEFAULTS } = require('../src/shared/constants');
+const { createReaderTheme } = require('../src/main/reader-window-theme');
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-window-policy-'));
 app.setPath('userData', path.join(work, 'profile'));
@@ -29,7 +30,8 @@ function check(label, action) {
   catch (error) { failures.push(`${label}: ${error.message}`); }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  const readerTheme = createReaderTheme(nativeTheme);
   // Execute the production constructor path up to the actual native window.
   // Stop there to avoid tray, clipboard, OCR, or user-data startup effects.
   const stopped = new Error('constructor-captured');
@@ -39,7 +41,7 @@ app.whenReady().then(() => {
       let options;
       let window;
       const context = vm.createContext({
-        store: { isStoreReady: () => true }, screen, nativeTheme, process, path, DEFAULTS,
+        store: { isStoreReady: () => true }, screen, readerTheme, process, path, DEFAULTS,
         __dirname: path.join(__dirname, '../src/main'),
         uiFixtureMode: { enabled: false }, uiFixtureCheckMode: false,
         BrowserWindow: function captureOptions(value) {
@@ -57,6 +59,7 @@ app.whenReady().then(() => {
       check(`${theme} ${setupMode} home cannot blend source text through its background`, () => {
         assert.equal(options.transparent, false);
         assert.equal(options.vibrancy, undefined);
+        assert.equal(options.backgroundColor, readerTheme.background);
         assert.match(window.getBackgroundColor(), /^#(?:ff)?[\da-f]{6}$/i);
       });
       const lifecycle = vm.createContext({
@@ -73,7 +76,19 @@ app.whenReady().then(() => {
         lifecycle.promoteRecoveredWindow({ setupMode: 'full' });
         assert.equal(window.isAlwaysOnTop(), false);
       });
+      readerTheme.watch(window);
+      const original = window.getBackgroundColor();
+      nativeTheme.themeSource = theme === 'dark' ? 'light' : 'dark';
+      for (let i = 0; i < 60 && window.getBackgroundColor() === original; i++) {
+        await new Promise(resolve => setTimeout(resolve, 16));
+      }
+      check(`${theme} ${setupMode} native background follows appearance changes`, () => {
+        const color = window.getBackgroundColor().toLowerCase();
+        assert.notEqual(color, original.toLowerCase());
+        assert.equal(color.slice(-6), readerTheme.background.slice(-6));
+      });
       window.destroy();
+      nativeTheme.themeSource = theme;
     }
   }
   if (failures.length) throw new Error(failures.join('\n'));

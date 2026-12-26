@@ -1,7 +1,7 @@
 {
   "description": "Per-script count of assertions that inspect product source text. Maintained by scripts/check-source-assertion-budget.mjs; it may only decrease.",
   "baseline": "1629 assertions in 61 scripts at c135033 (v1.4.0)",
-  "total": 1581,
+  "total": 1578,
   "scripts": {
     "check-action-dependencies.mjs": 5,
     "check-action-progress.mjs": 21,
@@ -24,7 +24,7 @@
     "check-deadline-urgency.mjs": 14,
     "check-electron-ui-fixture.js": 108,
     "check-first-run-readiness.js": 68,
-    "check-first-use-capture-intent.mjs": 18,
+    "check-first-use-capture-intent.mjs": 15,
     "check-full-data-reset.mjs": 30,
     "check-login-item.js": 8,
     "check-manual-clipboard-read.mjs": 3,

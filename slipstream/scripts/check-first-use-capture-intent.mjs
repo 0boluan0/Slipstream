@@ -60,12 +60,8 @@ assert.doesNotMatch(setupSource, /captureRequest\.(text|sourceText|preview)/,
 assert.match(panelSource, /const shouldHoldCapture = !visible \|\| shouldHoldClipboardCapture/);
 assert.match(panelSource, /if \(!visible\)[\s\S]*?announceHiddenCaptureRequest\('screenshot'\)/);
 assert.match(panelSource, /reason: setupIncomplete \? 'setup' : 'settings'/);
-assert.match(panelSource, /截图阅读[\s\S]*?按需解释术语[\s\S]*?留下概念卡片/,
-  'the empty full-analysis view must explain the first successful path');
-assert.match(panelSource, /载入安全示例（不会生成）/,
-  'the safe sample action must state that loading does not generate');
-assert.match(panelSource, /首次截图需要屏幕录制权限。文字识别在本机完成；粘贴阅读无需此权限/,
-  'screenshot permission must be explained before the user requests capture');
+// First-use instructions and sample consent are exercised in the loaded
+// reader by check-reading-home-native.js before any capture or model call.
 assert.match(ipcSource, /demoActiveCaptureEventsCode === 'setup-clipboard'/);
 assert.match(ipcSource, /demoActiveCaptureEventsCode === 'setup-empty'/);
 assert.match(ipcSource, /'setup-screenshot'/);

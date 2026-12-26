@@ -225,8 +225,16 @@ textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid v
 @media (max-width: 180px) {
   #selection-limit { min-width: 39px; }
 }
-@media (max-height: 260px) {
-  .toolbar:has(#selection-bar:not([hidden])) { position: sticky; top: 0; z-index: 4; background: var(--paper); }
+#selection-bar[data-edge] {
+  position: fixed;
+  inset: 0 0 auto;
+  padding-block: 5px;
+  z-index: 4;
+  box-shadow: 0 1px var(--line);
+}
+#selection-bar[data-edge="bottom"] {
+  inset: auto 0 0;
+  box-shadow: 0 -1px var(--line);
 }
 :is(#clarify-source, #clarify-translation) :is(.original-phrase, .original-math) { color: inherit; background: color-mix(in srgb, var(--accent) 18%, transparent); text-decoration: underline var(--accent); text-underline-offset: 3px; }
 #compare-translation {

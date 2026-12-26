@@ -277,6 +277,24 @@ app.whenReady().then(async () => {
     assert(await js('document.querySelector(".reading-capture-primary").getBoundingClientRect().bottom < document.querySelector("textarea").getBoundingClientRect().top'));
   }
   await shot(main, '02-reading-home.png');
+  assert.match(await js('document.querySelector(".reading-heading").innerText'), /看中文.*选中.*问/u);
+  const help = async selector => {
+    await js(`document.querySelector('${selector} .help-tip__trigger').focus()`);
+    const tip = '[role=tooltip]:not([hidden])';
+    await until(() => js(`Boolean(document.querySelector('${tip}')?.getClientRects().length)`), selector);
+    const copy = await js(`document.querySelector('${tip}').innerText`);
+    await js('document.activeElement.blur()');
+    return copy;
+  };
+  const captureHelp = await help('.reading-capture-entry');
+  assert.match(captureHelp, /拖出.*松开看中文.*Esc 取消/u);
+  if (!windowsUi) {
+    assert.match(captureHelp, /首次截图需要屏幕录制权限/u);
+    assert.match(captureHelp, /粘贴.*无需授权屏幕录制/u);
+  }
+  assert.match(await help('.capture-sample'), /开始阅读.*才会处理/u);
+  assert.equal(screenRequests, 0);
+  assert.equal(providerCalls, 0);
   await js('document.querySelector(".capture-sample > button").click()');
   const initialCaret = () => js(`(() => {
     const t = document.querySelector('textarea');
