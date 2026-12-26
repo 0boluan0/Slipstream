@@ -178,9 +178,8 @@ function assertRuntimeProof(proof, networkTrap) {
   assert.equal(proof.reduced.settings.linkLoaded, true);
   assert.equal(proof.reduced.settings.dedicatedRuleLoaded, true);
   assert.equal(proof.reduced.settings.spinnerAnimationName, 'none');
-  assert.ok(
-    proof.reduced.settings.returnTransitionDurationMs > 0
-      && proof.reduced.settings.returnTransitionDurationMs <= 0.01,
+  assert.equal(
+    proof.reduced.settings.returnTransitionDurationMs, 0,
     `unexpected Reduced Motion Settings transition: ${proof.reduced.settings.returnTransitionDuration}`,
   );
   assert.equal(proof.reduced.css.reducedMediaRuleActive, true);
@@ -192,9 +191,8 @@ function assertRuntimeProof(proof, networkTrap) {
       && proof.reduced.css.animationDurationMs <= 0.01,
     `unexpected Reduced Motion animation duration: ${proof.reduced.css.animationDuration}`,
   );
-  assert.ok(
-    proof.reduced.css.transitionDurationMs > 0
-      && proof.reduced.css.transitionDurationMs <= 0.01,
+  assert.equal(
+    proof.reduced.css.transitionDurationMs, 0,
     `unexpected Reduced Motion transition duration: ${proof.reduced.css.transitionDuration}`,
   );
 }

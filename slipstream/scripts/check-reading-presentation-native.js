@@ -134,6 +134,10 @@ app.whenReady().then(async () => {
     await win.loadFile(entry);
     await until('Boolean(document.querySelector(".reading-capture-primary"))', 'home');
     await presentHome();
+    if (process.argv.includes('--expect-reduced-motion')) {
+      assert(await js("matchMedia('(prefers-reduced-motion: reduce)').matches"),
+        'the reduced motion run must exercise the system preference');
+    }
     const home = await js(`(() => {
       const k = getComputedStyle(document.querySelector('.reading-capture-primary kbd'));
       const header = document.querySelector('.app-header');

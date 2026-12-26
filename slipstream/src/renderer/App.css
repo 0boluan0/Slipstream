@@ -5940,7 +5940,9 @@ kbd {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Even a tiny duration starts width/height transitions on resize and
+       leaves the previous layout on screen until the next compositor tick. */
+    transition: none !important;
   }
 }
 /* Filled controls use a dedicated surface/foreground pair so semantic text colors

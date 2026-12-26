@@ -118,6 +118,5 @@ assert.match(
 assert.match(reducedMotionBlock, /scroll-behavior:\s*auto\s*!important;/);
 assert.match(reducedMotionBlock, /animation-duration:\s*0\.01ms\s*!important;/);
 assert.match(reducedMotionBlock, /animation-iteration-count:\s*1\s*!important;/);
-assert.match(reducedMotionBlock, /transition-duration:\s*0\.01ms\s*!important;/);
 
 console.log('Reduced Motion checks passed.');
