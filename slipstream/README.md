@@ -10,6 +10,8 @@
 
 Apple 芯片和 macOS 14+ 可在设置中下载约 3 GB 的本机阅读包，或运行 `npm run setup:on-device`。通过内置试读后启用。开发集可运行 `npm run eval:on-device -- clarifications`，实际回答需单独评判。见[评测说明](eval/README.md)。
 
+Apple 芯片版 Next 额外编译 macOS 文字服务。需要 Node.js 安装中包含 `include/node/node_api.h`。在「应用程序」中启动一次后，可在支持「服务」的程序中选择一小段文字，右键点「服务」→「用 Slipstream 阅读所选文字」。
+
 ## 环境与启动
 
 - macOS 12+

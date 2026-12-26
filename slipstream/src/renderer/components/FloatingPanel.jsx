@@ -4266,7 +4266,9 @@ export default function FloatingPanel({
         : '';
   const capturePlaceholder = settings.clipboardMonitoring
     ? '粘贴英文，或复制后等待自动检测…'
-    : readingStart ? '粘贴卡住的词句或短段落。看公式时，带上前后几行…'
+    : readingStart && settings.macSelectionAvailable
+      ? '粘贴英文。也可在支持的 Mac 应用里选中文字，右键点「服务」→「用 Slipstream 阅读所选文字」。'
+      : readingStart ? '粘贴卡住的词句或短段落。看公式时，带上前后几行…'
       : '也可以粘贴教材、论文或专业文章中的一段英文…';
   const sourceDescriptionIds = [
     ocrReviewCopy ? 'ocr-review-detail' : null,

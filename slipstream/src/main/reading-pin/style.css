@@ -57,6 +57,25 @@ p { margin: 0; }
 #notice-detail { max-width: 100%; }
 #notice-issues { font-size: 13px; max-height: 25vh; overflow: auto; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 #review .muted { margin: 8px 0; }
+body:has(#review.service-text:not([hidden])) .toolbar { display: none; }
+#review.service-text > .review-actions { margin: 12px 0 0; }
+#review.service-text #source-editor { min-height: clamp(4.6em, 36vh, 15em); display: block; margin-top: 6px; }
+#review.service-text #source-correction { margin-top: 12px; padding: 0; border: 0; }
+#review.service-text #source-correction .review-actions { display: none; }
+#review.service-text #selection-destination { color: var(--english); }
+@media (max-height: 440px) {
+  body:has(#review.service-text:not([hidden])) footer { display: none; }
+  main:has(#review.service-text:not([hidden])) { padding-block: 8px; }
+  #review.service-text #source-editor { min-height: clamp(4.6em, calc(100vh - 227px), 10em); }
+}
+@media (max-height: 310px) {
+  main:has(#review.service-text:not([hidden])) { padding-block: 3px; }
+  #review.service-text #selection-destination { margin: 4px 0; line-height: 1.4; }
+  #review.service-text #source-correction { margin-top: 5px; }
+  #review.service-text #source-correction[open] > summary { display: none; }
+  #review.service-text #source-editor { min-height: 52px; height: clamp(52px, calc(100vh - 163px), 120px); margin-top: 0; padding: 5px 8px; line-height: 1.42; }
+  #review.service-text > .review-actions { margin-top: 7px; }
+}
 textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: inherit; padding: 10px; font-size: 14px; line-height: 1.65; }
 .review-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 9px; margin-bottom: 14px; }
 #formula-tools, #formula-preview, #source-correction { margin-top: 15px; padding: 10px; border: 1px solid var(--line); border-radius: 7px; }

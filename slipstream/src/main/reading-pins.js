@@ -563,7 +563,11 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     window.loadFile(ENTRY).catch(() => {
       // A renderer can request work before the page finishes loading. Its
       // abandoned navigation must not close a newer recovery navigation.
-      if (alive(pin) && !pin.recoveredAt) { close(pin); onError('阅读卡片加载失败，请重新截图。'); }
+      if (alive(pin) && !pin.recoveredAt) {
+        const message = pin.view.serviceText ? '阅读卡片加载失败，请重新选中文字。' : '阅读卡片加载失败，请重新截图。';
+        close(pin);
+        onError(message);
+      }
     });
     return pin;
   }
@@ -749,8 +753,13 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     return { settings, destination: readingDestination(settings) };
   }
 
+  function textDestination(settings) {
+    if (settings.activeBackend === 'on_device') return '仅在这台 Mac 上处理原文与提问。';
+    return readingDestination({ ...settings, screenshotReadingMode: undefined }).replace('截图留在本机。', '');
+  }
+
   function lookupDestinationFor(settings) {
-    return `后续词句查询：${readingDestination({ ...settings, screenshotReadingMode: undefined }).replace('截图留在本机。', '')}`;
+    return `后续词句查询：${textDestination(settings)}`;
   }
 
   function sourceMathNotice(source) {
@@ -804,6 +813,17 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     try { configuration = settingsForReading(); } catch {
       update(pin, { phase: 'error', notice: '请先在设置中选择并配置处理方式。' });
       return;
+    }
+    // The system service is also callable by other applications. It may
+    // start only the built-in offline reader, including while opening a card.
+    if (pin.view.serviceText) {
+      configuration.destination = textDestination(configuration.settings);
+      if ((automatic && configuration.settings.activeBackend !== 'on_device')
+        || (!automatic && kind === 'translate' && configuration.destination !== pin.view.destination)) {
+        pin.revision += 1;
+        update(pin, { phase: 'review', destination: configuration.destination, notice: '处理方式已改变，请先核对这段文字。' });
+        return;
+      }
     }
     if (kind === 'explain' && !pin.view.translation) return;
     if (kind === 'explain' && configuration.settings.activeBackend === 'free_translate') {
@@ -1152,7 +1172,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     return { success: true, pinned: true };
   }
 
-  function openText(text) {
+  function openText(text, serviceText = false) {
     if (disposed || !canCapture()) return { success: false, errorCode: 'reading-busy' };
     if (selecting) return { success: false, errorCode: 'reading-capture-pending' };
     if (typeof text !== 'string' || !text.trim() || text.length > DEFAULTS.MAX_TEXT_LENGTH) {
@@ -1165,11 +1185,14 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
     // Document access or hydration can take seconds. Translation and
     // cancellation must still work while optional local definitions load.
-    preloadReferences();
-    const pin = createPin(null);
-    update(pin, { sourceText: text.trim(), phase: 'waiting', destination: configuration.destination,
+    if (!serviceText) preloadReferences();
+    const pin = createPin(null, false, serviceText ? null : undefined);
+    if (serviceText) pin.paperChosen = true;
+    const preview = serviceText && configuration.settings.activeBackend !== 'on_device';
+    update(pin, { sourceText: text.trim(), serviceText, phase: preview ? 'review' : 'waiting',
+      destination: serviceText ? textDestination(configuration.settings) : configuration.destination,
       formulaSupported: false, explainSupported: configuration.settings.activeBackend !== 'free_translate' });
-    const main = getMainWindow();
+    const main = !serviceText && getMainWindow();
     if (main && !main.isDestroyed()) {
       pin.focusOnOpen = main.isFocused?.();
       main.hide();
@@ -1709,6 +1732,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return true;
     }
     if (action === 'retake') {
+      if (pin.view.serviceText) return false;
       if (pin.view.importedImage) {
         // A pasted crop does not grant access to the desktop or to pixels
         // outside the submitted image. Leave it open while choosing another.
@@ -1776,7 +1800,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
             ? imageReadingAvailable(configuration.settings)
               ? `确认后只发送校正文字。${readingDestination({ ...configuration.settings, screenshotReadingMode: undefined })}`
               : '当前尚未启用专业阅读；校正文字已保留，暂不发送。'
-            : configuration.destination;
+            : pin.view.serviceText ? textDestination(configuration.settings) : configuration.destination;
         } catch { destination = '请先在设置中完成处理方式配置；校正文字已保留，暂不发送。'; }
         pin.generation = generation;
         update(pin, { destination });
@@ -1791,6 +1815,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     for (const pin of [...pins.values()]) close(pin);
   }
   return { capture, cancelCapture, openText, openImage, openReferences, showLatest, invalidateProcessing, clear,
+    openSelection: text => openText(text, true),
     dispose() { disposed = true; clear(); ipcMain.removeHandler('reading-pin:action'); },
   };
 }

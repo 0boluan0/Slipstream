@@ -418,6 +418,7 @@ async function requestScreenRecordingAccessForCapture() {
 
 let mainWindow = null;
 let readingPins = null;
+let macSelection = null;
 let activeReadingCount = 0;
 let termLibrary = null;
 let mainWindowInitialLoadReady = false;
@@ -1116,6 +1117,7 @@ function getSafeSettings() {
   delete safeSettings.openAtLoginInitialized;
   return {
     ...safeSettings,
+    macSelectionAvailable: macSelection?.available === true,
     localReaderSupported: !uiFixtureMode.enabled && require('./local-reader/pack').supported,
     hasLocalReader: !uiFixtureMode.enabled && require('./local-reader/pack').packPresent(),
     runtimeStatus: { ...persistentRuntimeStatus },
@@ -1392,9 +1394,10 @@ function createMainWindow(settings = getStartupSettings()) {
       mainWindowInitialLoadReady = true;
       const revealWasRequested = mainWindowRevealRequested;
       mainWindowRevealRequested = false;
+      const serviceLaunch = macSelection?.finishStartup() === true;
       const shouldStartVisible = !store.isStoreReady()
         || !tray
-        || (!launchedAtLogin && store.getSettings('startMinimized') !== true);
+        || (!serviceLaunch && !launchedAtLogin && store.getSettings('startMinimized') !== true);
       if (revealWasRequested || shouldStartVisible) showMainWindow();
     });
   }
@@ -3017,6 +3020,22 @@ app.on('ready', () => {
     }).catch(() => {}),
     classifyError: (error, backend) => classifyProcessingError(error, backend).message,
   });
+  if (app.isPackaged && process.platform === 'darwin' && !uiFixtureMode.enabled
+    && appPackageMetadata.slipstreamNext === true && appPackageMetadata.slipstreamMacSelection === true) {
+    macSelection = require('./reading-mac-selection').install({
+      attach: callback => require(path.join(process.resourcesPath, 'scripts', 'reading-selection.node'))(callback),
+      open: text => readingPins.openSelection(text),
+      ready: () => !app.isQuitting && store.isStoreReady()
+        && !providerConnectionInFlight && !llmRequestInFlight && !verificationRequestInFlight
+        && !quitRequestRegistry.hasPending(mainWindow?.webContents?.id)
+        && !userDataResetRegistry.isLocked(mainWindow?.webContents?.id),
+      report: message => {
+        if (app.isQuitting) return;
+        dialog.showMessageBox({ type: 'info', title: 'Slipstream · 阅读所选文字', message,
+          buttons: ['好'], noLink: true }).catch(() => {});
+      },
+    });
+  }
   autoUpdateManager = createAutoUpdateManager({
     updater: autoUpdater,
     enabled: app.isPackaged && !isReadingPreview && runtimeBuildIdentity === BUILD_IDENTITIES.DEVELOPER_ID,
@@ -3089,6 +3108,7 @@ app.on('before-quit', (event) => {
   userDataResetRegistry.clearAll();
   clipboardResidueRegistry.clearAll();
   unregisterAll();
+  macSelection?.stop();
   readingPins?.dispose();
   ScreenshotService.cleanup();
   OCRService.cleanup();

@@ -23,6 +23,7 @@ test('the local preview uses a separate app, profile, activation policy and ad h
     return [key, value === 'true' ? true : value];
   }));
   validateMetadata(metadata, revision);
+  assert.equal(metadata.slipstreamMacSelection, true);
   for (const override of [{ slipstreamBuildIdentity: 'developer-id' }, { slipstreamReadingPreview: false },
     { slipstreamNext: false }, { main: 'src/main/main.js' }, { slipstreamSourceRevision: 'b'.repeat(40) }]) {
     assert.throws(() => validateMetadata({ ...metadata, ...override }, revision));

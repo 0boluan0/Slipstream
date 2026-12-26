@@ -53,6 +53,9 @@ exports.default = async function afterPack(context) {
   ], { stdio: 'inherit' });
   fs.chmodSync(ocrBinary, 0o755);
   fs.unlinkSync(swiftSource);
+  if (context.packager.appInfo.productFilename === require('../src/shared/next-preview.cjs').name) {
+    require('./build-mac-selection').addToPreview(plistPath, runtimeScripts);
+  }
 
   for (const key of UNUSED_PRIVACY_KEYS) {
     try {

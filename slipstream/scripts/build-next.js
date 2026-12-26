@@ -18,6 +18,7 @@ function createArguments(output, revision) {
     '-c.directories.output=' + output, '-c.appId=' + next.appId, '-c.productName=' + next.name,
     '-c.mac.extendInfo.CFBundleDisplayName=' + next.name,
     '-c.extraMetadata.main=' + next.entry, '-c.extraMetadata.slipstreamReadingPreview=true',
+    '-c.extraMetadata.slipstreamMacSelection=true',
     '-c.extraMetadata.slipstreamNext=true', '-c.extraMetadata.slipstreamBuildIdentity=local-adhoc',
     '-c.extraMetadata.slipstreamSourceRevision=' + revision,
     '-c.mac.identity=-', '-c.mac.notarize=false',
@@ -41,6 +42,13 @@ function checkBundle(app, revision) {
   const asar = path.join(app, 'Contents/Resources/app.asar');
   const data = JSON.parse(extractFile(asar, 'package.json'));
   validateMetadata(data, revision);
+  if (data.slipstreamMacSelection === true) {
+    assert.equal(plist.CFBundleExecutable, next.name);
+    assert.deepEqual(plist.NSServices, [require('./build-mac-selection').service]);
+    const native = path.join(app, 'Contents/Resources/scripts/reading-selection.node');
+    assert(fs.statSync(native).isFile());
+    execFileSync('/usr/bin/codesign', ['--verify', '--strict', native]);
+  }
   for (const file of [next.entry, 'src/main/local-reader/pack.json', 'src/main/reading-pin/index.html', 'dist/renderer/index.html']) {
     assert(extractFile(asar, file).length > 0, 'Missing ' + file);
   }
@@ -64,6 +72,7 @@ function build() {
     const app = path.join(contents, name);
     fs.renameSync(path.join(stage, 'mac-arm64', name), app);
     const metadata = checkBundle(app, source.sourceRevision);
+    assert.equal(metadata.slipstreamMacSelection, true);
     fs.symlinkSync('/Applications', path.join(contents, 'Applications'));
     const output = path.join(root, 'release/next');
     fs.mkdirSync(output, { recursive: true });

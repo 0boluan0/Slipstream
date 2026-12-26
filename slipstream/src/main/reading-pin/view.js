@@ -477,7 +477,24 @@ function render(next) {
   byId('review').hidden = state.phase !== 'review' || mode === 'image';
   byId('review-retake').hidden = !state.imageReading;
   byId('confirm').classList.toggle('primary', !state.imageReading);
-  byId('review-title').textContent = state.correctionText !== null && state.correctionText !== undefined ? '校正识别文字' : state.imageReading ? '这一处没看清' : '核对识别文字';
+  const serviceText = Boolean(state.serviceText);
+  byId('review').classList.toggle('service-text', serviceText);
+  byId('review-image').hidden = !state.image;
+  byId('retake').hidden = serviceText;
+  byId('selection-destination').hidden = !serviceText;
+  if (serviceText) {
+    byId('selection-destination').textContent = `确认后，${state.destination}`;
+    byId('selection-cancel').hidden = state.correctionText != null;
+    byId('source-correction').querySelector('summary').textContent = '所选文字 · 可修改';
+    byId('source-correction').querySelector('label').textContent = '从其他应用选中的文字';
+    byId('confirm').textContent = '确认并阅读';
+    byId('confirm-edits').hidden = true;
+    if (byId('review').lastElementChild !== byId('confirm').parentElement) {
+      byId('review').append(byId('confirm').parentElement);
+    }
+  }
+  byId('review-title').textContent = serviceText ? '核对所选文字与处理方式'
+    : state.correctionText !== null && state.correctionText !== undefined ? '校正识别文字' : state.imageReading ? '这一处没看清' : '核对识别文字';
   byId('review-cancel').hidden = state.correctionText === null || state.correctionText === undefined;
   byId('tab-translation').textContent = state.phase === 'review' ? '核对' : '译文';
   byId('tab-image').hidden = !state.image;
@@ -487,7 +504,9 @@ function render(next) {
     renderSourcePreview();
     byId('formula-preview').open = window.readingMath.mathRanges(state.sourceText || '').length > 0
       || Boolean(window.readingMath.firstInvalidMathDelimiter(state.sourceText || ''));
-    byId('source-correction').open = !byId('formula-preview').open;
+    byId('source-correction').open = serviceText || !byId('formula-preview').open;
+    byId('source-correction').querySelector('p.muted').hidden = serviceText && !byId('formula-preview').open;
+    byId('formula-preview').hidden = serviceText && !byId('formula-preview').open;
     byId('review-title').focus({ preventScroll: true });
   }
   byId('reading-content').hidden = state.phase === 'review' || mode === 'image';
@@ -634,6 +653,7 @@ function captureSelection() {
 }
 
 byId('close').onclick = () => act('close');
+byId('selection-cancel').onclick = byId('close').onclick;
 byId('pin').onclick = () => act('toggle-top');
 byId('collapse').onclick = () => act('collapse');
 byId('titlebar').ondblclick = (event) => { if (!event.target.closest('button')) act('collapse'); };
