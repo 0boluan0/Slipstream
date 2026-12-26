@@ -10,6 +10,7 @@ const { READING_PREVIEW } = require('../src/shared/reading-preview.cjs');
 const { check } = require('./check-reading-preview-identity');
 const { extractFile } = require('@electron/asar');
 const { sourceIdentity, writeManifest } = require('./paired-release');
+const { runAppleTool } = require('./apple-tool-retry');
 const root = path.join(__dirname, '..');
 function buildArguments(output, identity) {
   return ['--dir', '--mac', '--arm64', '--publish', 'never',
@@ -54,7 +55,7 @@ function build() {
     fs.symlinkSync('/Applications', path.join(contents, 'Applications'));
     const artifact = path.join(output, `Slipstream-Reading-Preview-${source.version}-arm64.dmg`);
     execFileSync('hdiutil', ['create', '-volname', READING_PREVIEW.name, '-srcfolder', contents, '-format', 'UDZO', artifact], { stdio: 'inherit' });
-    execFileSync('hdiutil', ['verify', artifact], { stdio: 'inherit' });
+    runAppleTool('/usr/bin/hdiutil', ['verify', artifact]);
     const metadata = JSON.parse(extractFile(path.join(preview, 'Contents/Resources/app.asar'), 'package.json'));
     writeManifest(artifact, 'darwin', 'arm64', source, metadata);
     fs.rmSync(contents, { recursive: true, force: true });

@@ -1066,14 +1066,6 @@ export default function App() {
     quitRequestId,
   ]);
 
-  const style = {
-    width: '100vw',
-    height: '100vh',
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'transparent',
-  };
-
   let content;
   let panelOwnsGlobalNotices = false;
   if (settingsController.loadStatus === 'loading') {
@@ -1208,7 +1200,7 @@ export default function App() {
   }
 
   return (
-    <div className="app-root" style={style}>
+    <div className="app-root">
       {runtimeDegraded && !panelOwnsGlobalNotices && (
         <div className="app-runtime-alert" role="alert" aria-live="assertive">
           <strong>部分后台功能没有启动</strong>

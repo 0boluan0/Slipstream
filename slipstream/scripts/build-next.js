@@ -10,6 +10,7 @@ const { execFileSync } = require('node:child_process');
 const { extractFile } = require('@electron/asar');
 const { assertCleanPackagingInputs } = require('./build-macos');
 const { sourceIdentity, writeManifest } = require('./paired-release');
+const { runAppleTool } = require('./apple-tool-retry');
 const next = require('../src/shared/next-preview.cjs');
 const root = path.join(__dirname, '..');
 
@@ -87,7 +88,7 @@ function build() {
     const image = path.join(stage, filename);
     execFileSync('/usr/bin/hdiutil', ['create', '-volname', next.name, '-srcfolder', contents,
       '-format', 'UDZO', image], { stdio: 'inherit' });
-    execFileSync('/usr/bin/hdiutil', ['verify', image], { stdio: 'inherit' });
+    runAppleTool('/usr/bin/hdiutil', ['verify', image]);
     writeManifest(image, 'darwin', 'arm64', source, metadata);
     for (const suffix of ['', '.manifest.json']) {
       fs.copyFileSync(image + suffix, path.join(output, filename + suffix));

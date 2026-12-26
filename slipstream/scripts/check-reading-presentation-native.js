@@ -39,6 +39,23 @@ async function paint() {
   await js('document.fonts.ready');
   await js('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
 }
+async function checkHostResize(theme) {
+  // Model the host shrinking before viewport units have been recomputed.
+  // The reader must follow the space allocated to it on the very first layout.
+  const bounds = await js(`(() => {
+    const host = document.getElementById('root');
+    const surface = document.querySelector('.app-root');
+    const previous = host.style.cssText;
+    try {
+      host.style.width = '400px';
+      host.style.height = '520px';
+      return { host: [host.clientWidth, host.clientHeight],
+        surface: [surface.offsetWidth, surface.offsetHeight] };
+    } finally { host.style.cssText = previous; }
+  })()`);
+  assert.deepEqual(bounds.host, [400, 520]);
+  assert.deepEqual(bounds.surface, bounds.host, `${theme} reader must fit its host immediately`);
+}
 async function checkViewport(width, height, zoom, label) {
   win.setSize(width, height);
   win.webContents.setZoomFactor(zoom);
@@ -129,6 +146,7 @@ app.whenReady().then(async () => {
     report.push({ theme, ...home, shortcutContrast: Number(ratio.toFixed(2)) });
     await shot(`${theme}-home${before ? '-before' : ''}.png`);
     if (!before) {
+      await checkHostResize(theme);
       assert(ratio >= 4.5, `${theme} shortcut contrast ${ratio.toFixed(2)}:1 below 4.5:1`);
       assert.equal(home.dragRegion, 'drag', 'whole home titlebar must move the window');
       assert(home.headerHeight >= 40, 'titlebar has a usable drag height');

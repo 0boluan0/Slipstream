@@ -31,13 +31,17 @@ function runAppleTool(tool, args, options = {}, dependencies = {}) {
     } catch (error) {
       const output = `${error.stdout || ''}\n${error.stderr || ''}`;
       log(output);
-      if (attempt === 3 || !TRANSIENT_NETWORK_ERROR.test(output)) {
+      // diskimages-helper may still be releasing a newly created image.
+      // Only repeat the read-only verification and only for this error.
+      const imageBusy = tool === '/usr/bin/hdiutil' && currentArgs[0] === 'verify'
+        && /^hdiutil: verify failed - Resource temporarily unavailable\s*$/mu.test(output);
+      if (attempt === 3 || !(imageBusy || (tool !== '/usr/bin/hdiutil' && TRANSIENT_NETWORK_ERROR.test(output)))) {
         // Do not include the command line: another credential mode may put a password there.
         throw new Error(`Apple tool failed (${tool.split('/').pop()}); see output above`);
       }
       currentArgs = resumeNotarization(currentArgs, output);
-      const delay = [3000, 10000, 20000][attempt];
-      log(`Temporary Apple connection failure; retrying in ${delay / 1000}s.\n`);
+      const delay = (imageBusy ? [500, 1500, 3000] : [3000, 10000, 20000])[attempt];
+      log(`${imageBusy ? 'Disk image busy' : 'Temporary connection failure'}. Retrying in ${delay / 1000}s.\n`);
       pause(delay);
     }
   }
