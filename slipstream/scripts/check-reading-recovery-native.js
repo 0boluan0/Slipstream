@@ -238,6 +238,17 @@ async function checkImageRecovery() {
     await until(() => js(original, 'document.querySelector("#crop-dialog").open && !document.querySelector("#crop-zoom").disabled'), 'loaded original');
   };
   await reselect();
+  const adjust = key => js(original, 'document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: '
+    + JSON.stringify(key) + ', cancelable: true, bubbles: true }))');
+  await js(original, 'document.getElementById("crop-scroll").focus()');
+  await adjust('Enter');
+  assert.equal(await js(original, 'document.activeElement.id'), 'crop-box');
+  const coordinates = () => js(original, 'Object.fromEntries(Array.from(document.querySelectorAll("#crop-exact input"), f => [f.name, f.valueAsNumber]))');
+  const initial = await coordinates();
+  await adjust(' ');
+  await adjust('ArrowDown');
+  assert.deepEqual(await coordinates(), { ...initial, y: initial.y + 1, height: initial.height - 1 });
+  assert.equal(images.length, 2, 'keyboard adjustments stay in the preview');
   await js(original, 'document.querySelector("#crop-cancel").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))');
   await pause(80);
   assert(!original.isDestroyed(), 'Esc cancels the crop without closing the card');

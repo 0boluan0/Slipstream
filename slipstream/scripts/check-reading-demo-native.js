@@ -56,7 +56,7 @@ app.whenReady().then(async () => {
   await main.loadURL(rendererUrl);
   const js = code => main.webContents.executeJavaScript(code);
   await until(() => js('Boolean(document.querySelector(".reading-start"))'), 'modern reading home');
-  assert.equal(await js('document.querySelector("h1").textContent'), '卡住哪一块，就划哪一块');
+  assert.equal(await js('document.querySelector("h1 .capture-action-name strong").innerText'), '截图阅读');
   assert.match(await js('document.body.innerText'), /固定回复演示，不连接模型/u);
   assert.doesNotMatch(await js('document.body.innerText'), /eVisa|提交护照|官方核验/u);
   await js('document.querySelector(".capture-sample > button:not(:disabled)").click()');

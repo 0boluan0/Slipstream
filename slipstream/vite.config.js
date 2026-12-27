@@ -232,6 +232,9 @@ module.exports = defineConfig(({ command }) => ({
   base: './',
   build: {
     outDir: path.resolve(__dirname, 'dist/renderer'),
+    // The renderer permits local font resources. Emit the smaller KaTeX
+    // faces as files too, so loading settings never requires a data: URL.
+    assetsInlineLimit: filename => /\.(?:ttf|woff2?)$/iu.test(filename) ? false : undefined,
     emptyOutDir: true,
     rolldownOptions: {
       output: {

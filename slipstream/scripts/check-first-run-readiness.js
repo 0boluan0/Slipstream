@@ -436,8 +436,7 @@ async function main() {
     'App must not bypass the settings draft guard on Escape',
   );
   assert.match(gateSource, /先用基础翻译/);
-  assert.match(gateSource, /专业概念解释需要配置模型；基础模式中的选词查询提供翻译/);
-  // check-reading-home-native.js checks the visible prerequisites, cost and
+  // check-reading-home-native.js checks the basic mode boundaries, prerequisites, cost and
   // destinations before selection, with and without the on-device reader.
   assert.match(gateSource, /retryFailedSettings/);
   assert.match(gateSource, /重试保存/,

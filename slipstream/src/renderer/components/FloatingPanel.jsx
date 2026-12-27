@@ -107,7 +107,7 @@ import {
   settleReplyClipboardCopySuccess,
 } from '../utils/replyClipboardLifecycle.mjs';
 import { SettingsIcon, PictureIcon } from './ReadingIcons';
-import { ReadingHeading, ReadingCapture, ReadingComposer } from './ReadingHome';
+import { ReadingSurface, ReturnToReading, ReadingCapture, ReadingComposer } from './ReadingHome';
 import { ClipboardKeys } from './ReadingShortcuts';
 import shortcutAccelerator from '../../shared/shortcut-accelerator.mjs';
 
@@ -4164,12 +4164,6 @@ export default function FloatingPanel({
     else void reviewImage(new Blob([payload.previewPng], { type: 'image/png' }));
   } : null;
   useLayoutEffect(() => () => { imageLoad.current++; }, [allowImage]);
-  const pastedImage = event => {
-    const data = event.clipboardData || event.dataTransfer;
-    if (!data?.files?.length) return;
-    event.preventDefault();
-    if (allowImage) void reviewImage(data.files[0]);
-  };
   const readingPrivacyDisclosure = READING_DEMO ? { ...privacyDisclosure,
     title: '固定回复 · 不发送内容', detail: '只演示内置数学选段，不连接模型、不读取屏幕或剪贴板。',
   } : { ...privacyDisclosure,
@@ -5003,15 +4997,10 @@ export default function FloatingPanel({
               phase={processingPhase}
             />
           ) : (
-            <section className={`capture-card${readingStart ? ' reading-start' : ''}`}
-              onPaste={pastedImage}
-              onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
-              onDrop={pastedImage}>
+            <ReadingSurface start={readingStart} allowImage={allowImage}
+              textOnly={!readingImageEnabled} onFile={reviewImage}>
               {readingStart ? (
-                <ReadingHeading
-                  platform={platform}
-                  basic={isFreeTranslate}
-                  returnCount={canReturn ? openReaders : 0}
+                <ReturnToReading platform={platform} count={canReturn ? openReaders : 0}
                   onReturn={() => invoke(IPC_CHANNELS.READING_SHOW_LATEST).catch(() => setError('没有打开最近的阅读卡片，请重试。'))}
                 />
               ) : (
@@ -5040,6 +5029,8 @@ export default function FloatingPanel({
                   onCapture={handleScreenshot}
                   shortcut={shortcutStatus?.screenshot?.registered === false ? null : settings.screenshotShortcut || DEFAULTS.SCREENSHOT_SHORTCUT}
                   image={readingImageEnabled}
+                  basic={isFreeTranslate}
+                  handwriting={readingImageEnabled && settings.activeBackend === 'on_device' && settings.hasHandwriting}
                   allowImage={allowImage}
                 />
               )}
@@ -5303,7 +5294,7 @@ export default function FloatingPanel({
                 <span><kbd>{platform === 'win32' ? 'Ctrl' : 'Command'}</kbd><kbd>Enter</kbd> {ocrReviewCopy ? '核对并继续' : '处理'}</span>
               </div>}
 
-            </section>
+            </ReadingSurface>
           )}
 
           {!readingStart && <footer className="capture-footer">

@@ -1,4 +1,7 @@
-import { centerImage, imageFocus, startCrop, trackCrop, zoomFactors } from '../../shared/image-selection.mjs';
+import {
+  centerImage, cropDescription, cropHandles, cropHint, cropKey, imageFocus, middleCrop,
+  revealCrop, startCrop, trackCrop, zoomFactors,
+} from '../../shared/image-selection.mjs';
 
 const element = name => document.getElementById('crop-' + name);
 const dialog = element('dialog'), picture = element('image'), viewport = element('scroll');
@@ -17,6 +20,53 @@ const failure = '这次没能打开选区。请取消后再试。';
 const act = (action, payload) => window.readingPin.act(action, payload);
 const discard = ticket => act('cancel-crop', { ticket }).catch(() => {});
 let current;
+const help = element('help');
+const defaultHelp = help.textContent;
+for (const edge of cropHandles) {
+  const grip = document.createElement('span');
+  grip.className = 'crop-grip';
+  grip.dataset.cropHandle = edge;
+  box.append(grip);
+}
+
+function markPart(part) {
+  element('description').textContent = part && current?.region ? cropDescription(current.region) : '';
+  if ((box.dataset.keyboard || null) === part) return;
+  if (part) {
+    box.dataset.keyboard = part;
+    help.textContent = cropHint(part);
+  } else {
+    delete box.dataset.keyboard;
+    help.textContent = defaultHelp;
+  }
+}
+
+box.onfocus = () => {
+  if (!current?.drag && box.matches(':focus-visible')) markPart('move');
+};
+box.onblur = () => markPart(null);
+
+function editFromKeyboard(e) {
+  if (!current?.ticket || current.busy || current.drag || (e.shiftKey && e.key === 'Enter')) return false;
+  if (e.target === viewport && e.key === 'Enter') {
+    if (!current.region) select(middleCrop(viewport, picture, current.size));
+    if (!current.region) { message(errors['reading-invalid-crop']); return true; }
+    box.focus({ preventScroll: true });
+    markPart('move');
+  } else if (e.target === box) {
+    const next = cropKey(e, current.region, box.dataset.keyboard || 'move', current.size);
+    if (!next) return false;
+    // A second card requires a proper subregion of the first one.
+    if (next.area.width === current.size.width && next.area.height === current.size.height) {
+      message('请保留一部分原图在框外。');
+      return true;
+    }
+    select(next.area);
+    markPart(next.part);
+  } else return false;
+  revealCrop(viewport, picture, current.region, box.dataset.keyboard, current.size);
+  return true;
+}
 
 function message(text = '') {
   element('error').textContent = text;
@@ -29,7 +79,8 @@ function sync() {
   fit.disabled = !ready || Boolean(current?.drag);
   zoom.disabled = fit.disabled || current.zoom >= zoomFactors.length - 1;
   shrink.disabled = fit.disabled || !current.zoom;
-  for (const input of fields) input.disabled = !ready;
+  for (const input of fields) input.disabled = !ready || Boolean(current?.drag);
+  box.tabIndex = ready && !current.drag ? 0 : -1;
 }
 function select(area, editing = false) {
   const { width, height } = current.size;
@@ -44,6 +95,7 @@ function select(area, editing = false) {
     width: `${area.width / width * 100}%`, height: `${area.height / height * 100}%`,
   });
   if (!editing) for (const input of fields) input.value = area?.[input.name] ?? '';
+  element('size').setAttribute('aria-live', current.drag || box.dataset.keyboard ? 'off' : 'polite');
   element('size').textContent = valid ? `${area.width} × ${area.height} 像素` : '还未框选';
   if (!current.drag) message(area && !valid ? errors['reading-invalid-crop'] : '');
   sync();
@@ -58,6 +110,7 @@ async function open(trigger) {
   element('destination').textContent = '正在确认处理位置…';
   element('size').textContent = '还未框选';
   box.hidden = true;
+  markPart(null);
   for (const input of fields) input.value = '';
   message();
   setScale(0);
@@ -141,9 +194,11 @@ function track(event) {
 }
 viewport.onpointerdown = event => {
   if (!current?.ticket || current.busy || current.drag) return;
-  current.drag = startCrop(event, viewport, picture);
+  current.drag = startCrop(event, viewport, picture, current.region);
   if (!current.drag) return;
-  select(null);
+  markPart(null);
+  if (current.drag.part) sync();
+  else select(null);
 };
 viewport.onpointermove = viewport.onpointerup = track;
 viewport.onpointercancel = viewport.onlostpointercapture = abortDrag;
@@ -162,6 +217,7 @@ function magnify(index) {
   const point = imageFocus(viewport, picture, current.size, current.region);
   setScale(index);
   centerImage(viewport, picture, point);
+  if (box.dataset.keyboard && current.region) revealCrop(viewport, picture, current.region, box.dataset.keyboard, current.size);
   sync();
 }
 zoom.onclick = () => magnify(current.zoom + 1);
@@ -173,6 +229,11 @@ dialog.onkeydown = e => {
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); apply(); }
   if (e.target.localName === 'input' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (editFromKeyboard(e)) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   if (e.key === '-' || e.key === '=' || e.key === '+' || e.key === '0') {
     e.preventDefault();
     e.stopPropagation();

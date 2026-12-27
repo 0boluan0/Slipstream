@@ -1,3 +1,8 @@
+.setup-gate, .reading-shell {
+  --reader-intro: radial-gradient(ellipse at 90% 86%, #265fe0, #153f98 30%, transparent 66%),
+    linear-gradient(117deg, #101e3a, #12295b 60%, #1945ac);
+}
+
 /* The shared reader palette also reaches portal content (tips and dialogs).
    Leave the independent action workspace and system colours intact. */
 @media (forced-colors: none) {
@@ -32,9 +37,9 @@
   backdrop-filter: none;
 }
 .reading-shell .app-header {
-  min-height: 51px;
+  min-height: 48px;
   gap: 10px;
-  padding: 8px 15px 8px 20px;
+  padding: 6px 15px 6px 20px;
   border: 0;
 }
 .reading-shell .app-brand { gap: 7px; }
@@ -63,6 +68,7 @@
 .reading-shell .icon-button svg { width: 18px; height: 18px; }
 .reading-shell .capture-view { padding: 8px 23px 15px; }
 .reading-shell .reading-start {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -74,39 +80,48 @@
   box-shadow: none;
 }
 .reading-start > * { flex-shrink: 0; }
-.reading-heading { margin: 14px 0 23px; }
-.reading-heading-line {
+
+.reading-return {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.reading-heading h1 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 23px;
-  font-weight: 650;
-  line-height: 1.35;
-}
-.reading-heading p { margin: 8px 0 0; color: var(--text-secondary); font-size: 13.5px; line-height: 1.5; }
-.reading-return {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 7px 10px;
+  gap: 8px;
+  min-height: 35px;
+  margin-bottom: 10px;
+  padding: 5px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
+  font-weight: 550;
+  font-size: 13px;
   background: var(--accent-light);
   color: var(--accent);
-  font-size: 12px;
-  font-weight: 600;
   cursor: pointer;
 }
-.reading-return:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.reading-return:hover { color: var(--accent-hover); box-shadow: inset 0 0 0 1px; }
+.reading-return kbd { margin-inline-start: auto; font: inherit; }
+.reading-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
+  color: var(--accent);
+  border: 2px dashed currentColor;
+  text-align: center;
+}
+.reading-drop svg { width: 40px; height: 40px; }
+.reading-drop strong { font-size: 20px; }
+.reading-drop span { font-size: 14px; color: var(--text-secondary); }
 
-/* Keep the art separate from both the help target and the keys. */
-.reading-capture-entry { position: relative; margin-bottom: 22px; }
+/* A single capture button. Its mark, example selection and translation
+   belong to the same hit target. Help has its own keyboard stop. */
+.reading-capture-entry { position: relative; margin-bottom: 18px; }
+.reading-capture-entry h1 { margin: 0; font: inherit; }
 .reading-capture-primary {
   position: relative;
   isolation: isolate;
@@ -116,64 +131,77 @@
   align-items: flex-start;
   justify-content: center;
   width: 100%;
-  min-height: 134px;
-  gap: 8px;
-  padding: 17px 24px;
+  min-height: clamp(149px, 30vh, 192px);
+  gap: 10px;
+  padding: 22px;
   border: 0;
-  border-radius: 16px;
-  box-shadow: 0 6px 18px #104ed01f, inset 0 1px #ffffff2b;
+  border-radius: 18px;
   color: #fff;
-  background: linear-gradient(117deg, #194bd2, #155edf 46%, #2987fa 82%, #38a5fa);
+  background: var(--reader-intro);
+  box-shadow: 0 7px 19px -7px #132b6140, inset 0 0 0 1px #7c9fe442;
   cursor: pointer;
   text-align: left;
 }
 .reading-capture-primary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.capture-action-name { display: inline-flex; align-items: center; gap: 9px; }
-.capture-action-name strong { font-size: 20px; font-weight: 650; line-height: 1.35; }
-.reading-capture-primary small { font-size: 13px; font-weight: 450; line-height: 1.5; }
+.capture-action-name { display: inline-flex; align-items: center; gap: 10px; }
+.capture-action-name strong { font-size: 24px; font-weight: 660; line-height: 1.35; letter-spacing: -.02em; }
+.capture-action-name svg { width: 25px; height: 25px; }
+.reading-capture-primary small {
+  color: #dce8ff;
+  font-size: 13.5px;
+  font-weight: 450;
+  line-height: 1.65;
+}
 .capture-keys {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 3px;
-  max-width: 56%;
+  gap: 5px;
+  margin-top: 4px;
+  max-width: 51%;
 }
 .capture-keys kbd {
   display: inline-grid;
   place-items: center;
-  min-width: 24px;
-  height: 22px;
-  padding: 0 6px;
-  border: 1px solid #ffffff55;
-  border-radius: 5px;
-  background: #1249b6;
+  min-width: 26px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 1px solid #7991c166;
+  border-bottom: 2px solid #081839;
+  border-radius: 6px;
   color: #fff;
-  font: 550 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  box-shadow: 0 2px 2px #002f911a;
+  background: #2c426e;
+  font: 550 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overflow-wrap: anywhere;
 }
 .capture-example {
   position: absolute;
   z-index: -1;
   pointer-events: none;
-  width: min(77%, 400px);
-  height: 116%;
+  width: min(56%, 280px);
+  height: 97%;
   right: 0;
-  top: -5%;
+  top: 1%;
+  overflow: visible;
 }
-.reading-capture-entry > .help-tip { position: absolute; bottom: 7px; right: 7px; }
+.reading-capture-entry > .help-tip { position: absolute; bottom: 6px; right: 7px; }
 .reading-capture-entry .help-tip__trigger { color: #fff; }
-.reading-capture-entry .help-tip__trigger > span { background: #1859cd; }
-.reading-capture-entry .help-tip__trigger:hover { background: #114cb1; }
+.reading-capture-entry .help-tip__trigger > span { background: #193c88; border-color: #c0dcff; }
+.reading-capture-entry .help-tip__trigger:hover { background: #112c6c; }
 .reading-capture-entry .help-tip__trigger:focus-visible { outline-color: white; }
 @media (prefers-reduced-motion: no-preference) {
-  .example-pointer, .example-highlight { transition: transform 180ms ease-out, fill 180ms ease-out; }
-  .reading-capture-primary:is(:hover, :focus-visible) .example-pointer { transform: translate(3px, 6px); }
-  .reading-capture-primary:is(:hover, :focus-visible) .example-highlight { fill: #96c8ff; }
-  .reading-capture-primary:active .example-pointer { transform: translate(1px, 3px); }
+  .reading-capture-primary { transition: box-shadow 180ms ease-out; }
+  .example-reply, .example-pointer { transition: transform 190ms ease-out; }
+  .reading-capture-primary:hover { box-shadow: 0 7px 17px -6px #0e399359, inset 0 0 0 1px #b1d3ff8c; }
+  .reading-capture-primary:is(:hover, :focus-visible) .example-pointer { transform: translate(4px, 5px); }
+  .reading-capture-primary:is(:hover, :focus-visible) .example-reply { transform: translate(-6px, 2px); }
+  .reading-capture-primary:active .example-pointer { transform: translate(1px, 2px); }
 }
 
+
 /* A single input surface for text, clipboard and image actions. */
+.reading-composer { display: flex; flex: auto; flex-direction: column; }
 .composer-tools, .reading-input-actions {
   display: flex;
   align-items: center;
@@ -217,6 +245,9 @@
   font-size: 12px;
 }
 .reading-input-box {
+  display: flex;
+  flex-direction: column;
+  flex: auto;
   padding: 0 12px 12px;
   border: 1px solid var(--border-primary);
   border-radius: 15px;
@@ -227,13 +258,14 @@
   border-color: var(--reader-ring);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent);
 }
-.reading-composer .capture-input { margin-top: 0; }
+.reading-composer .capture-input { display: flex; flex: auto; margin-top: 0; }
 .reading-composer .capture-input textarea {
   /* Reflow with the host immediately, including a native resize at 2×. */
   transition: none;
-  field-sizing: content;
-  min-height: clamp(80px, 100vh - 524px, 189px);
-  max-height: clamp(92px, 100vh - 500px, 220px);
+  field-sizing: fixed;
+  flex: 1;
+  min-height: 92px;
+  max-height: none;
   padding: 15px 4px;
   border: 0;
   outline: none;
@@ -313,15 +345,12 @@
   font-size: 12px;
   line-height: 1.5;
 }
-.reading-composer:has(.reading-service-tip) textarea {
-  min-height: clamp(80px, 100vh - 540px, 182px);
-}
 .reading-start .processing-privacy-disclosure {
   display: flex;
   align-items: center;
   gap: 9px;
   margin: auto 0 0;
-  padding: 16px 0 5px;
+  padding: 18px 0 4px;
   border: 0;
   color: var(--text-secondary);
   background: none;
@@ -350,32 +379,116 @@
 .reading-start .capture-sample-loaded { margin: 8px 0 0; font-size: 12px; line-height: 1.5; }
 .reading-start:has(.capture-sample-loaded) .processing-privacy-disclosure { padding-top: 6px; }
 
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  .reading-shell { background: #fafbfc; }
+  .reading-shell .app-header { background: transparent; }
+  @media (prefers-color-scheme: dark) {
+    .reading-shell { background: #17191f; }
+    .reading-capture-primary { box-shadow: inset 0 0 0 1px #5f81c77a; }
+  }
+}
+
+.reading-file-hint {
+  color: var(--text-primary);
+  background: var(--accent-light);
+  padding: 9px 12px;
+  margin: 0 0 9px;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* Keep undo and shortcut recovery in flow. They must not obscure the
+   processing destination or the buttons under the draft. */
+.slipstream-shell.reading-shell.is-capture .session-clear-undo {
+  position: static;
+  flex: none;
+  transform: none;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  margin: 2px auto 4px;
+  padding: 7px 8px 7px 12px;
+  background: var(--surface-raised);
+  gap: 5px;
+  backdrop-filter: none;
+}
+.reading-shell .session-clear-undo > span { grid-column: auto; }
+.reading-shell .session-clear-undo__dismiss { grid-column: auto; grid-row: auto; }
+.reading-shell .session-clear-undo > button:not(.session-clear-undo__dismiss),
+.reading-shell .session-clear-undo strong { font-size: 12px; }
+.reading-shell .session-clear-undo small { font-size: 11px; white-space: normal; }
+.reading-shell .foreground-status-center[data-operational-status-count="1"]:has(> .shortcut-readiness-region:nth-child(2):last-child) > header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (min-width: 375px) {
+  .reading-shell .shortcut-readiness-alert {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 9px 11px;
+    gap: 7px;
+  }
+  .reading-shell .shortcut-readiness-alert > svg { display: none; }
+  .reading-shell .shortcut-readiness-alert strong { font-size: 13px; }
+  .reading-shell .shortcut-readiness-alert small { font-size: 11px; }
+  .reading-shell .shortcut-readiness-alert button {
+    grid-column: auto;
+    grid-row: auto;
+    min-height: 34px;
+    padding: 6px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 580px), (max-width: 440px) {
+  .reading-shell:has(.session-clear-undo, .reading-file-hint, .shortcut-readiness-region) .reading-capture-primary {
+    min-height: 110px;
+    gap: 5px;
+    padding-block: 10px;
+  }
+}
+@media (min-width: 376px) and (max-height: 580px) {
+  .reading-shell:has(.session-clear-undo, .shortcut-readiness-region) .reading-start:has(.reading-return) {
+    & .reading-capture-primary { min-height: 82px; padding-block: 8px; }
+    & .reading-capture-primary .capture-intro { display: none; }
+    & .reading-capture-primary .capture-example { width: 43%; }
+  }
+}
+@media (max-width: 325px) {
+  .reading-shell .session-clear-undo > span { grid-column: 1 / -1; }
+  .reading-shell .session-clear-undo__dismiss { grid-column: 3; grid-row: 2; }
+}
+
+/* Keep space for pasting and for the actual provider, even with a
+   return link or system Services hint. At 2x the page can scroll. */
 @media (max-width: 458px), (max-height: 620px) {
   .reading-shell .capture-view { padding-inline: 18px; }
-  .reading-heading { margin: 9px 0 16px; }
-  .reading-heading h1 { font-size: 21px; }
-  .reading-capture-entry { margin-bottom: 17px; }
-  .reading-capture-primary { padding: 15px 19px; min-height: 120px; }
+  .reading-capture-primary { padding: 17px 20px; }
   .reading-input-actions .process-button { padding-inline: 12px; }
   .reading-input-actions .capture-methods { gap: 2px; }
 }
-@media (max-height: 555px) {
-  .reading-shell .capture-view { padding-bottom: 6px; }
-  .reading-heading { margin: 0 0 12px; }
-  .reading-heading p { margin-top: 5px; }
-  .reading-capture-entry { margin-bottom: 10px; }
-  .reading-capture-primary { padding-block: 12px; min-height: 107px; gap: 5px; }
+@media (max-height: 555px), (max-width: 400px) {
+  .reading-shell .capture-view { padding: 6px 16px 6px; }
+  .reading-capture-entry { margin-bottom: 13px; }
+  .reading-capture-primary { min-height: clamp(126px, 29vh, 159px); gap: 7px; padding: 14px 17px; }
+  .capture-action-name strong { font-size: 22px; }
+  .reading-capture-primary small { font-size: 13px; line-height: 1.6; }
   .composer-tools { margin-bottom: 6px; }
-  .reading-start .processing-privacy-disclosure { padding-block: 8px 0; }
+  .reading-input-box { padding-bottom: 9px; }
+  .reading-composer .capture-input textarea { min-height: 76px; }
+  .reading-start .processing-privacy-disclosure { padding-block: 12px 2px; }
   .reading-service-tip { margin-top: 3px; }
+  .reading-start:has(.reading-return, .capture-sample-loaded) .reading-capture-primary {
+    min-height: 118px; gap: 5px; padding-block: 10px;
+  }
 }
-@media (max-width: 370px) {
+@media (max-width: 375px) {
   .reading-shell .app-brand strong { font-size: 15px; }
   .reading-shell .app-header { padding-inline: 10px 6px; gap: 5px; }
   .reading-shell .app-header__actions button { padding-inline: 4px; }
   .reading-shell .capture-view { padding-inline: 12px; }
-  .capture-example { display: none; }
-  .capture-keys { max-width: 100%; }
+  .reading-capture-primary { padding-inline: 14px; }
+  .capture-example { width: 50%; }
   .reading-input-actions .process-button { width: 100%; margin: 0; }
 }
 @media (max-width: 330px), (max-height: 280px) {
@@ -383,13 +496,22 @@
   .reading-shell .app-header__actions { justify-content: space-between; }
   .reading-shell .app-header__actions .reading-library-trigger > span { font-size: 10px; }
   .reading-capture-primary { padding-inline: 10px; }
-  .capture-action-name { font-size: 17px; gap: 5px; }
-  .capture-action-name strong { font-size: inherit; }
+  .capture-action-name { gap: 5px; }
+  .capture-action-name strong { font-size: 18px; }
+  .capture-keys { max-width: 100%; }
+  .capture-example { display: none; }
   .reading-start .processing-privacy-disclosure { display: grid; }
   .reading-composer .capture-input textarea { padding-block: 10px; }
+  .reading-return kbd { display: none; }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
   .reading-capture-primary { background: var(--accent-fill); border: 1px solid; box-shadow: none; }
+  .reading-capture-primary small { color: inherit; }
   .reading-input-box:has(textarea:focus) { outline: 3px solid var(--accent); }
   .reading-start .process-button { border: 1px solid; }
+  .reading-drop, .reading-return { border: 2px solid; }
+}
+@media (forced-colors: active) {
+  .capture-example { display: none; }
+  .capture-keys { max-width: 100%; }
 }

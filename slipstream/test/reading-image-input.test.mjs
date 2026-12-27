@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { cropPixels } from '../src/shared/image-selection.mjs';
+import { takeReadingImage } from '../src/renderer/utils/readingTransfer.mjs';
 import { imageForReading } from '../src/main/reading-image-input.js';
 
 const settings = { setupMode: 'full', activeBackend: 'on_device', activeModel: 'local', screenshotReadingMode: 'image' };
@@ -12,6 +13,26 @@ const native = { createFromBuffer: buffer => ({
   isEmpty: () => false, getSize: () => ({ width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) }),
   toDataURL: () => 're-encoded pixels',
 }) };
+
+test('a transfer leaves text alone, previews one image, and never guesses which file to use', () => {
+  const file = { type: 'image/png' };
+  for (const source of ['clipboardData', 'dataTransfer']) {
+    let prevented = 0;
+    const action = (files, enabled = true, textOnly = false) => takeReadingImage({
+      [source]: { files }, preventDefault: () => { prevented++; },
+    }, { enabled, textOnly });
+    assert.equal(action(undefined), null);
+    assert.equal(action([]), null);
+    assert.equal(prevented, 0);
+    assert.equal(action([file]).file, file);
+    const multiple = action([file, file]);
+    assert.equal(multiple.file, undefined);
+    assert.match(multiple.hint, /一张/);
+    assert.match(action([file], false, true).hint, /文字/);
+    assert.equal(action([file], false), null, 'a busy reader does not replace the current preview');
+    assert.equal(prevented, 4, 'never navigate the reader to a dropped file');
+  }
+});
 
 test('a paste is validated against the processing choice, dimensions and image bytes before opening', () => {
   const payload = { image: url(bytes), destination };

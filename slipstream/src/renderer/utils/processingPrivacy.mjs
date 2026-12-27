@@ -83,6 +83,25 @@ export function processingProviderLabel(provider, location = PROCESSING_LOCATION
   return PROVIDER_LABELS[provider] || '未配置服务';
 }
 
+// Use the same endpoint classification as the submission disclosure.
+// A radio choice or a pending edit is not a persisted service.
+export function describeReadingService(settings, { saving, failed, edited, ready }) {
+  if (saving) return '正在保存设置…';
+  if (failed) return '设置尚未保存，请查看下方提示';
+  if (edited) return '连接信息已编辑，尚未保存';
+  if (!ready) return '请先完成下方的服务配置';
+
+  const location = processingLocationForSettings(settings);
+  const provider = settings.activeBackend;
+  if (provider === 'free_translate') return '文字交给 Google 翻译，失败时转到 MyMemory';
+  if (provider === 'on_device') return 'Qwen3-VL 4B · 仅在这台 Mac 上处理';
+  if (location === PROCESSING_LOCATIONS.LOCAL_LOOPBACK) return '本机兼容服务 · 服务可能联网或计费';
+  const name = processingProviderLabel(provider, location);
+  if (location === PROCESSING_LOCATIONS.LOCAL) return name + ' · 在本机处理';
+  if (location === PROCESSING_LOCATIONS.ONLINE) return name + ' · 内容会发给在线服务';
+  return '请先核对处理位置';
+}
+
 function withProviderParticle(particle, providerLabel, suffix = '') {
   return /^[\u3400-\u9fff]/u.test(providerLabel)
     ? `${particle}${providerLabel}${suffix}`

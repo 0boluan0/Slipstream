@@ -269,7 +269,7 @@ app.whenReady().then(async () => {
     await shot(main, '01-reading-home-before.png');
     library.dispose(); pins.dispose(); main.destroy(); cleanupWork(); app.exit(0); return;
   }
-  assert.equal(await js('document.querySelector("h1").textContent'), '卡住哪一块，就划哪一块');
+  assert.equal(await js('document.querySelector("h1 .capture-action-name strong").innerText'), '截图阅读');
   assert.equal(await js('document.querySelector(".reading-return")'), null);
   assert.equal(navigation.back(), false);
   assert(main.isVisible(), 'an expired destination must not hide the home');
@@ -282,7 +282,7 @@ app.whenReady().then(async () => {
     assert(await js('document.querySelector(".reading-capture-primary").getBoundingClientRect().bottom < document.querySelector("textarea").getBoundingClientRect().top'));
   }
   await shot(main, '02-reading-home.png');
-  assert.match(await js('document.querySelector(".reading-heading").innerText'), /看中文.*选中.*问/u);
+  assert.match(await js('document.querySelector(".reading-capture-primary .capture-intro").innerText'), /看中文[\s\S]*选中.*问/u);
   const help = async selector => {
     await js(`document.querySelector('${selector} .help-tip__trigger').focus()`);
     const tip = '[role=tooltip]:not([hidden])';
@@ -439,6 +439,8 @@ app.whenReady().then(async () => {
   await until(() => js('Boolean(document.querySelector("#setup-title"))'), 'first use');
   await shot(main, '06-reading-setup.png');
   assert(await js('document.body.textContent.includes("专业阅读")'));
+  assert.match(await help('.setup-choice--basic'), /选词.*翻译.*概念解释.*配置模型/u,
+    'the basic mode tooltip distinguishes translation from model explanations');
   const verifyChoices = async installed => {
     const choice = await js('document.querySelector(".setup-choice--recommended").innerText');
     assert(choice.includes('API Key') && choice.includes('按用量收费'), 'online costs must be disclosed before selecting');
@@ -576,6 +578,17 @@ app.whenReady().then(async () => {
   assert(!invocations.includes('reading:open-image'));
   await js('document.querySelector(".image-region button").click()');
   assert.equal(await js('document.querySelector(".image-confirm").disabled'), false);
+  await js('document.querySelector(".image-region button").click()');
+  await until(() => js('document.activeElement.matches(".image-crop")'), 'focus keyboard selection');
+  const position = () => js('document.getElementById("image-position").textContent.trim()');
+  const edit = key => js('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: '
+    + JSON.stringify(key) + ', bubbles: true, cancelable: true }))');
+  await until(async () => (await position()).includes('宽 180，高 45'), 'announce dimensions');
+  await edit('ArrowLeft');
+  await until(async () => (await position()).includes('距左 59'), 'move one original pixel');
+  await edit(' ');
+  await edit('ArrowRight');
+  await until(async () => (await position()).includes('宽 179'), 'adjust one edge');
   await js('document.querySelector(".image-dismiss").click()');
   assert(!invocations.includes('reading:open-image'));
   await pasteImage();

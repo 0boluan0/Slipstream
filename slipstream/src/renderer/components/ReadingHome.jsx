@@ -1,81 +1,85 @@
-import React, { memo } from 'react';
+import React, { useEffect, useState } from 'react';
+import { takeReadingImage } from '../utils/readingTransfer.mjs';
 import { BookOpen } from '../phosphorIcons';
-import { ScanIcon } from './ReadingIcons';
+import { CaptureExample, PictureIcon, ScanIcon } from './ReadingIcons';
 import { CaptureKeys } from './ReadingShortcuts';
 import HelpTip from './HelpTip';
 
-// An illustration of the actual gesture. Keep the guide and every line of
-// the drawing out of the accessibility tree and out of the reading request.
-const CaptureExample = memo(function CaptureExample() {
+// Keep the textarea mounted. A preview can be cancelled without losing a
+// draft or selection. Refusing a drop must never offer to retry the last read.
+export function ReadingSurface({ start, allowImage, textOnly, onFile, children }) {
+  const [over, setOver] = useState(false);
+  const [hint, setHint] = useState('');
+  const clearHint = () => setHint('');
+  const accept = event => {
+    setOver(false);
+    const transfer = takeReadingImage(event, { enabled: allowImage, textOnly: start && textOnly });
+    if (!transfer) return;
+    setHint(transfer.hint || '');
+    if (transfer.file) onFile(transfer.file);
+  };
+  useEffect(() => {
+    if (!over) return;
+    const clear = () => setOver(false);
+    const events = ['blur', 'drop', 'dragend'];
+    for (const event of events) window.addEventListener(event, clear);
+    return () => { for (const event of events) window.removeEventListener(event, clear); };
+  }, [over]);
   return (
-    <svg className="capture-example" aria-hidden="true" viewBox="0 0 356 150" fill="none">
-      <defs>
-        <linearGradient id="selection-current">
-          <stop stopColor="white" stopOpacity="0" />
-          <stop offset=".32" stopColor="#a1e8ff" />
-          <stop offset=".66" stopColor="#e1faff" />
-          <stop offset="1" stopColor="#68f1ff" />
-        </linearGradient>
-        <linearGradient id="selection-paper" x2=".45" y2="1">
-          <stop stopColor="#fff" />
-          <stop offset="1" stopColor="#d2e5ff" />
-        </linearGradient>
-      </defs>
-      <g stroke="url(#selection-current)" strokeWidth=".8">
-        {Array.from({ length: 20 }, (_, i) => (
-          <path key={i} opacity={.67 - i * .025}
-            d={`M0 ${156 - i} C 102 ${178 - 4 * i} 111 ${16 + 5 * i} 201 ${55 + 2 * i} S 285 ${99 - 5 * i} 395 ${-24 - 2 * i}`} />
-        ))}
-      </g>
-      <g transform="translate(166 31) rotate(-7 70 44)">
-        <rect x="4" y="6" width="140" height="88" rx="11" fill="#002163" opacity=".14" />
-        <rect width="140" height="88" rx="11" fill="url(#selection-paper)" stroke="white" />
-        <path d="M17 15h61M87 15h33M17 73h36M61 73h25" stroke="#a7bfe1" strokeWidth="4" strokeLinecap="round" opacity=".73" />
-        <rect className="example-highlight" x="16" y="27" width="108" height="33" rx="2" fill="#b8daff" />
-        <text x="70" y="50" textAnchor="middle" fontFamily="Georgia, serif" fontSize="22" fontStyle="italic" fill="#144694">f (x) = x²</text>
-        <g stroke="#1564f1" fill="white" strokeWidth="1.45">
-          <rect x="16" y="27" width="108" height="33" rx="2" fill="none" />
-          <rect x="13" y="24" width="6" height="6" rx="1.2" />
-          <rect x="121" y="24" width="6" height="6" rx="1.2" />
-          <rect x="13" y="57" width="6" height="6" rx="1.2" />
-          <rect x="121" y="57" width="6" height="6" rx="1.2" />
-        </g>
-        <path className="example-pointer" d="M121 52l26 14-11 3 5 11-6 3-5-11-8 8Z"
-          strokeWidth="2.5" stroke="white" fill="#1655d2" strokeLinejoin="round" />
-      </g>
-    </svg>
-  );
-});
-
-export function ReadingHeading({ returnCount, onReturn, platform, basic }) {
-  return (
-    <div className="reading-heading">
-      <div className="reading-heading-line">
-        <h1>卡住哪一块，就划哪一块</h1>
-        {returnCount > 0 && (
-          <button type="button" className="reading-return"
-            title={`显示最近的阅读卡片 · ${platform === 'darwin' ? '⇧⌘R' : 'Ctrl+Shift+R'}`}
-            onClick={onReturn}>
-            <BookOpen size={15} />回到阅读{returnCount > 1 && `（${returnCount} 张）`}
-          </button>
-        )}
-      </div>
-      <p>{basic ? '选几行英文，在原文旁看中文。' : '看中文译文，选中不懂的地方接着问。'}</p>
-    </div>
+    <section className={`capture-card${start ? ' reading-start' : ''}`}
+      onPaste={accept} onDrop={accept}
+      onInputCapture={hint ? clearHint : undefined}
+      onClickCapture={hint ? clearHint : undefined}
+      onDragOver={event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        if (allowImage) {
+          event.dataTransfer.dropEffect = 'copy';
+          setOver(true);
+        }
+      }}
+      onDragLeave={event => {
+        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setOver(false);
+      }}>
+      {start && hint && <p className="reading-file-hint" role="status">{hint}</p>}
+      {children}
+      {start && allowImage && over && (
+        <div role="status" className="reading-drop">
+          <PictureIcon />
+          <strong>松开预览图片</strong>
+          <span>先框选要读的部分，确认后再读。</span>
+        </div>
+      )}
+    </section>
   );
 }
 
-export function ReadingCapture({ onCapture, shortcut, platform, image, allowImage }) {
+export function ReturnToReading({ count, onReturn, platform }) {
+  if (!count) return null;
+  const key = platform === 'darwin' ? '⇧⌘R' : 'Ctrl+Shift+R';
+  return (
+    <button type="button" className="reading-return" title={`显示最近的阅读卡片 · ${key}`} onClick={onReturn}>
+      <BookOpen size={16} />
+      <span>回到阅读{count > 1 && `（${count} 张）`}</span>
+      <kbd>{key}</kbd>
+    </button>
+  );
+}
+
+export function ReadingCapture({ onCapture, shortcut, platform, image, allowImage, basic, handwriting }) {
   return (
     <div className="reading-capture-entry">
-      <button type="button" className="reading-capture-primary" onClick={onCapture}>
-        <span className="capture-action-name"><ScanIcon /><strong>截图阅读</strong></span>
-        <small>拖框选中，松开看中文</small>
-        {shortcut ? <CaptureKeys shortcut={shortcut} platform={platform} /> : <small>点击截图</small>}
-        <CaptureExample />
-      </button>
+      <h1 aria-label="截图阅读">
+        <button type="button" className="reading-capture-primary" onClick={onCapture}>
+          <span className="capture-action-name"><ScanIcon /><strong>截图阅读</strong></span>
+          <small className="capture-intro">框住几行，松开看中文。<br />{basic ? '选中原文可以查词。' : '选中译文还能接着问。'}</small>
+          {shortcut ? <CaptureKeys shortcut={shortcut} platform={platform} /> : <small>点击截图</small>}
+          <CaptureExample />
+        </button>
+      </h1>
       <HelpTip label="截图阅读的操作步骤">
         在变暗的屏幕上拖出亮框，松开看中文。按住 Shift 放大细节，按 Esc 取消。
+        {handwriting && '圈手写前，按 2 读一条公式，按 3 读几行图文。'}
         {platform === 'darwin' && '首次截图需要屏幕录制权限。'}
         {platform === 'darwin' && !allowImage && '粘贴文字无需授权屏幕录制。'}
         {allowImage && (platform === 'darwin'

@@ -13,14 +13,14 @@ const notices = {
 
 const handwritingNotices = {
   ...notices,
-  installed: '粘贴或拖入图片，选择「手写公式」或「手写图文」。直接截图后，也能在卡片的「截图」里选。',
+  installed: '截图时按 2 读一条手写公式，按 3 读手写图文。粘贴图片也可选择这两种模式。',
   missing: '可选下载约 1.82 GB。请预留至少 2.1 GB。',
   space: '空间不足，请预留至少 2.1 GB 再试。',
   failed: '手写包下载未完成。请检查 Hugging Face 的连接后重试。',
   'requires-reader': '请先安装本机阅读包，再添加手写识别。',
 };
 
-export default function LocalReaderInstall({ installed, manage, handwriting = false }) {
+export default function LocalReaderInstall({ installed, manage, handwriting = false, imageEnabled }) {
   const [state, setState] = useState({ status: installed ? 'installed' : 'missing' });
   const pack = handwriting ? '手写识别包' : '本机阅读包';
   const copy = handwriting ? handwritingNotices : notices;
@@ -58,14 +58,17 @@ export default function LocalReaderInstall({ installed, manage, handwriting = fa
   }, [act, installed]);
 
   return (
-    <div className="provider-connection-card local-reader-install" data-handwriting={handwriting || undefined}>
+    <div className="provider-connection-card local-reader-install" data-handwriting={handwriting || undefined}
+      id={handwriting ? 'handwriting-settings' : undefined} tabIndex={handwriting ? -1 : undefined}
+      role={handwriting ? 'group' : undefined} aria-label={handwriting ? '手写识别' : undefined}>
       {handwriting ? <strong><PencilSimpleLine size={18} aria-hidden="true" />手写识别
         <span>{installed ? '已安装' : '可选'}</span></strong> : <strong>Qwen3-VL 4B · 无需 API Key</strong>}
       <p role="status" aria-live="polite">
         {busy
           ? state.status === 'cancelling' ? '正在停止下载…'
             : state.percent === 99 ? '正在校验' + pack + '…' : '正在准备' + pack + ' ' + state.percent + '%'
-          : copy[state.status] || copy.failed}
+          : handwriting && installed && !imageEnabled ? '先在下方启用图片阅读，随后就可以框选手写原稿。'
+            : copy[state.status] || copy.failed}
       </p>
       {handwriting ? <small>{installed
         ? 'PaddleOCR-VL 1.6 在本机转写。请先核对笔迹，尤其是上下标和分母。'

@@ -11,6 +11,7 @@ import {
   WarningCircle,
 } from '../phosphorIcons';
 import constants from '../../shared/constants';
+import { CaptureExample } from './ReadingIcons';
 import { CaptureKeys } from './ReadingShortcuts';
 import { useIpc } from '@renderer-ipc';
 import { SETUP_MODES } from '../utils/setupReadiness.mjs';
@@ -276,12 +277,15 @@ export default function SetupGate({
 
         {!recoveryNotice && !captureIntentCopy && (
           <figure className="setup-walkthrough">
-            <figcaption className="sr-only">启用截图阅读后的操作示例</figcaption>
-            <div><small>按截图快捷键</small><CaptureKeys shortcut={shortcut} platform={platform} /></div>
-            <ArrowRight aria-hidden="true" size={18} />
-            <div><small>拖框选中不懂的词</small><span className="setup-snippet" lang="en">an <mark>eigenvector</mark> of A</span></div>
-            <ArrowRight aria-hidden="true" size={18} />
-            <div><small>松开看中文，按 Esc 返回</small><span className="setup-snippet">矩阵 A 的<strong>特征向量</strong></span></div>
+            <figcaption>截图阅读示例。框住英文单词 eigenvector，看到中文“特征向量”。</figcaption>
+            <ol>
+              <li><span aria-hidden="true">1</span>{settingsController.shortcutStatus?.screenshot?.registered === false
+                ? '在首页点「截图阅读」'
+                : <>按 <CaptureKeys shortcut={shortcut} platform={platform} /></>}</li>
+              <li><span aria-hidden="true">2</span>框住没读懂的几行</li>
+              <li><span aria-hidden="true">3</span>松开看中文，按 Esc 返回</li>
+            </ol>
+            <CaptureExample />
           </figure>
         )}
 
@@ -293,9 +297,9 @@ export default function SetupGate({
             </HelpTip><span className="setup-choice-badge">推荐</span></h2>
             <div className="setup-requirements" role="note">
               {settingsController.settings?.localReaderSupported
-                ? settingsController.settings.hasLocalReader ? '这台 Mac 已装好本机阅读包，可离线试读。' : '下载约 3 GB 的本机阅读包即可离线使用。'
+                ? settingsController.settings.hasLocalReader ? '这台 Mac 已装好本机阅读包，可离线试读。' : '下载约 3 GB 的阅读包，离线看翻译和讲解。'
                 : '本机使用需安装 Ollama 和支持图片的模型。'}
-              也可填写 API Key 使用在线服务，按用量收费。
+              也可用 API Key 连接在线服务，按用量收费。
             </div>
             <button
               ref={recommendedCtaRef}
@@ -312,9 +316,9 @@ export default function SetupGate({
           <article className="setup-choice setup-choice--basic">
             <div className="setup-choice-icon" aria-hidden="true"><Translate size={22} /></div>
             <h2>只用基础翻译 <HelpTip label="基础翻译功能说明">
-              专业概念解释需要配置模型；基础模式中的选词查询提供翻译。
+              基础模式下选词会显示翻译。需要概念解释时，请在专业阅读里配置模型。
             </HelpTip></h2>
-            <div className="setup-requirements">无需 API Key，可翻译英文和查词。需要讲解或追问时，可在设置里启用专业阅读。</div>
+            <div className="setup-requirements">无需 API Key，在线翻译和查词。需要讲解和追问时，可在设置里启用专业阅读。</div>
             <button
               type="button"
               className="setup-secondary"

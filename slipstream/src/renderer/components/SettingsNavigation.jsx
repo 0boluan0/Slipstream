@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ArrowRight, PencilSimpleLine } from '../phosphorIcons';
 
 const service = 'analysis-location-title';
 const preferences = 'preferences-title';
@@ -80,5 +81,30 @@ export default function SettingsNavigation({ panelRef, openPreferences }) {
         </button>
       ))}
     </nav>
+  );
+}
+
+export function ReadingServiceSummary({ mode, destination, handwriting }) {
+  const visitHandwriting = () => {
+    const section = document.getElementById('handwriting-settings');
+    if (!section) return;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: 'start', behavior: 'instant' });
+  };
+  return (
+    <div className="reader-service">
+      <div role="status">
+        <strong>{mode}</strong>
+        <span>{destination}</span>
+      </div>
+      {handwriting !== undefined && (
+        <button type="button" aria-controls="handwriting-settings" onClick={visitHandwriting}
+          title="查看手写识别与使用方法">
+          <PencilSimpleLine size={16} />
+          {handwriting ? '手写已安装' : '添加手写'}
+          <ArrowRight size={13} />
+        </button>
+      )}
+    </div>
   );
 }

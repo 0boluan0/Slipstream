@@ -327,13 +327,16 @@
       </div>
     </div>
     <div class="crop-body">
-      <p id="crop-help" class="muted">拖动框选几行。只读选区，结果另开一张卡。</p>
-      <div id="crop-scroll" class="image-stage" tabindex="0" aria-label="原图，可滚动查看">
+      <p id="crop-help" class="muted" aria-live="polite">拖框或聚焦原图后按回车。拖边微调，选区另开一张卡。</p>
+      <div id="crop-scroll" class="image-stage" tabindex="0" role="group"
+        aria-label="原图，可滚动查看，按回车调整选区" aria-keyshortcuts="Enter">
         <div id="crop-stage" class="image-surface">
           <img id="crop-image" draggable="false" alt="本次阅读的原图">
-          <span id="crop-box" class="image-crop" hidden></span>
+          <span id="crop-box" class="image-crop" hidden data-crop-handle="move" role="group" tabindex="0"
+            aria-label="调整选区" aria-describedby="crop-help crop-description"></span>
         </div>
       </div>
+      <span id="crop-description" class="crop-description" role="status"></span>
       <details id="crop-exact">
         <summary><span id="crop-size" aria-live="polite">还未框选</span> · 调整范围</summary>
         <div class="crop-fields">

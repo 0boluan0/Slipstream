@@ -64,6 +64,7 @@ import {
 import {
   PROCESSING_LOCATIONS,
   processingLocationForSettings,
+  describeReadingService,
 } from '../utils/processingPrivacy.mjs';
 import {
   shortcutFailureCode,
@@ -85,7 +86,7 @@ import {
   radioGroupTargetIndex,
 } from '../utils/radioGroupNavigation.mjs';
 import { preferredScrollBehavior } from '../utils/motionPreference.mjs?workspace=settings';
-import SettingsNavigation from './SettingsNavigation';
+import SettingsNavigation, { ReadingServiceSummary } from './SettingsNavigation';
 import settingsPanelStylesheetUrl from './SettingsPanel.css?url&no-inline';
 import {
   getSettingsStylesheetAttempt,
@@ -457,6 +458,8 @@ export default function SettingsPanel({
   const hasUnsavedSettingsDraft = hasUnsavedConnectionDraft || hasUnsavedPromptDraft;
   const credentialExit = describeCredentialExit(settings);
   const builtInReader = onDevice && settings.hasLocalReader;
+  const localRetest = readerPreferences && builtInReader && captureEnabled
+    && !isTestingConnection && connectionTest.status === 'idle';
   const connectionStepNumber = onDevice ? 2 : 3;
   const testStepNumber = builtInReader ? 2 : connectionStepNumber + 1;
   const enableStepNumber = testStepNumber + 1;
@@ -1948,23 +1951,36 @@ export default function SettingsPanel({
               </span>
             </div>
           )}
-        <div
-          hidden={isGuidedSetup && settings.localReaderSupported}
-          className={`settings-mode-summary${settings.setupMode === SETUP_MODES.UNCONFIGURED ? ' is-unconfigured' : ''}`}
-          role="status"
-        >
-          <span className="settings-mode-summary__label">
-            <small>当前功能模式</small>
-            <strong>{modeLabel(settings.setupMode)}</strong>
-          </span>
-          <small className="settings-mode-summary__detail">
-            {settings.setupMode === SETUP_MODES.FULL
-              ? '显示中文译文，按需解释专业概念，并支持本地术语卡片。'
-              : settings.setupMode === SETUP_MODES.TRANSLATION_ONLY
-                ? '提供中文译文和选词翻译。'
-                : '完成下面的选择后才能开始使用。'}
-          </small>
-        </div>
+        {readerPreferences ? (
+          <ReadingServiceSummary
+            mode={modeLabel(settings.setupMode)}
+            destination={describeReadingService(settings, {
+              saving: settingsSaving || isRetryingSave,
+              failed: saveError,
+              edited: hasUnsavedConnectionDraft,
+              ready: isBasicTranslationSelection || (settings.setupMode === SETUP_MODES.FULL
+                && isCurrentConnectionReady && !credentialUpdateRequired),
+            })}
+            handwriting={hasSelectedFullAnalysisBackend && builtInReader ? Boolean(settings.hasHandwriting) : undefined} />
+        ) : (
+          <div
+            hidden={isGuidedSetup && settings.localReaderSupported}
+            className={`settings-mode-summary${settings.setupMode === SETUP_MODES.UNCONFIGURED ? ' is-unconfigured' : ''}`}
+            role="status"
+          >
+            <span className="settings-mode-summary__label">
+              <small>当前功能模式</small>
+              <strong>{modeLabel(settings.setupMode)}</strong>
+            </span>
+            <small className="settings-mode-summary__detail">
+              {settings.setupMode === SETUP_MODES.FULL
+                ? '显示中文译文，按需解释专业概念，并支持本地术语卡片。'
+                : settings.setupMode === SETUP_MODES.TRANSLATION_ONLY
+                  ? '提供中文译文和选词翻译。'
+                  : '完成下面的选择后才能开始使用。'}
+            </small>
+          </div>
+        )}
 
         {/* Analysis location first, provider second */}
         <section className="analysis-location-section" aria-labelledby="analysis-location-title">
@@ -1992,7 +2008,7 @@ export default function SettingsPanel({
               <Cloud size={24} weight={analysisLocation === ANALYSIS_LOCATIONS.ONLINE ? 'fill' : 'regular'} />
               <span>
                 <strong>使用在线服务</strong>
-                <small>填一个 API Key 就能用，按用量付费；你框选的内容会发送给所选服务。</small>
+                <small>选区发给所选服务。需 API Key，按用量付费。</small>
               </span>
               {!settings.localReaderSupported && <em>推荐</em>}
             </button>
@@ -2008,7 +2024,7 @@ export default function SettingsPanel({
               <span>
                 <strong>{platform === 'win32' ? '使用本机模型' : '使用这台 Mac 上的模型'}</strong>
                 <small>{settings.localReaderSupported
-                  ? settings.hasLocalReader ? '本机阅读包已安装，可以直接试读。' : '下载约 3 GB，即可离线阅读。也可选 Ollama。'
+                  ? settings.hasLocalReader ? '阅读包已安装，可以直接试读。' : '下载约 3 GB，即可离线阅读。也可选 Ollama。'
                   : '需要先自行安装 Ollama 和模型，也可使用本机的兼容服务。'}</small>
               </span>
               {settings.localReaderSupported && <em>无需 Key</em>}
@@ -2233,10 +2249,11 @@ export default function SettingsPanel({
                 <span>{testStepNumber}</span>
                 <div><h2>{onDevice ? '在本机试读' : '试读，看看效果'}</h2></div>
               </div>
-              <div className="provider-connection-card">
+              <div className="provider-connection-card" data-retest={localRetest || undefined}>
                 <strong style={{ display: 'block', marginBottom: 3 }}>
                   {hasCurrentSuccessfulConnectionTest ? '试读已完成' : isTestingConnection ? '正在核对图片、翻译和解释' : hasUnsavedConnectionDraft
                     ? '填好了就可以试读'
+                    : localRetest ? '在本机试读'
                     : builtInReader ? '已安装 Qwen3-VL 4B'
                     : isCurrentConnectionReady
                     ? settings.setupMode === SETUP_MODES.FULL
@@ -2247,7 +2264,7 @@ export default function SettingsPanel({
                 <p>
                   {hasUnsavedConnectionDraft
                     ? '点“保存并试读”会先保存你刚填写的内容，再用当前模型试读一段含公式的自拟数学文字，并解释其中的 eigenvector（特征向量）。'
-                    : builtInReader ? '用内置教材图片试读公式和文字，看看译文和选词解释。'
+                    : builtInReader ? '用内置图片试读公式、译文和选词解释。'
                     : isCurrentConnectionReady
                     ? settings.setupMode === SETUP_MODES.FULL
                       ? '重新验证会检查当前连接与模型能力，不会改变已经启用的功能模式。'
@@ -2255,7 +2272,7 @@ export default function SettingsPanel({
                     : '填好上方信息后，就可以试读。'}
                 </p>
                 <small className="provider-connection-privacy">
-                  {onDevice ? '图片留在本机。首次约需半分钟，试读后再决定是否启用。' : <>
+                  {onDevice ? '图片留在本机。首次约需半分钟。' : <>
                   {platform === 'darwin' || platform === 'win32' ? '只发送内置试读图片，再解释其中的 eigenvector（特征向量）。' : '只发送内置英文段落，再解释其中的 eigenvector（特征向量）。'}
                   {currentProcessingLocation === PROCESSING_LOCATIONS.ONLINE && '试读使用你选择的服务和 API Key。'}{providerConnectionTestRiskCopy}
                   </>}
@@ -2369,7 +2386,8 @@ export default function SettingsPanel({
               </div>
 
               {readerPreferences && builtInReader && (
-                <LocalReaderInstall handwriting installed={settings.hasHandwriting} manage={settingsController.manageLocalReader} />
+                <LocalReaderInstall handwriting imageEnabled={captureEnabled}
+                  installed={settings.hasHandwriting} manage={settingsController.manageLocalReader} />
               )}
 
               {(!readerPreferences || !captureEnabled) && (!isGuidedSetup || hasCurrentSuccessfulConnectionTest || legacyWorkspace) && (
