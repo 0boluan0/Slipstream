@@ -1,0 +1,53 @@
+/* The word is already on the card. Give a longer explanation the full line. */
+#lookup-panel[data-entry][data-gloss] {
+  & #lookup-body { display: block; }
+  & #lookup-quote { margin-bottom: 5px; font-size: var(--reading-size); }
+  & #lookup-meaning { font-weight: 440; line-height: 1.66; }
+  & #lookup-note { margin-top: 5px; font-size: max(12px, var(--reading-size) - 3px); }
+  & .lookup-tools { margin-top: 10px; }
+}
+
+/* Keep source text selectable. Let long expressions and large type stack. */
+#translation .segment[data-entry]:only-child {
+  & > .source-paragraph {
+    border: 0;
+    padding: 0;
+    margin: 0 0 3px;
+    font-size: calc(var(--reading-size) + 4px);
+    color: var(--reader-ink);
+    line-height: 1.28;
+    font-weight: 600;
+    order: -2;
+  }
+  & > .translation-paragraph {
+    font-size: calc(var(--reading-size) + 1px);
+    line-height: 1.53;
+    font-weight: 480;
+    order: -1;
+  }
+  & > .segment-tools { margin: 7px 0 0; }
+}
+.segment-tools .select-context {
+  padding-left: 0;
+  font-weight: 480;
+  color: var(--reader-secondary);
+}
+.segment-tools .select-context::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  mask: url("./icons/ArrowsOutSimple.svg") center / contain no-repeat;
+}
+@media (min-width: 380px) {
+  #translation .segment[data-entry="side"]:only-child {
+    display: grid;
+    grid-template-columns: fit-content(42%) minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 15px;
+    & > * { grid-column: 1 / -1; }
+    & > .source-paragraph { grid-column: 1; margin: 0; }
+    & > .translation-paragraph { grid-column: 2; border-left: 1px solid var(--reader-edge); padding-left: 15px; }
+    & > .segment-tools { margin-top: 14px; }
+  }
+}

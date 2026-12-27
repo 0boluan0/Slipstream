@@ -115,6 +115,24 @@
       "origin": "original short reading example"
     },
     {
+      "id": "single-statistical-word",
+      "source": "moment",
+      "criteria": "单独一个词没有原句。应能看到统计学的矩，保留日常词义也合理。不得声称作者在文中采用某一个解释。",
+      "origin": "Adam. A single word without context."
+    },
+    {
+      "id": "mean-as-phrase",
+      "source": "running average",
+      "criteria": "平均值随数据更新。不要臆测原文指定了窗口长度、衰减系数或某一种算法。",
+      "origin": "Adam. Isolated expression."
+    },
+    {
+      "id": "reduced-sensitivity",
+      "source": "less sensitive",
+      "criteria": "较不敏感或敏感性较低。保留比较程度，不得消去比较。",
+      "origin": "Fast R-CNN. Isolated expression."
+    },
+    {
       "id": "logs",
       "source": "Delete entries only if more than 60 percent of the free space is still available.",
       "criteria": "剩余比例须严格大于 60% 才允许删除。未说一旦符合条件就必须删除。",

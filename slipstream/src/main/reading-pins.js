@@ -595,6 +595,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
       const allowedFiles = ['index.html', '../../shared/reader-theme.css', '../../shared/folder-state.js', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'window-controls.css', 'point-word.js', 'references-view.js', 'references.css',
         'math-controls.js', 'comparison-view.js', 'limit-view.js', '../../shared/reading-limits.cjs',
+        'entry.css', '../../shared/reading-entry.cjs',
         'piecewise-view.js', 'piecewise.css', '../../shared/piecewise.cjs',
         'sentence-cues.js', 'sentence-view.js', 'progress.js', 'progress.css', 'expression-check.js', 'expression-check.css', 'handwriting.css',
         'ink-editor.js', 'ink-lens.js', 'ink-note-preview.js', 'ink-editor.css', 'ink-palette.js', 'ink-palette.css', '../../shared/ink-symbols.cjs', '../../shared/ink-note.cjs',
@@ -1017,7 +1018,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
             report();
             try {
               const result = await processReadingText({ text: segment.source, kind: 'translate', withTerms: true,
-                deferTermReview: true, onLocalStage: trackLocal(pin, active),
+                partOfText: segments.length > 1, deferTermReview: true, onLocalStage: trackLocal(pin, active),
                 withReferences: Boolean(referenceStore && requestPaperId),
                 settingsSnapshot: configuration.settings, signal: controller.signal,
                 onPreview: early => {

@@ -39,6 +39,7 @@ app.whenReady().then(async () => {
   const provider = createReadingProcessor(async (...args) => {
     const input = JSON.parse(args[4]);
     if (input.excerpt === 'A field in algebra.' || input.excerpt === 'A field in physics.') return JSON.stringify({ translation: '当前段落的概念。', terms: [{ quote: 'field', label: input.excerpt.includes('algebra') ? '域' : '场', role: 'core' }], references: [] });
+    if (input.excerpt === 'length' && !input.selection) return JSON.stringify({ translation: '长度', terms: [] });
     if (input.selection) {
       lookupCalls += 1;
       if (lookupGate) await lookupGate();
@@ -340,6 +341,33 @@ app.whenReady().then(async () => {
     }
     shortPin.close();
   }
+  await check('an isolated word fits beside its meaning and asks for a general explanation', async () => {
+    const prior = new Set(BrowserWindow.getAllWindows());
+    manager.openText('length');
+    const entry = BrowserWindow.getAllWindows().find(win => !prior.has(win));
+    await until(async () => (await snapshot(entry)).phase === 'done', 'translated entry');
+    await until(() => js(entry, 'Boolean(document.querySelector(".segment[data-entry]"))'), 'entry visible');
+    const result = await js(entry, `(() => {
+      const node = q => document.querySelector(q);
+      const source = node('.source-paragraph');
+      const status = node('#status').textContent;
+      const capture = node('.select-context').getClientRects().length;
+      const visible = source.getClientRects().length && node('.translation-paragraph').getClientRects().length;
+      node('.clarify-paragraph').click();
+      return { source: source.innerText, status, visible, capture,
+        largerHeadword: parseFloat(getComputedStyle(source).fontSize) > parseFloat(getComputedStyle(node('.translation-paragraph')).fontSize) };
+    })()`);
+    assert(result.visible && !result.capture && result.largerHeadword);
+    assert.equal(result.source, 'length');
+    assert.match(result.status, /通用释义/);
+    await until(async () => (await snapshot(entry)).lookupStatus === 'done', 'single word explanation');
+    const { lookup } = await snapshot(entry);
+    assert.equal(lookup.quote, result.source);
+    assert.equal(lookup.basis, 'general');
+    assert.equal(lookup.sourceQuote, '');
+    assert(await js(entry, 'document.getElementById("note-label").hidden'));
+    entry.close();
+  });
   manager.dispose();
   fs.rmSync(work, { recursive: true, force: true });
   if (failures.length) throw new Error(`${failures.length} usability regressions: ${failures.join('; ')}`);

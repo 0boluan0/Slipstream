@@ -200,18 +200,25 @@ function createSegment(segment) {
     else sourceOpen.add(segment.id);
     render(state);
   };
+  const context = document.createElement('button');
+  context.className = 'select-context';
+  context.textContent = '连句子一起框';
+  context.title = '重新框选包含这个词的句子，按 Esc 保留当前卡片';
+  context.onclick = () => act('retake');
   const clarify = document.createElement('button');
   const correct = document.createElement('button');
   correct.className = 'correct-expression';
   correct.textContent = '校正公式';
   correct.onclick = () => byId('edit-source').click();
   clarify.className = 'clarify-paragraph';
-  clarify.onclick = () => requestLookup({ target: 'paragraph', segmentId: segment.id });
+  clarify.onclick = () => requestLookup(section.hasAttribute('data-entry')
+    ? { segmentId: segment.id, start: 0, end: segment.source.length }
+    : { target: 'paragraph', segmentId: segment.id });
   const ask = document.createElement('button');
   ask.className = 'ask-paragraph';
   ask.textContent = '直接问';
   ask.onclick = () => requestLookup({ target: 'paragraph', segmentId: segment.id, compose: true });
-  tools.append(number, toggle, correct, clarify, ask);
+  tools.append(number, toggle, correct, context, clarify, ask);
   const source = document.createElement('p');
   source.className = 'source-paragraph';
   source.lang = 'en';
@@ -258,7 +265,7 @@ function createSegment(segment) {
   section.append(terms, termsNotice, referenceHits);
   byId('translation').append(section);
   const node = { section, check, tools, number, activity, source, sentenceNote, condition, direction, translation, boundaryNotice, times, correct,
-    scopeNotice, math, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
+    scopeNotice, math, toggle, context, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
   segmentNodes.set(segment.id, node);
   return node;
 }
@@ -338,7 +345,20 @@ async function returnToComparison() {
   focus.focus({ preventScroll: true });
 }
 
+function asEntry(segments) {
+  const segment = segments.length === 1 && segments[0];
+  return Boolean(segment && !segment.code && !segment.sourceVisible && segment.status === 'done'
+    && !state.captionOnly && !state.handwriting && state.formulaStatus !== 'uncertain'
+    && state.sourceText === segment.source && window.readingEntry(segment.source));
+}
+
+function entryLayout(node) {
+  const compact = node.sourceValue.length <= 12 && fontSize <= 18;
+  node.section.dataset.entry = compact ? 'side' : 'above';
+}
+
 function renderSegments(segments, { waitingForText, compareFormula }) {
+  const entry = !compareFormula && mode === 'translation' && asEntry(segments);
   for (const [id, node] of segmentNodes) {
     if (!segments.some((segment) => segment.id === id && segment.source === node.sourceValue)) {
       node.section.remove();
@@ -354,31 +374,34 @@ function renderSegments(segments, { waitingForText, compareFormula }) {
     const sourceFirst = progress.waitingForSource(state, segment);
     node.activity.hidden = !sourceFirst || waitingForText;
     if (!node.activity.hidden) node.activity.textContent = segment.status === 'pending' ? '等待翻译' : '翻译中';
-    node.source.hidden = !sourceFirst && mode !== 'parallel' && !sourceOpen.has(segment.id) && !segment.sourceVisible;
+    if (entry) entryLayout(node);
+    else node.section.removeAttribute('data-entry');
+    node.context.hidden = !entry || !state.image || state.importedImage || state.serviceText || state.phase !== 'done';
+    node.source.hidden = !entry && !sourceFirst && mode !== 'parallel' && !sourceOpen.has(segment.id) && !segment.sourceVisible;
     if (node.sentenceNote) node.sentenceNote.hidden = node.source.hidden;
     if (selected?.segmentId === segment.id && !byId('selection-bar').hidden) {
       byId('ask-selection').hidden = !state.explainSupported || segment.status !== 'done';
     }
     node.correct.hidden = !compareFormula || !state.canEditSource;
-    node.toggle.hidden = sourceFirst || compareFormula || mode === 'parallel' || Boolean(segment.sourceVisible);
+    node.toggle.hidden = entry || sourceFirst || compareFormula || mode === 'parallel' || Boolean(segment.sourceVisible);
     if (node.direction) node.direction.hidden = !node.source.hidden;
     // A paragraph number only helps when the card holds more than one.
     node.number.hidden = waitingForText || segments.length < 2;
-    const explainLabel = state.captionOnly ? '讲解图注' : compareFormula ? '讲解公式' : '讲解这段';
+    const explainLabel = entry ? '讲解词义' : state.captionOnly ? '讲解图注' : compareFormula ? '讲解公式' : '讲解这段';
     if (node.clarify.textContent !== explainLabel) {
       node.clarify.textContent = explainLabel;
-      node.clarify.setAttribute('aria-label', state.captionOnly || compareFormula ? explainLabel : `讲解这段，第 ${segment.id + 1} 段`);
+      node.clarify.setAttribute('aria-label', entry || state.captionOnly || compareFormula ? explainLabel : `讲解这段，第 ${segment.id + 1} 段`);
     }
     node.clarify.hidden = !state.explainSupported || segment.status !== 'done' || !segment.translation;
     node.ask.hidden = node.clarify.hidden;
-    node.ask.setAttribute('aria-label', state.captionOnly ? '直接问这段图注'
+    node.ask.setAttribute('aria-label', entry ? '直接问这个词或短语' : state.captionOnly ? '直接问这段图注'
       : compareFormula ? '直接问这条公式' : `直接问第 ${segment.id + 1} 段`);
     const active = state.lookup?.kind === 'clarification' && !state.lookup.quote && state.lookup.segmentId === segment.id;
     const asking = state.lookupStatus === 'composing' || Boolean(state.lookup?.question);
     node.clarify.setAttribute('aria-pressed', String(active && !asking));
     node.ask.setAttribute('aria-pressed', String(active && asking));
     if (node.check) node.check.panel.hidden = segment.status !== 'done';
-    node.tools.hidden = node.number.hidden && node.toggle.hidden && node.clarify.hidden && node.correct.hidden;
+    node.tools.hidden = node.context.hidden && node.number.hidden && node.toggle.hidden && node.clarify.hidden && node.correct.hidden;
     const noRecommendedTerms = segment.status === 'done' && segment.termsStatus === 'ready' && !segment.terms?.length;
     node.toggle.textContent = node.source.hidden ? '看原文' : '收起原文';
     node.toggle.title = !node.source.hidden ? '收起原文'
@@ -529,6 +552,7 @@ function showReadingStatus() {
     labels.done = mode === 'translation' && !sourceOpen.size
       ? '选中译文可追问' : `按住 ${window.readingPin.wordModifier || 'Alt'} 点英文查词`;
   }
+  if (!state.lookup && mode === 'translation' && asEntry(segments)) labels.done = '通用释义 · 未含原句';
   if (comparing) {
     labels.done = '划选原文可查词或提问';
   }
@@ -766,7 +790,10 @@ function render(next) {
     const scope = lookup?.originalRange ? '问选中的英文' : lookup?.quote ? '问选中的中文'
       : state.captionOnly ? '问这段图注' : asFormula ? '问这条公式' : single ? '问这一段' : `问第 ${lookup?.segmentId + 1} 段`;
     const fragment = state.lookupStatus === 'error' && clarification && lookup?.fragment;
-    const gloss = concept && !lookup?.reference && !lookup?.localCard
+    const isolated = concept && !lookup?.reference && !lookup?.localCard && asEntry(segments)
+      && lookup?.quote === state.sourceText && (state.lookupStatus === 'loading' || lookup.basis === 'general');
+    byId('lookup-panel').toggleAttribute('data-entry', Boolean(isolated));
+    const gloss = isolated || concept && !lookup?.reference && !lookup?.localCard
       && (state.lookupStatus === 'loading' || (state.lookupStatus === 'done' && lookup?.basis === 'contextual'))
       && /^[\p{L}\p{M}\p{N}'’ \u2010\u2011-]{1,30}$/u.test(lookup?.quote || '');
     byId('lookup-panel').toggleAttribute('data-gloss', Boolean(gloss));
@@ -788,7 +815,7 @@ function render(next) {
     const basisLabels = {
       defined: '原文给出定义（模型判断）',
       contextual: '根据本段用法解释',
-      general: '通用释义 · 模型未找到原文定义',
+      general: isolated ? '通用释义 · 未提供原句' : '通用释义 · 模型未找到原文定义',
       unverified: '模型解释 · 原文依据未确认',
     };
     const origin = byId('lookup-basis');
@@ -812,7 +839,7 @@ function render(next) {
     byId('lookup-meaning').hidden = Boolean(lookup?.reference) || composing;
     byId('lookup-note').hidden = Boolean(lookup?.reference);
     window.renderReadingMath(byId('lookup-note'), lookup?.note || '');
-    byId('note-label').hidden = gloss || lookup?.reference || !lookup?.note;
+    byId('note-label').hidden = gloss || lookup?.reference || lookup?.basis === 'general' || !lookup?.note;
     const showEvidence = showBasis && Boolean(lookup?.sourceQuote);
     byId('lookup-evidence').hidden = !showEvidence;
     byId('lookup-evidence').querySelector('summary').textContent = lookup?.basis === 'defined' ? '查看原文定义句' : '查看相关原文';
@@ -1044,6 +1071,7 @@ function changeFont(delta) {
   byId('larger').disabled = fontSize === 24;
   byId('current-size').textContent = String(fontSize);
   byId('appearance').title = '调整阅读字号 · 当前 ' + fontSize;
+  for (const node of segmentNodes.values()) if (node.section.hasAttribute('data-entry')) entryLayout(node);
   expressionCheck.fit();
   comparison.reflow();
   scheduleReadingFit();
