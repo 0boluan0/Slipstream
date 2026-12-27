@@ -9,7 +9,8 @@ permissions:
 
 concurrency:
   group: next-${{ github.ref }}
-  cancel-in-progress: false
+  # Only supersede the previous development build. A release runs to completion.
+  cancel-in-progress: ${{ github.ref == 'refs/heads/codex/slipstream-next-1.5' }}
 
 jobs:
   checks:

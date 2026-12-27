@@ -13,6 +13,7 @@ permissions:
 jobs:
   verify:
     runs-on: macos-15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: slipstream
@@ -32,7 +33,22 @@ jobs:
       - run: npm run setup:formula-models
       - name: Check reading interface regressions
         run: npm run check:window-policy && npm run check:term-library-layout && npm run check:reading-presentation
-      - run: npm test
+      - name: Run npm test
+        timeout-minutes: 18
+        shell: bash
+        run: |
+          set -o pipefail
+          # Keep npm test as the single list of checks. Group its output so
+          # the last active script is visible if a window stops responding.
+          npm test 2>&1 | awk '
+            /^> slipstream@[^ ]+ [a-zA-Z0-9:_-]+$/ {
+              if (started) print "::endgroup::"
+              print "::group::" $3
+              started = 1
+            }
+            { print; fflush() }
+            END { if (started) print "::endgroup::" }
+          '
       - name: Frozen action-workspace compatibility checks
         if: ${{ !cancelled() }}
         run: npm run test:legacy
