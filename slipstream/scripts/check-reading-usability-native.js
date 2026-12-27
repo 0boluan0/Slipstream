@@ -417,14 +417,13 @@ app.whenReady().then(async () => {
     entry.close();
   });
   manager.dispose();
-  await check('an edge warning leaves the note editable and confirmation in reach', async () => {
+  async function openHandwrittenNote(source, canRecheck = false) {
     const { nativeImage } = require('electron');
     const destination = { backend: 'on_device', model: 'fixture', endpoint: '' };
-    const source = 'Use \\(m \\neq 0\\) before dividing the expression by \\(n\\).';
     const sent = [];
     manager = createReadingPins({ BrowserWindow, ipcMain, screen, nativeImage,
       getSettings: () => ({ setupMode: 'full', activeBackend: destination.backend, activeModel: destination.model, screenshotReadingMode: 'image' }),
-      getMainWindow: () => null, handwritingAvailable: () => true,
+      getMainWindow: () => null, handwritingAvailable: () => true, formulaInkAvailable: () => canRecheck,
       readHandwriting: async () => ({ source }),
       readScreenshot: async ({ transcribedText }) => {
         sent.push(transcribedText);
@@ -445,6 +444,11 @@ app.whenReady().then(async () => {
     card.emit('will-resize', {}, { ...card.getBounds(), width: 460, height: 416 });
     card.setSize(460, 416);
     await until(() => js(card, 'innerWidth === 460 && innerHeight === 416'), 'shortened note');
+    return { card, sent };
+  }
+  await check('an edge warning leaves the note editable and confirmation in reach', async () => {
+    const source = 'Use \\(m \\neq 0\\) before dividing the expression by \\(n\\).';
+    const { card, sent } = await openHandwrittenNote(source);
     const edit = async () => js(card, `(() => {
       const get = id => document.getElementById(id);
       get('ink-edit').click();
@@ -470,6 +474,44 @@ app.whenReady().then(async () => {
     await until(() => sent.length, 'corrected text submitted');
     await until(() => translated(card), 'rendered correction');
     assert.deepEqual(sent, [source.replace('m ', 'n ')]);
+    const closed = new Promise(resolve => card.once('closed', resolve));
+    card.close();
+    await closed;
+  });
+  manager.dispose();
+  await check('a symbol correction changes only the selected index and leaves re-reading available', async () => {
+    const source = 'Given \\(s \\neq 0\\), use \\(z_{s} + z_{s}\\).';
+    const { card, sent } = await openHandwrittenNote(source, true);
+    await until(() => js(card, 'document.getElementById("ink-point").getClientRects().length > 0'), 'symbol editor');
+    const change = () => js(card, `(() => {
+      const get = id => document.getElementById(id);
+      get('ink-point').click();
+      const variables = [...get('expression-preview').querySelectorAll('[data-symbol]')].filter(n => n.textContent === 's');
+      if (variables.length !== 3) throw new Error('Each variable needs its own hit target');
+      variables[2].click();
+      const sign = [...get('ink-suggestions').children].find(n => n.textContent === '−s');
+      sign.click();
+      return [get('source-editor').value, get('ink-input').value,
+        get('expression-preview').querySelectorAll('[data-recheck]').length];
+    })()`);
+    const read = () => js(card, 'document.getElementById("source-editor").value');
+    const press = id => js(card, 'document.getElementById(' + JSON.stringify(id) + ').click()');
+    assert.deepEqual(await change(), [source, '−s', 0]);
+    await press('ink-dismiss');
+    assert.equal(await read(), source);
+    assert.deepEqual(await change(), [source, '−s', 0]);
+    await press('ink-keep');
+    const edited = source.replace('+ z_{s}', '+ z_{-s}');
+    assert.equal(await read(), edited);
+    assert.equal(await js(card, 'document.querySelectorAll("#expression-preview [data-recheck]").length'), 2);
+    await press('ink-undo');
+    assert.equal(await read(), source);
+    assert.deepEqual(sent, []);
+    await change();
+    await press('ink-keep');
+    await press('confirm');
+    await until(() => translated(card), 'corrected note translated');
+    assert.deepEqual(sent, [edited]);
     const closed = new Promise(resolve => card.once('closed', resolve));
     card.close();
     await closed;

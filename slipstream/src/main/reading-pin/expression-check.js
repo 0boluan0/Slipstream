@@ -14,7 +14,10 @@ window.createExpressionCheck = function createExpressionCheck() {
   const symbols = window.createInkEditor(text => {
     draft = editor.value = text;
     updateDraft(text);
-  }, showMore);
+  }, () => {
+    showMore();
+    if (handwriting === 'note') arrange();
+  });
   let areas = null, handwriting = '', draft = null;
   const editing = () => Boolean(areas || handwriting);
   const comparing = () => review.hasAttribute('data-compare-ink');
@@ -74,27 +77,34 @@ window.createExpressionCheck = function createExpressionCheck() {
     if (handwriting !== 'note' || !comparing() || !preview.clientWidth || !frame.clientWidth
       || !original.naturalWidth || frame.classList.contains('zoomed')) return;
     const visibleEnd = area.getBoundingClientRect().bottom - area.scrollTop;
-    const buttons = get('confirm').parentElement.getBoundingClientRect().bottom;
+    const changing = review.hasAttribute('data-changing-symbol');
+    const buttons = (changing ? get('ink-keys') : get('confirm').parentElement).getBoundingClientRect().bottom;
     const available = Math.floor(frame.offsetHeight + preview.offsetHeight + visibleEnd - buttons - 10);
     const ratio = Math.min(1, (frame.clientWidth - 2) / (original.naturalWidth + 22));
     const imageHeight = Math.max(80, Math.min(205, Math.ceil((original.naturalHeight + 12) * ratio) + 7));
     const text = document.createRange();
     text.selectNodeContents(preview);
     const lines = Math.max(74, Math.min(330, Math.ceil(text.getBoundingClientRect().height) + 32));
-    const room = Math.max(96, available);
+    const minImage = area.clientHeight < 240 ? 40 : 48;
+    const room = Math.max(minImage + 48, available);
     const share = imageHeight / (imageHeight + lines);
-    const upper = Math.max(48, Math.min(room - 48, Math.round(share * room)));
+    const upper = Math.max(minImage, Math.min(room - 48, Math.round(share * room)));
     review.style.setProperty('--note-image', upper + 'px');
     review.style.setProperty('--note-lines', (room - upper) + 'px');
-    if (fitRevision !== null && document.fonts.status !== 'loading') {
+    if (!changing && fitRevision !== null && document.fonts.status !== 'loading') {
       const height = innerHeight - available + imageHeight + lines;
       window.readingPin.act('fit', { revision: fitRevision, note: true, height });
       fitRevision = null;
     }
   }
 
+  let layoutFrame;
   function arrange() {
-    requestAnimationFrame(layoutNote);
+    if (layoutFrame) return;
+    layoutFrame = requestAnimationFrame(() => {
+      layoutFrame = null;
+      layoutNote();
+    });
   }
   new ResizeObserver(arrange).observe(area);
   original.addEventListener('load', arrange);

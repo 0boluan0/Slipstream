@@ -10,6 +10,13 @@ function moduleName(platform, arch, release) {
     ? 'onnxruntime-apple' : 'onnxruntime-node';
 }
 
+// Vision reads the same crop concurrently. Limit the inference pool on
+// low-core systems and keep the existing cap on larger Macs.
+function cpuOptions(available = os.availableParallelism()) {
+  const threads = Math.max(1, Math.min(4, available - 1));
+  return { executionProviders: ['cpu'], intraOpNumThreads: threads, interOpNumThreads: 1 };
+}
+
 function load() {
   const name = moduleName(process.platform, process.arch, os.release());
   const engine = require(name);
@@ -17,4 +24,4 @@ function load() {
   return engine;
 }
 
-module.exports = { load, moduleName };
+module.exports = { load, moduleName, cpuOptions };

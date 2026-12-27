@@ -7,6 +7,15 @@ import engine from '../src/main/formula-engine.js';
 
 const fromHere = createRequire(import.meta.url);
 
+test('parallel OCR leaves CPU time for Vision and the reader on small machines', () => {
+  for (const [available, threads] of [[1, 1], [2, 1], [3, 2], [4, 3], [5, 4], [10, 4]]) {
+    assert.deepEqual(engine.cpuOptions(available), {
+      executionProviders: ['cpu'], intraOpNumThreads: threads, interOpNumThreads: 1,
+    });
+  }
+  assert(engine.cpuOptions().intraOpNumThreads >= 1);
+});
+
 test('only Apple silicon running Sonoma or later selects the new formula engine', () => {
   assert.equal(engine.moduleName('darwin', 'arm64', '23.0.0'), 'onnxruntime-apple');
   assert.equal(engine.moduleName('darwin', 'arm64', '25.2.0'), 'onnxruntime-apple');

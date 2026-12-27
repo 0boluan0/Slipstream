@@ -10,6 +10,7 @@ const katex = require('katex');
 const { mathRanges } = require('../src/shared/reading-math.cjs');
 const { createLocalFormulaOcr, characterCandidates, removePriorLineInk } = require('../src/main/local-formula-ocr');
 const { createReadingPins, suspiciousRegularizerSubscript } = require('../src/main/reading-pins');
+const { cpuOptions } = require('../src/main/formula-engine');
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-local-formula-check-'));
 app.setPath('userData', path.join(work, 'profile'));
@@ -20,6 +21,7 @@ const compact = (value) => value.replace(/\s+/g, '');
 const results = [];
 let manager, service;
 const suiteStarted = Date.now();
+console.log(JSON.stringify({ availableParallelism: os.availableParallelism(), formulaThreads: cpuOptions().intraOpNumThreads }));
 let currentStage = 'startup', stageStarted = suiteStarted;
 function stage(name) {
   const now = Date.now();

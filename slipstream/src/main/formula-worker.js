@@ -12,7 +12,7 @@ const { recognizeCrop, tokenDecoder } = require('./formula-decoder');
 const { detectorSide, cropSide, detectorTensorData, cropTensorData } = require('./formula-pixels');
 
 const dir = process.argv[2];
-const options = { executionProviders: ['cpu'], intraOpNumThreads: 4, interOpNumThreads: 1 };
+const options = engine.cpuOptions();
 const model = {};
 
 async function verify(names) {

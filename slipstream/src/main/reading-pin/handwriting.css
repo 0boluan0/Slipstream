@@ -197,9 +197,35 @@
 #scroll-area:has(#review[data-expression][data-ink]:not([hidden])) #notice {
   margin: 0 0 6px;
   padding: 5px 9px;
+  text-wrap: balance;
   font-size: 12px;
   border-left: 2px solid var(--reader-muted);
   line-height: 1.42;
+}
+
+/* Preserve both the warning and the actions on short cards. Move the
+   zoom control beside the original when its caption would take a line. */
+@container correction (height < 245px) {
+  #scroll-area:has(#review[data-ink-note][data-compare-ink]:not([hidden])) #notice {
+    margin-bottom: 3px;
+    padding-block: 2px;
+  }
+}
+@container correction (height < 224px) {
+  #review[data-ink-note][data-compare-ink]:not([data-changing-symbol]):not(:has(.zoomed)) {
+    & #correction-reference { position: relative; }
+    & #correction-image-frame { margin-right: 52px; }
+    & #correction-reference .source-caption {
+      position: absolute;
+      top: 0;
+      right: 0;
+      height: var(--note-image, 48px);
+      margin: 0;
+      & #detail-hint { display: none; }
+      & #ink-label { position: absolute; clip-path: inset(50%); }
+    }
+    & #ink-check { margin-top: 3px; }
+  }
 }
 
 /* Keep the typeset draft in place during a brief close look. */

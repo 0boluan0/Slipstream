@@ -3,14 +3,14 @@
 // KaTeX can put a denominator before the numerator in its HTML and join
 // several glyphs into a single text node. Use a second, detached rendering
 // to trace order, never a search by letter or text order in the source.
-window.traceReadingSymbols = function traceReadingSymbols(host, parsed, identifyParts) {
-  const attr = identifyParts ? 'data-part-index' : 'data-symbol';
+window.traceReadingSymbols = function traceReadingSymbols(host, parsed, identifyParts, note) {
+  const attr = identifyParts ? 'data-part-index' : note?.inactive ? 'data-ink-at' : 'data-symbol';
   const visible = host.querySelector('.katex-html');
   if (!visible || !parsed) return false;
   const reference = document.createElement('span');
   try {
     window.katex.render(parsed.tagged, reference, {
-      displayMode: true, output: identifyParts ? 'htmlAndMathml' : 'html', trust: false, strict: 'ignore',
+      displayMode: note?.display ?? true, output: identifyParts ? 'htmlAndMathml' : 'html', trust: false, strict: 'ignore',
       throwOnError: true, maxExpand: 500, maxSize: 10,
     });
   } catch { return false; }
@@ -60,8 +60,9 @@ window.traceReadingSymbols = function traceReadingSymbols(host, parsed, identify
       const glyph = node.data.slice(i, end);
       if (index >= 0) {
         const part = document.createElement('span');
-        part.setAttribute(attr, String(index));
-        if (!identifyParts) part.title = '修改 ' + parsed.tokens[index].label;
+        part.setAttribute(attr, String((note?.first ?? 0) + index));
+        if (!identifyParts && !note?.inactive) part.title = '修改 ' + parsed.tokens[index].label;
+        if (!identifyParts && glyph.length < parsed.tokens[index].label.length) part.dataset.grouped = '';
         part.textContent = glyph;
         fragment.append(part);
       } else fragment.append(glyph);
@@ -71,4 +72,19 @@ window.traceReadingSymbols = function traceReadingSymbols(host, parsed, identify
     node.replaceWith(fragment);
   }
   return parts || true;
+};
+
+// Limit the mark-up to runs verified against their own inline or display
+// rendering. Do not attach live editing targets until the reader opts in.
+window.traceNoteSymbols = function traceNoteSymbols(preview, parsed, inactive = false) {
+  if (!parsed || parsed.source !== preview.dataset.mathSource) return false;
+  for (const part of parsed.parts) {
+    const node = preview.querySelector(':scope > [data-source-start="' + part.start + '"]');
+    const options = { first: part.first, display: part.display, inactive };
+    if (!node || !window.traceReadingSymbols(node, part, null, options)) {
+      for (const span of preview.querySelectorAll('[data-ink-at], [data-symbol]')) span.replaceWith(span.textContent);
+      return false;
+    }
+  }
+  return true;
 };
