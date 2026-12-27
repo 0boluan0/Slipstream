@@ -2,7 +2,7 @@ name: Slipstream Next
 
 on:
   push:
-    branches: [codex/slipstream-next-1.5, releases/v1.5.0-preview.21]
+    branches: [codex/slipstream-next-1.5, releases/v1.5.0-preview.22]
 
 permissions:
   contents: read
@@ -62,11 +62,11 @@ jobs:
           node --input-type=commonjs <<'JS'
           const assert = require('node:assert/strict');
           const release = require('./installers/release.json');
-          assert.equal(release.version, '1.5.0-preview.21');
+          assert.equal(release.version, '1.5.0-preview.22');
           assert.equal(release.sourceRevision, process.env.GITHUB_SHA);
           assert.deepEqual(release.artifacts.map(item => item.file).sort(), [
-            'Slipstream-Next-1.5.0-preview.21-arm64.dmg',
-            'Slipstream-Windows-Preview-1.5.0-preview.21-x64-Setup.exe',
+            'Slipstream-Next-1.5.0-preview.22-arm64.dmg',
+            'Slipstream-Windows-Preview-1.5.0-preview.22-x64-Setup.exe',
           ]);
           JS
           cd installers
@@ -83,7 +83,7 @@ jobs:
       - name: Prepare a source-only archive from the checked commit
         run: |
           mkdir source
-          name=Slipstream-1.5.0-preview.21
+          name=Slipstream-1.5.0-preview.22
           git archive --format=tar --prefix="$name/" -o "source/$name.tar" "$GITHUB_SHA"
           cd source
           test "$(git get-tar-commit-id < "$name.tar")" = "$GITHUB_SHA"
@@ -93,13 +93,13 @@ jobs:
         with:
           name: next-source
           path: |
-            source/Slipstream-1.5.0-preview.21.tar.gz
+            source/Slipstream-1.5.0-preview.22.tar.gz
             source/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 1
 
   prerelease:
-    if: github.repository == '0boluan0/Slipstream' && github.ref == 'refs/heads/releases/v1.5.0-preview.21'
+    if: github.repository == '0boluan0/Slipstream' && github.ref == 'refs/heads/releases/v1.5.0-preview.22'
     needs: [checks, pair]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -115,7 +115,7 @@ jobs:
       - name: Verify the source archive and revision without extracting files
         working-directory: assets
         run: |
-          file=Slipstream-1.5.0-preview.21.tar.gz
+          file=Slipstream-1.5.0-preview.22.tar.gz
           test -f "$file"
           test ! -L "$file"
           test "$(sha256sum "$file")" = "$(cat SHA256SUMS.txt)"
@@ -129,18 +129,18 @@ jobs:
           cat > ../notes.md <<'NOTES'
           **源码预览** · 直接安装请使用 [v1.4.0 双平台发行版](https://github.com/0boluan0/Slipstream/releases/tag/v1.4.0)。本次只提供通过双平台构建检查的源代码和校验值。Mac 本机构建未通过 Apple 公证，不在这里分发。正式版更新渠道保持不变。
 
-          - Apple 芯片 Mac 可在「本机阅读」中选装约 1.82 GB 的手写识别包。粘贴一张小图，选「手写公式」或「手写图文」。已用本机截图时，在卡片的「截图」里切换。
-          - 在同一张卡片上对照原图和转写草稿。点「放大」看笔迹，按 Esc 回到核对。确认前可以修改、预览排版或重选。
-          - 手写识别仍在试用，公式、上下标和批注容易读错。核对后再翻译或提问。手写内容只用本机处理，切换模型需要额外时间。
-          - 等待时可以点选区缩略图查看原图。看到「停止并重选」时，可停止本机处理并在原图里重选。
+          - 在手写公式草稿里直接点错字，选相似符号或键入替换。可以调上下标，在原位看效果，也可以撤销。
+          - 第一次识别后即可核对。空闲时本机有时会再读一次同一选区。看到两稿不同时，点「稿一」「稿二」切换。两稿一致也可能有误，请对照原图。
+          - 长式能逐段向右看。复杂排版可以编辑整式。提问时如果只得到原式片段，卡片会提示回答不完整。
+          - 需要 Apple 芯片 Mac 上的「本机阅读」和可选的手写识别包。手写仅在本机处理。识别和回答需要轮换模型，可能多等几秒。
           - 关闭临时卡会结束这次阅读。需要保留的术语解释请先保存。若卡片盒提示资料未下载，可先查新词，稍后再取回旧卡。
           - 在支持系统服务的 Mac 应用里，选中英文，右键点「服务」→「用 Slipstream 阅读所选文字」。选用本机阅读包时直接查，其他服务先确认文字和去向。
           - Apple 芯片 Mac 在 macOS 14 及以上可选装约 3 GB 的本机阅读包。首次试读检查识图、翻译和查词。Windows 的截图阅读需要配置支持图片的服务。
 
-          [构建与使用](https://github.com/0boluan0/Slipstream/blob/v1.5.0-preview.21/docs/next.md) · [隐私与处理去向](https://github.com/0boluan0/Slipstream/blob/v1.5.0-preview.21/docs/PRIVACY.md)
+          [构建与使用](https://github.com/0boluan0/Slipstream/blob/v1.5.0-preview.22/docs/next.md) · [隐私与处理去向](https://github.com/0boluan0/Slipstream/blob/v1.5.0-preview.22/docs/PRIVACY.md)
           NOTES
-          gh release create v1.5.0-preview.21 \
+          gh release create v1.5.0-preview.22 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title 'Slipstream Next 1.5.0-preview.21 · 对照手写原稿 · 源码预览' \
+            --title 'Slipstream Next 1.5.0-preview.22 · 点一下改符号 · 源码预览' \
             --prerelease --latest=false --notes-file ../notes.md \
-            Slipstream-1.5.0-preview.21.tar.gz SHA256SUMS.txt
+            Slipstream-1.5.0-preview.22.tar.gz SHA256SUMS.txt

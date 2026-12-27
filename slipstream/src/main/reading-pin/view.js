@@ -716,7 +716,9 @@ function render(next) {
     const composing = state.lookupStatus === 'composing';
     const scope = lookup?.originalRange ? '问选中的英文' : lookup?.quote ? '问选中的中文'
       : state.captionOnly ? '问这段图注' : asFormula ? '问这条公式' : single ? '问这一段' : `问第 ${lookup?.segmentId + 1} 段`;
+    const fragment = state.lookupStatus === 'error' && clarification && lookup?.fragment;
     byId('lookup-title').textContent = composing ? scope
+      : fragment ? '原式片段 · 回答不完整'
       : directed ? 'AI 回答 · 条件可能读反'
       : clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解') + basis
       : lookup?.reference ? '本文定义 · 本地速查' : lookup?.localCard ? '已存卡片 · 本地解释'
@@ -739,7 +741,7 @@ function render(next) {
     const lookupSegment = clarification && segments.find(segment => segment.id === lookup?.segmentId);
     limits.explanation(state, lookupSegment);
     window.renderReadingMath(byId('lookup-meaning'), state.lookupStatus === 'loading'
-      ? preview?.meaning || '正在结合这段原文解释…' : lookup?.meaning || '', {
+      ? preview?.meaning || '正在结合这段原文解释…' : fragment ? '$' + fragment + '$' : lookup?.meaning || '', {
       append: Boolean(preview), imageMath: imageMath(lookupSegment),
       quotedFrom: state.lookupStatus === 'done' ? lookupSegment?.source : undefined,
     });
@@ -755,7 +757,8 @@ function render(next) {
     window.renderReadingMath(byId('lookup-evidence-quote'), showEvidence ? lookup.sourceQuote : '');
     byId('lookup-notice').hidden = !state.lookupNotice && !preview;
     byId('lookup-notice').textContent = state.lookupNotice || (preview ? '正在继续生成…' : '');
-    byId('lookup-settings').hidden = state.lookupStatus !== 'error' && (clarification || concept || state.lookupStatus !== 'done');
+    byId('lookup-settings').hidden = Boolean(fragment)
+      || (state.lookupStatus !== 'error' && (clarification || concept || state.lookupStatus !== 'done'));
     byId('lookup-settings').textContent = state.lookupStatus === 'error' ? '打开设置' : '配置模型，获取概念与上下文解释';
     byId('save-term').disabled = state.lookupStatus !== 'done' || state.saveStatus === 'saving' || !lookup?.meaning;
     byId('save-term').parentElement.hidden = clarification || Boolean(lookup?.reference && (!lookup.meaning || !lookup.referenceSource));
@@ -966,6 +969,7 @@ function changeFont(delta) {
   document.documentElement.style.setProperty('--reading-size', `${fontSize}px`);
   byId('smaller').disabled = fontSize === 13;
   byId('larger').disabled = fontSize === 24;
+  expressionCheck.fit();
   comparison.reflow();
   scheduleReadingFit();
   requestAnimationFrame(refreshMathCues);
@@ -1017,7 +1021,7 @@ document.addEventListener('keydown', (event) => {
   else if (event.key === 'Escape') {
     event.preventDefault();
     if (byId('processing-info').open) byId('processing-info').open = false;
-    else if (expressionCheck.exitZoom()) return;
+    else if (expressionCheck.cancelSymbol() || expressionCheck.exitZoom()) return;
     else if (!byId('selection-bar').hidden) clearSelection();
     else if (state?.lookup || state?.lookupNotice) dismissLookup();
     else if (!formulaViewer.escape()) act('close');

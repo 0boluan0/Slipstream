@@ -189,9 +189,11 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
     }
   }
 
-  async function use(operation, signal, prepare, profile = 'reader') {
+  async function use(operation, signal, prepare, profile = 'reader', { onlyIfIdle = false } = {}) {
     signal?.throwIfAborted();
     if (profile !== 'reader' && profile !== 'handwriting') throw new Error('local-reader-unsupported');
+    if (onlyIfIdle && (underPressure || pending.length || !current?.instance
+      || current.profile !== profile || current.users)) return null;
     return new Promise((resolve, reject) => {
       const job = { operation, signal, prepare, profile, resolve, reject };
       const cancel = () => {

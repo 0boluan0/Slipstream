@@ -28,7 +28,7 @@ function repeated(text) {
   return false;
 }
 
-async function transcribe(engine, { image, mode, settingsSnapshot, signal, onUsage }) {
+async function transcribe(engine, { image, mode, settingsSnapshot, signal, onUsage, onlyIfIdle }) {
   if (!localDestination(settingsSnapshot)) throw new Error('reading-destination-changed');
   if (!validateMode(mode)) throw new Error('handwriting-mode');
   signal?.throwIfAborted();
@@ -68,7 +68,7 @@ async function transcribe(engine, { image, mode, settingsSnapshot, signal, onUsa
     source = source.replace(/\r\n/gu, '\n').trim();
     if (reason !== 'stop' || !source || /(?!\n)\p{Cc}/u.test(source) || repeated(source)) throw incomplete();
     return { source };
-  }, parent, undefined, 'handwriting');
+  }, parent, undefined, 'handwriting', { onlyIfIdle });
 }
 
 module.exports = { transcribe, validateMode, localDestination };

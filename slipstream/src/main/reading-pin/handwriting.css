@@ -40,7 +40,11 @@
     border-radius: 10px;
     background: var(--reader-soft);
   }
-  & .katex-display { margin: 0 auto; width: max-content; }
+  & .katex-display {
+    font-size: calc(var(--reading-size) + clamp(3px, 5vh - 13px, 10px));
+    margin: 0 auto;
+    width: max-content;
+  }
 }
 #translation[data-ink-formula] {
   & .math-block { padding-block: 4px; }

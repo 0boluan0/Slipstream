@@ -10,6 +10,10 @@ window.createExpressionCheck = function createExpressionCheck() {
   const math = window.readingMath;
   const editor = get('source-editor');
   const more = get('ink-more');
+  const symbols = window.createInkEditor(text => {
+    draft = editor.value = text;
+    updateDraft(text);
+  }, showMore);
   let areas = null, handwriting = '', draft = null;
   const editing = () => Boolean(areas || handwriting);
   const comparing = () => review.hasAttribute('data-compare-ink');
@@ -36,12 +40,26 @@ window.createExpressionCheck = function createExpressionCheck() {
     return true;
   }
 
+  function wideFormula() {
+    const block = handwriting === 'formula' && preview.querySelector('.math-block');
+    return block && block.scrollWidth > block.clientWidth + 3 ? block : null;
+  }
+
+  function lastColumn(block) {
+    return block.scrollLeft + block.clientWidth >= block.scrollWidth - 2;
+  }
+
   function showMore() {
     if (!comparing() || !preview.clientHeight) return;
-    more.hidden = preview.scrollHeight <= preview.clientHeight + 2;
+    const block = wideFormula();
+    more.hidden = !block && preview.scrollHeight <= preview.clientHeight + 2;
     get('ink-guide').hidden = !more.hidden;
-    const end = preview.scrollTop + preview.clientHeight >= preview.scrollHeight - 2;
-    more.textContent = end ? '回到开头 ↑' : '继续向下 ↓';
+    if (more.hidden) return;
+    if (block) more.textContent = lastColumn(block) ? '← 回开头' : '向右看 →';
+    else {
+      const end = preview.scrollTop + preview.clientHeight >= preview.scrollHeight - 2;
+      more.textContent = end ? '回到开头 ↑' : '继续向下 ↓';
+    }
   }
 
   function center() {
@@ -70,6 +88,7 @@ window.createExpressionCheck = function createExpressionCheck() {
   // The first view shows both versions together. Only expose the source
   // editor on request, leaving the draft intact until explicit confirmation.
   function compareDraft(show) {
+    if (!show) symbols.dismiss(false);
     setZoom(false);
     review.toggleAttribute('data-compare-ink', show);
     get('ink-label').hidden = get('ink-check').hidden = !show;
@@ -86,6 +105,7 @@ window.createExpressionCheck = function createExpressionCheck() {
   function editInk() {
     if (draft === null) return;
     compareDraft(false);
+    preview.querySelector('.katex-display')?.style.removeProperty('font-size');
     updateDraft(editor.value);
     editor.focus({ preventScroll: true });
   }
@@ -117,6 +137,7 @@ window.createExpressionCheck = function createExpressionCheck() {
       handwriting = active && state.handwriting || '';
       review.toggleAttribute('data-ink', Boolean(handwriting));
       draft = active && state.handwritingDraft ? state.correctionText : null;
+      symbols.begin(handwriting === 'formula' ? draft : null);
       compareDraft(draft !== null);
       if (active) {
         const notes = handwriting === 'note';
@@ -132,6 +153,7 @@ window.createExpressionCheck = function createExpressionCheck() {
         preview.removeAttribute('data-math-source');
       }
     }
+    if (active) symbols.offer(state.handwritingAlternate);
     return compare;
   }
 
@@ -143,6 +165,7 @@ window.createExpressionCheck = function createExpressionCheck() {
       || preview.querySelector('.math-fallback');
     typeset.textContent = broken ? '检查排版' : '排版';
     typeset.toggleAttribute('data-invalid', Boolean(broken));
+    if (comparing()) symbols.show(text, !broken);
     const plainMath = math.isMathOnly(text) || (!handwriting && math.bareDisplay(text));
     get('confirm').textContent = draft !== null
       ? plainMath ? '确认公式' : '确认并翻译'
@@ -154,12 +177,27 @@ window.createExpressionCheck = function createExpressionCheck() {
   typeset.onclick = () => showTypeset(true);
   get('ink-edit').onclick = editInk;
   more.onclick = () => {
+    const block = wideFormula();
+    if (block) {
+      block.scrollLeft = lastColumn(block) ? 0 : block.scrollLeft + Math.max(1, block.clientWidth - 27);
+      showMore();
+      return;
+    }
     const end = preview.scrollTop + preview.clientHeight >= preview.scrollHeight - 2;
     preview.scrollTop = end ? 0 : preview.scrollTop + Math.max(1, preview.clientHeight - 24);
   };
-  preview.addEventListener('scroll', showMore, { passive: true });
+  preview.addEventListener('keydown', event => {
+    if (!comparing() || event.target !== preview || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || !['ArrowRight', 'ArrowLeft'].includes(event.key)) return;
+    const block = wideFormula();
+    if (!block) return;
+    event.preventDefault();
+    block.scrollLeft += (event.key === 'ArrowRight' ? 1 : -1) * Math.max(1, block.clientWidth - 27);
+  });
+  preview.addEventListener('scroll', showMore, { capture: true, passive: true });
   new ResizeObserver(showMore).observe(preview);
   original.addEventListener('load', center);
   new ResizeObserver(center).observe(frame);
-  return { render, updateDraft, editing, center, comparing, resetDraft, editInk, toggleZoom, exitZoom };
+  return { render, updateDraft, editing, center, comparing, resetDraft, editInk, toggleZoom, exitZoom,
+    cancelSymbol: symbols.dismiss, fit: symbols.fit };
 };

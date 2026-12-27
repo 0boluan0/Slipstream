@@ -1,0 +1,151 @@
+'use strict';
+
+// Work only on a short, self-contained display. The original string, not
+// the typeset order of numerator/denominator, owns the replacement offsets.
+(function expose(root) {
+  const math = typeof module === 'object' ? require('./reading-math.cjs') : root.readingMath;
+  const pairs = [
+    ['alpha', 'α'], ['beta', 'β'], ['gamma', 'γ'], ['delta', 'δ'], ['epsilon', 'ϵ'], ['varepsilon', 'ε'],
+    ['zeta', 'ζ'], ['eta', 'η'], ['theta', 'θ'], ['vartheta', 'ϑ'], ['iota', 'ι'], ['kappa', 'κ'],
+    ['lambda', 'λ'], ['mu', 'μ'], ['nu', 'ν'], ['xi', 'ξ'], ['pi', 'π'], ['varpi', 'ϖ'], ['rho', 'ρ'],
+    ['varrho', 'ϱ'], ['sigma', 'σ'], ['varsigma', 'ς'], ['tau', 'τ'], ['upsilon', 'υ'], ['phi', 'ϕ'],
+    ['varphi', 'φ'], ['chi', 'χ'], ['psi', 'ψ'], ['omega', 'ω'],
+    ['Gamma', 'Γ'], ['Delta', 'Δ'], ['Theta', 'Θ'], ['Lambda', 'Λ'], ['Xi', 'Ξ'], ['Pi', 'Π'],
+    ['Sigma', 'Σ'], ['Upsilon', 'Υ'], ['Phi', 'Φ'], ['Psi', 'Ψ'], ['Omega', 'Ω'],
+    ['infty', '∞'], ['partial', '∂'], ['nabla', '∇'], ['ell', 'ℓ'],
+    ['leq', '≤'], ['geq', '≥'], ['neq', '≠'], ['approx', '≈'], ['equiv', '≡'], ['pm', '±'],
+    ['mp', '∓'], ['cdot', '⋅'], ['times', '×'], ['div', '÷'], ['in', '∈'], ['to', '→'],
+  ];
+  const spellings = new Map(pairs.map(([code, label]) => [label, '\\' + code]));
+  spellings.set('−', '-');
+  const labels = new Map(Array.from(spellings, ([label, raw]) => [raw, label]));
+  labels.set('\\le', '≤');
+  labels.set('\\ge', '≥');
+  labels.set('\\ne', '≠');
+  const functions = new Set(('sin cos tan log ln exp sinh cosh min max lim sup inf ' +
+    'int iint iiint oint sum prod bigcup bigcap cup cap left right cdots ldots dots ' +
+    'lceil rceil lfloor rfloor langle rangle lvert rvert lVert rVert vert Vert parallel ' +
+    'quad qquad big Big bigg Bigg').split(' '));
+  const groups = new Set(('sqrt frac tfrac dfrac binom hat widehat tilde widetilde bar vec overline underline ' +
+    'dot ddot mathsf mathbf mathit mathbb mathcal mathrm').split(' '));
+  const levels = { base: '', super: '^', sub: '_' };
+  const numberOrLetter = /^(?:[a-zA-Z]|\d{1,7}(?:\.\d{1,7})?|[=+<>-])$/u;
+
+  function formula(text) {
+    if (typeof text !== 'string' || text.length > 512 || !/^(?:\\\[|\$\$)/u.test(text.trim())) return null;
+    const parts = math.mathRanges(text);
+    return parts.length === 1 && parts[0].display && !text.slice(0, parts[0].start).trim()
+      && !text.slice(parts[0].end).trim() ? parts[0] : null;
+  }
+
+  function identify(source) {
+    const part = formula(source);
+    if (!part) return null;
+    const { tex } = part;
+    const offset = part.start + 2;
+    const tokens = [], groupsOpen = [];
+    let start = 0, tagged = '';
+    // No macros, HTML, colours, font commands with bare arguments or
+    // arbitrary text. A skipped expression remains editable as full LaTeX.
+    const pattern = /\\(?:begin|end)\{[bpvVB]?matrix\}|\\[A-Za-z]+|\\.|[0-9]+(?:\.[0-9]+)?|./gu;
+    for (const { 0: raw, index } of tex.matchAll(pattern)) {
+      const before = tex.slice(0, index), after = tex.slice(index + raw.length);
+      if (raw === '{') {
+        const pair = /\\(?:[td]?frac|binom)\s*$/u.test(before);
+        const script = /[_^]\s*$/u.exec(before)?.[0].trim() || groupsOpen.at(-1)?.script;
+        groupsOpen.push({ pair, script });
+        continue;
+      }
+      if (raw === '}') {
+        const open = groupsOpen.pop();
+        if (!open || (open.pair && !/^\s*\{/u.test(after))) return null;
+        continue;
+      }
+      if (/^[_^]$/u.test(raw) && /^\s+/u.test(after)) return null;
+      if (/^(?:[ \t\n,;.:/()[\]|!_^&]|\\[\\,;!{} :]|\\(?:begin|end)\{[bpvVB]?matrix\})$/u.test(raw)) continue;
+      if (raw.startsWith('\\')) {
+        if (functions.has(raw.slice(1))) continue;
+        if (groups.has(raw.slice(1))) {
+          if (!/^\s*\{/u.test(after)) return null;
+          continue;
+        }
+      }
+      if (!labels.has(raw) && !numberOrLetter.test(raw)) return null;
+      const bare = /[_^]$/u.test(before);
+      if (bare && /^\d./u.test(raw)) return null;
+      const bracketed = /[_^]\{$/u.test(before) && after.startsWith('}');
+      const script = bare || bracketed;
+      const marker = bare ? before.at(-1) : groupsOpen.at(-1)?.script;
+      const level = !marker ? 'base' : marker === '^' ? 'super' : 'sub';
+      // Lifting the first index out of v_i^k would attach k to i.
+      const followedByScript = /^\s*[_^]/u.test(bracketed ? after.slice(1) : after);
+      const canShift = !followedByScript && (script || (!groupsOpen.length && /[a-zA-Z0-9})\]]$/u.test(before)
+        && !/^[=+<>-]$/u.test(raw)));
+      const from = offset + index;
+      tokens.push({ raw, label: labels.get(raw) || raw, start: from, end: from + raw.length, level, canShift, bare, bracketed });
+      if (tokens.length > 64) return null;
+      // Render this copy only into a detached element, with trust disabled.
+      // The actual formula and all visible content use the ordinary renderer.
+      tagged += tex.slice(start, index) + '{\\textcolor{#9f48' + tokens.length.toString(16).padStart(2, '0') + '}{' + raw + '}}';
+      start = index + raw.length;
+    }
+    return groupsOpen.length || !tokens.length ? null : { source, tokens, tagged: tagged + tex.slice(start) };
+  }
+
+  function change(parsed, index, value, level) {
+    const item = parsed?.tokens[index];
+    if (!item || typeof value !== 'string' || !value || (!numberOrLetter.test(value) && !spellings.has(value))) return null;
+    level ??= item.level;
+    if (!Object.hasOwn(levels, level) || (!item.canShift && level !== item.level)) return null;
+    let next = spellings.get(value) || value;
+    let { start, end } = item;
+    if (level !== item.level) {
+      start -= item.bracketed ? 2 : item.bare ? 1 : 0;
+      if (item.bracketed) end++;
+      if (level !== 'base') next = levels[level] + '{' + next + '}';
+    } else if (item.bare && /^\d./u.test(next)) {
+      next = '{' + next + '}';
+    }
+    let before = parsed.source.slice(0, start), after = parsed.source.slice(end);
+    if (level !== 'base' && level !== item.level) {
+      const opposite = level === 'sub' ? '^' : '_';
+      if (before.endsWith(opposite) || /[_^](?:\{[^{}]*\}|\\[A-Za-z]+|[A-Za-z0-9])\s*$/u.test(before)
+        || /^\s*[_^]/u.test(after)) return null;
+    }
+    if (/\\[A-Za-z]+$/u.test(before) && /^[a-zA-Z]/u.test(next)) before += ' ';
+    if (/\\[A-Za-z]+$/u.test(next) && /^[a-zA-Z]/u.test(after)) after = ' ' + after;
+    return before + next + after;
+  }
+
+  function distinct(first, other) {
+    const a = formula(first), b = formula(other);
+    if (!a || !b) return false;
+    const normalized = tex => tex.replace(/\\[td]frac\b/gu, '\\frac')
+      .replace(/\\(?:left|right)\b|\\[,!; ]|\s+/gu, '');
+    return normalized(a.tex) !== normalized(b.tex);
+  }
+
+  // Align at most 64 tokens per reading. Repeated symbols interspersed
+  // between changes still deserve to be shown as a match.
+  function differences(first, second) {
+    const a = first.tokens, b = second.tokens;
+    const count = Array.from({ length: a.length + 1 }, () => new Uint8Array(b.length + 1));
+    const same = (i, j) => a[i].label === b[j].label && a[i].level === b[j].level;
+    for (let i = a.length - 1; i >= 0; i--) {
+      for (let j = b.length - 1; j >= 0; j--) {
+        count[i][j] = same(i, j) ? 1 + count[i + 1][j + 1] : Math.max(count[i + 1][j], count[i][j + 1]);
+      }
+    }
+    const changed = [];
+    for (let i = 0, j = 0; i < a.length;) {
+      if (j < b.length && same(i, j)) { i++; j++; }
+      else if (j < b.length && count[i][j + 1] > count[i + 1][j]) j++;
+      else changed.push(i++);
+    }
+    return changed;
+  }
+
+  const api = { identify, change, distinct, differences };
+  if (typeof module === 'object') module.exports = api;
+  else root.inkSymbols = api;
+})(typeof window === 'undefined' ? globalThis : window);

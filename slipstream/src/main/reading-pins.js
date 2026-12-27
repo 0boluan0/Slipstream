@@ -306,7 +306,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   captureAppName = 'Slipstream', onCaptureBlocked, captureSupported = true, localOcrSupported = true,
   onOpenHome, onReadingCount = () => {}, copyText = () => {}, saveTermCard, findTermCard, referenceStore, onOpenLibrary = () => {}, onOpenSettings = () => {}, onError = () => {}, classifyError = () => '处理没有完成，请重试或检查设置。' }) {
   const pins = new Map();
-  const handwritingCards = ink.createHandwritingCards({ readHandwriting, handwritingAvailable });
+  const handwritingCards = ink.createHandwritingCards({ readHandwriting, handwritingAvailable, nativeImage });
   const levels = createReadingLevels({ pins, getFocusedWindow: () => BrowserWindow.getFocusedWindow?.() });
   const recent = new Set();
   function remember(pin) {
@@ -589,6 +589,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         'math-controls.js', 'comparison-view.js', 'limit-view.js', '../../shared/reading-limits.cjs',
         'piecewise-view.js', 'piecewise.css', '../../shared/piecewise.cjs',
         'sentence-cues.js', 'sentence-view.js', 'progress.js', 'progress.css', 'expression-check.js', 'expression-check.css', 'handwriting.css',
+        'ink-editor.js', 'ink-editor.css', '../../shared/ink-symbols.cjs',
         'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', '../../shared/image-preview.css', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
@@ -897,6 +898,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       update(pin, { notice: imageCorrectionNotice(pin, '校正内容已保留；请在设置中启用专业阅读，再翻译这段含原图信息的文字。') }); return false;
     }
     pin.imageCorrection = source;
+    pin.controller?.abort();
     pin.reviewReturn = null;
     update(pin, { sourceText: source, correctionText: null });
     void readImage(pin, { configuration });
@@ -1207,6 +1209,14 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       update(pin, { lookup: complete(lookup), lookupPreview: null, lookupStatus: 'done', lookupNotice: localNotice, saveStatus: localStatus });
     } catch (error) {
       if (!active()) return;
+      if (clarify && error?.message === 'reading-invalid-output' && error.fragmentRange
+        && configuration.settings.activeBackend === 'on_device') {
+        const { start, end } = error.fragmentRange;
+        const fragment = segment.source.slice(start, end);
+        update(pin, { lookup: { ...target, fragment }, lookupPreview: null, lookupStatus: 'error',
+          lookupNotice: '模型没有解释这个片段。可以换个问法再问。' });
+        return;
+      }
       update(pin, { lookupPreview: null, lookupStatus: 'error', lookupNotice: error?.message === 'reading-invalid-output' || error instanceof SyntaxError
         ? clarify ? '这次讲解不完整，请重试。' : '这次解释未能匹配所选原文，请重试。'
         : error?.message === 'reading-invalid-math'
@@ -1679,7 +1689,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
     const draft = Boolean(handwriting && transcribedText === undefined);
     update(pin, { ...clearFallbackSource, phase: transcribedText === undefined ? 'recognizing' : 'translating', imageReading: true, imageSent: true,
-      handwritingDraft: draft, handwritingAvailable: handwritingCards.available(configuration.settings),
+      handwritingDraft: draft, handwritingAlternate: null, handwritingAvailable: handwritingCards.available(configuration.settings),
       formulaAreas,
       imageTextReady: transcribedText !== undefined,
       captionOnly: transcribedText !== undefined && pin.view.captionOnly === true,
@@ -1708,11 +1718,18 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     };
     try {
       if (draft) {
-        const source = await handwritingCards.draft({ mode: handwriting, image: pin.view.image,
-          settings: configuration.settings, signal: controller.signal });
+        const input = { mode: handwriting, image: pin.view.image, settings: configuration.settings, signal: controller.signal };
+        const source = await handwritingCards.draft(input);
         if (!active()) return false;
         if (looksLikeOwnReadingUi(source)) throw new Error('handwriting-incomplete');
-        update(pin, ink.review(source, edgeNotice, sourceMathNotice(source) || ink.correctionNotice(handwriting, source)));
+        const issue = sourceMathNotice(source) || ink.correctionNotice(handwriting, source);
+        update(pin, ink.review(source, edgeNotice, issue));
+        if (!issue && !edgeNotice && handwriting === 'formula') {
+          const other = await handwritingCards.alternative(source, input);
+          if (other && active() && pin.view.handwritingDraft && !looksLikeOwnReadingUi(other) && !sourceMathNotice(other)) {
+            update(pin, { handwritingAlternate: other });
+          }
+        }
         return true;
       }
       const result = await readScreenshot({ image: pin.view.image, settingsSnapshot: configuration.settings, transcribedText, transcribedUncertain,

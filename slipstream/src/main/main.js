@@ -3051,6 +3051,7 @@ app.on('ready', () => {
     performOCR: OCRService.performReadingOCR,
     processReadingText: LLMService.processReadingText,
     readScreenshot: LLMService.readScreenshot,
+    nativeImage,
     readHandwriting: input => require('./local-reader/reader').readHandwriting(input),
     handwritingAvailable: () => !uiFixtureMode.enabled && require('./local-reader/pack').handwritingPresent(),
     recognizeReadingFormulas: LLMService.recognizeReadingFormulas,

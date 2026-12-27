@@ -6,6 +6,24 @@ import { createEngine } from '../src/main/local-reader/engine.js';
 const never = () => assert.fail('cancelled operation reached the worker');
 const read = server => server.id;
 
+test('optional checks cannot launch or change models, compete with a user request, or run under memory pressure', async t => {
+  const { engine, starts, ink } = rig(t);
+  const extra = () => engine.use(read, undefined, undefined, 'handwriting', { onlyIfIdle: true });
+  assert.equal(await extra(), null);
+  assert.deepEqual(starts, []);
+  const waiting = Promise.withResolvers();
+  const first = ink(() => waiting.promise);
+  await tick();
+  assert.equal(await extra(), null);
+  waiting.resolve('done');
+  await first;
+  assert.equal(await extra(), 1);
+  assert.equal(await engine.use(read, undefined, undefined, 'reader', { onlyIfIdle: true }), null);
+  engine.setMemoryPressure(true);
+  assert.equal(await extra(), null);
+  assert.deepEqual(starts, ['handwriting']);
+});
+
 function rig(t) {
   const starts = [], departures = [];
   const engine = createEngine({

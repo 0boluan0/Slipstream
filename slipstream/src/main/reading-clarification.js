@@ -1,6 +1,7 @@
 'use strict';
 
 const { firstInvalidMathDelimiter, isMathOnly, mathRanges } = require('../shared/reading-math.cjs');
+const { identify } = require('../shared/ink-symbols.cjs');
 const { readCases, questionPoints } = require('../shared/piecewise.cjs');
 const { equationExcerpt } = require('./local-reader/equation-excerpt');
 const { stringFieldPrefix, readablePrefix } = require('./reading-stream');
@@ -51,6 +52,25 @@ function originalMessage(text, { start, end }, selected, question, prior) {
 function isExplanation(answer) {
   return typeof answer === 'string' && answer.length <= 1500 && answer.isWellFormed()
     && /\p{Script=Han}/u.test(answer) && !/\p{Cc}/u.test(answer.replaceAll('\n', ''));
+}
+
+// Keep incomplete answers out of the successful lookup, cache and follow-up
+// paths. For a literal symbol we can still point to the reader's own text.
+function formulaFragment(text, answer) {
+  if (typeof answer !== 'string' || answer.length > 32 || /\p{Cc}/u.test(answer)) return;
+  const parsed = identify(text);
+  if (!parsed) return;
+  const value = answer.trim();
+  const [part] = mathRanges(value);
+  const literal = part && part.start === 0 && part.end === value.length ? part.tex : value;
+  if (!/^(?:\\[a-zA-Z]+|[a-zA-Z]{1,3}|\d+(?:\.\d+)?)$/u.test(literal)) return;
+  for (const { 0: raw, index: start } of text.matchAll(/\\[a-zA-Z]+|[a-zA-Z]+|\d+(?:\.\d+)?/gu)) {
+    if (raw !== literal) continue;
+    const end = start + raw.length;
+    if (parsed.tokens.some(t => t.start === start) && parsed.tokens.some(t => t.end === end)) {
+      return { start, end };
+    }
+  }
 }
 
 function selectedText(focus, source) {
@@ -175,7 +195,14 @@ function clarification(text, focus, question, backend, { captionOnly = false, pr
     },
     finish(value) {
       const answer = value?.answer;
-      if (!isExplanation(answer)) throw new Error('reading-invalid-output');
+      if (!isExplanation(answer)) {
+        const error = new Error('reading-invalid-output');
+        if (systemPrompt === LOCAL_ISOLATED_FORMULA) {
+          const fragment = formulaFragment(text, answer);
+          if (fragment) error.fragmentRange = fragment;
+        }
+        throw error;
+      }
       let prose = answer;
       for (const part of mathRanges(answer).reverse()) prose = prose.slice(0, part.start) + prose.slice(part.end);
       // A lone variable may lack a subscript or operator. Keep literal currency, e.g. $25.

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { setupPins } from './helpers/detached-pins.cjs';
+import service from '../src/main/reading-service.js';
 
 const draft = String.raw`\[p = \sqrt{r}\]`;
 const correction = String.raw`\[p = -\sqrt{r}\]`;
@@ -23,6 +24,112 @@ function selection(width = 75, height = 25) {
 }
 const input = { image: selection().toDataURL(), destination };
 const handwriting = { ...input, handwriting: 'formula' };
+
+test('an exact symbol alone stays an incomplete answer, does not become context, and can be asked again', async t => {
+  let calls = 0;
+  const { open } = setup(t, { processReadingText: service.createReadingProcessor(async (...args) => {
+    assert.equal(args[1], 'on_device');
+    assert(!JSON.parse(args[4]).previous);
+    return JSON.stringify({ answer: ++calls === 1 ? 'r' : '根号里是 $r$。' });
+  }) });
+  const card = open();
+  await tick();
+  assert(card.act('translate', { revision: card.state.revision, text: draft }));
+  await tick();
+  const request = { revision: card.state.revision, segmentId: 0, target: 'paragraph', question: '根号里写的是什么？' };
+  await card.act('lookup', request);
+  assert.equal(card.state.lookupStatus, 'error');
+  assert.equal(card.state.lookup.fragment, 'r');
+  assert(!card.state.lookup.reply);
+  assert(!card.state.lookup.meaning);
+  assert.equal(calls, 1);
+  await card.act('lookup', { ...request, question: '请用文字说明根号的范围。' });
+  assert.equal(calls, 2);
+  assert.equal(card.state.lookupStatus, 'done');
+  assert.equal(card.state.lookup.meaning, '根号里是 $r$。');
+  assert(!card.state.lookup.fragment);
+});
+
+function comparisonSetup(t, compare) {
+  const resized = selection(260, 130);
+  const imageData = { ...selection(400, 200), resize: ({ width, quality }) => {
+    assert.deepEqual({ width, quality }, { width: 260, quality: 'best' });
+    return resized;
+  } };
+  let extra = null, count = 0;
+  const ref = setup(t, {
+    nativeImage: {
+      createFromBuffer: () => selection(),
+      createFromDataURL: value => {
+        assert.equal(value, input.image);
+        return imageData;
+      },
+    },
+    readHandwriting: opts => {
+      count++;
+      if (!opts.onlyIfIdle) return Promise.resolve({ source: opts.mode === 'formula' ? draft : plain });
+      extra = opts;
+      return compare();
+    },
+  });
+  return { ...ref, resized, extra: () => extra, count: () => count };
+}
+
+test('a second reading is a suggestion only and uses a smaller copy of the trusted pixels', async t => {
+  const wait = Promise.withResolvers();
+  const { open, resized, translations, extra } = comparisonSetup(t, () => wait.promise);
+  const card = open();
+  await tick();
+  assert.equal(card.state.phase, 'review');
+  assert.equal(card.state.correctionText, draft);
+  assert.equal(extra()?.image, resized.toDataURL());
+  assert.equal(extra().mode, 'formula');
+  assert.equal(extra().settingsSnapshot.activeBackend, 'on_device');
+  wait.resolve({ source: correction });
+  await tick();
+  assert.equal(card.state.handwritingAlternate, correction);
+  assert.equal(card.state.sourceText, draft);
+  assert.equal(card.state.correctionText, draft);
+  assert.equal(translations.length, 0);
+  assert.equal(card.act('translate', { revision: card.state.revision, text: correction }), true);
+  await tick();
+  assert.equal(card.state.handwritingAlternate, null);
+  assert.equal(translations[0].transcribedText, correction);
+});
+
+test('a late alternative never replaces an edit or blocks confirmation', async t => {
+  const pending = Promise.withResolvers();
+  const { open, extra, translations } = comparisonSetup(t, () => pending.promise);
+  const card = open();
+  await tick();
+  assert.equal(card.act('translate', { revision: card.state.revision, text: correction }), true);
+  assert.equal(extra()?.signal.aborted, true);
+  pending.resolve({ source: '$$k=4$$' });
+  await tick();
+  assert.equal(card.state.phase, 'done');
+  assert.equal(card.state.handwritingAlternate, null);
+  assert.equal(card.state.sourceText, correction);
+  assert.equal(translations.length, 1);
+});
+
+test('a second reading is omitted for notes, invalid output, unavailability and immaterial changes', async t => {
+  const notes = comparisonSetup(t, () => assert.fail('re-reading notes'));
+  notes.open({ ...input, handwriting: 'note' });
+  await tick();
+  assert.equal(notes.count(), 1);
+  for (const answer of [draft, '$$p=\\sqrt{r}$$', 'x', 'not math', '$$\\broken{}$$', null, 'error']) {
+    const ref = comparisonSetup(t, async () => {
+      if (answer === 'error') throw new Error('handwriting-incomplete');
+      return answer && { source: answer };
+    });
+    const card = ref.open();
+    await tick();
+    assert.equal(ref.count(), 2);
+    assert.equal(card.state.phase, 'review');
+    assert.equal(card.state.correctionText, draft);
+    assert(!card.state.handwritingAlternate);
+  }
+});
 
 test('stale retries cannot re-open a failed draft, a current retry reads the same pixels', async t => {
   const captures = [];

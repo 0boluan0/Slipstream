@@ -34,12 +34,14 @@ app.whenReady().then(async () => {
   const result = { text: 'The equation holds.', translation: '等式成立。', uncertain: ['请核对。'], terms: [] };
   const calls = [], copies = [];
   const draft = String.raw`\[q=\sqrt{z}\]`;
+  const second = '$$q=' + '3t+'.repeat(15) + 'r$$';
   let hasInk = false;
   manager = createReadingPins({ BrowserWindow: Hidden, ipcMain, screen, getMainWindow: () => null,
     getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'test', screenshotReadingMode: 'image' }),
     copyText: value => copies.push(value),
     handwritingAvailable: () => hasInk,
-    readHandwriting: async () => ({ source: draft }),
+    nativeImage,
+    readHandwriting: async ({ onlyIfIdle }) => ({ source: onlyIfIdle ? second : draft }),
     readScreenshot: args => {
       calls.push(args);
       request = Promise.withResolvers();
@@ -282,7 +284,8 @@ app.whenReady().then(async () => {
   await until(paired, 'return to the expression');
   manager.clear();
   hasInk = true;
-  assert.equal(manager.openImage({ ...input, handwriting: 'formula' }).success, true);
+  const small = image.resize({ width: 840, quality: 'best' });
+  assert.equal(manager.openImage({ ...input, image: small.toDataURL(), handwriting: 'formula' }).success, true);
   const compareDraft = () => run(`(() => {
     const visible = selector => !!document.querySelector(selector)?.offsetWidth;
     return visible('#ink-edit') && visible('#correction-image-frame') && visible('#expression-preview .katex')
@@ -293,6 +296,21 @@ app.whenReady().then(async () => {
   assert.equal(await run("document.getElementById('confirm').offsetWidth"), 0);
   await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
   await until(compareDraft, 'return from zoom to draft');
+  await until(() => run("document.getElementById('ink-second').offsetWidth"), 'alternate reading');
+  await click('ink-second');
+  assert.equal(await run("document.getElementById('source-editor').value"), second);
+  await until(() => run("document.getElementById('ink-more').offsetWidth"), 'wide handwritten draft');
+  await click('ink-more');
+  assert(await run("document.querySelector('#expression-preview .math-block').scrollLeft > 0"));
+  await click('ink-first');
+  await run("document.querySelector('#expression-preview [data-symbol=\"2\"]').click()");
+  assert.equal(await run("document.activeElement.id"), 'ink-input');
+  assert.equal(await run("document.getElementById('ink-input').value"), 'z');
+  await run("document.getElementById('ink-input').value = 'A'");
+  await click('ink-keep');
+  assert.equal(await run("document.getElementById('source-editor').value"), draft.replace('z', 'A'));
+  await click('ink-undo');
+  assert.equal(await run("document.getElementById('source-editor').value"), draft);
   await click('ink-edit');
   const revise = () => run(`(() => {
     const editor = document.getElementById('source-editor');

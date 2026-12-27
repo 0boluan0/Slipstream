@@ -1,0 +1,166 @@
+#review[data-compare-ink] {
+  &:not([data-ink-note]) #expression-preview .katex-display { width: max-content; }
+  & #ink-check {
+    & #ink-point {
+      background: transparent;
+      padding-inline: 1px;
+      margin: 0;
+      color: var(--reader-link);
+    }
+    &:has(:is(#ink-point, #ink-versions):not([hidden])) #ink-guide,
+    &:has(#ink-more:not([hidden])) #ink-point { display: none; }
+    & #ink-undo { color: var(--reader-secondary); padding-inline: 6px; }
+    & #ink-undo:not([hidden]) + button { margin-left: 0; }
+  }
+  & #ink-versions, & #ink-level, & #ink-step, & #ink-suggestions, & .ink-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  & #ink-versions, & #ink-level {
+    gap: 1px;
+    flex-shrink: 0;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--reader-tile);
+    & button {
+      margin: 0;
+      min-height: 25px;
+      border: none;
+      padding: 2px 8px;
+      font-size: 12px;
+      background: transparent;
+      color: var(--reader-secondary);
+    }
+    & button[aria-pressed="true"] {
+      color: var(--reader-link);
+      font-weight: 620;
+      background: var(--paper);
+      box-shadow: var(--reader-shadow);
+    }
+  }
+  /* A radical's long SVG path spans the glyphs it encloses. */
+  & #expression-preview .katex-html:has([data-symbol]) { pointer-events: none; }
+  & [data-symbol] {
+    pointer-events: auto;
+    cursor: pointer;
+    border-radius: 3px;
+    -webkit-user-select: none;
+  }
+  & [data-symbol][data-different] {
+    color: var(--reader-ink);
+    text-decoration: underline solid #ca7e14;
+    background: #eeaa2830;
+    text-underline-offset: .14em;
+  }
+  & [data-symbol]:hover, & [data-symbol][data-picked] {
+    color: var(--reader-link);
+    background: var(--reader-highlight);
+    text-decoration: none;
+    outline: 1px solid var(--reader-link);
+    outline-offset: 1px;
+  }
+}
+#review[data-changing-symbol] {
+  --space: calc(100cqh - 128px);
+  & #ink-check, & > .review-actions, & #correction-zoom { display: none; }
+  & #ink-step {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+    & button { font-size: 18px; min-height: 23px; width: 28px; line-height: 1; padding: 0; }
+  }
+  & #expression-preview { margin-top: 7px; }
+  & #ink-keys {
+    color: var(--reader-secondary);
+    font-size: 12px;
+    margin-top: 8px;
+    & .ink-row { gap: 8px; }
+    & .ink-row:last-child { margin-top: 7px; }
+    & #ink-suggestions { margin-right: auto; }
+    & button { min-height: 29px; padding: 3px 10px; font-size: 12px; }
+    & #ink-suggestions button {
+      border: 1px solid var(--reader-line);
+      background: var(--reader-soft);
+      color: var(--reader-ink);
+      padding-inline: 5px;
+      width: 30px;
+      font: 17px/1.2 KaTeX_Main, Georgia, serif;
+      &:hover { color: var(--reader-link); border-color: currentColor; }
+    }
+    & #ink-input {
+      border-radius: 7px;
+      border: 1px solid var(--reader-edge);
+      height: 32px;
+      min-width: 38px;
+      flex: 1;
+      padding-inline: 6px;
+      font: 18px/1.25 KaTeX_Main, Georgia, serif;
+      color: var(--reader-ink);
+      background: var(--paper);
+    }
+    & #ink-error { margin-top: 5px; font-size: 12px; }
+    & #ink-input:focus { outline: 2px solid var(--reader-link); outline-offset: -1px; }
+  }
+}
+@container correction (width < 306px) {
+  #review[data-compare-ink] {
+    & #ink-versions button, & #ink-level button { padding-inline: 6px; }
+    & #ink-check { gap: 5px; }
+    & #ink-check:has(#ink-undo:not([hidden])) #ink-point { display: none; }
+    & #ink-check:has(#ink-versions:not([hidden])):has(#ink-more:not([hidden])) #ink-title { display: none; }
+    & #ink-keys .ink-row { gap: 5px; }
+    & #ink-keys #ink-suggestions button { width: 28px; }
+  }
+}
+@container correction (height < 287px) {
+  #review[data-changing-symbol] {
+    --space: calc(100cqh - 87px);
+    & .source-caption { display: none; }
+    & #expression-preview { margin-top: 5px; }
+    & #ink-keys { margin-top: 5px; }
+    & #ink-keys .ink-row:last-child { margin-top: 5px; }
+  }
+}
+@container correction (height >= 276px) and (height < 390px) {
+  #review[data-compare-ink]:not([data-ink-note], [data-changing-symbol]):not(:has(#correction-image-frame.zoomed)) {
+    --typeset-height: min(var(--space) - 60px, max(109px, var(--space) * .44));
+    & #correction-image-frame { height: calc(var(--space) - var(--typeset-height)); }
+    & #expression-preview { height: var(--typeset-height); padding-block: 1px; }
+    & #expression-preview .math-block { padding-block: 1px; }
+  }
+}
+@container correction (height < 276px) {
+  /* Keep the zoom control beside the original, so a tall denominator
+     stays in view even when the reader has requested larger text. */
+  #review[data-compare-ink]:not([data-ink-note], [data-changing-symbol]):not(:has(#correction-image-frame.zoomed)) {
+    --ink-height: clamp(42px, 100cqh - 152px, 82px);
+    & #expression-preview .math-block { padding-block: 1px; }
+    & #correction-reference { position: relative; }
+    & #correction-reference .source-caption {
+      position: absolute;
+      top: 0;
+      right: 0;
+      height: var(--ink-height);
+      width: 50px;
+      margin: 0;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+    }
+    & #ink-label { font-size: 11px; }
+    & #correction-zoom { min-height: 23px; font-size: 11px; }
+    & #correction-image-frame { height: var(--ink-height); margin-right: 54px; }
+    & #expression-preview { height: max(52px, 100cqh - var(--ink-height) - 65px); padding-block: 0; }
+    & #ink-check:has(#ink-versions:not([hidden])) { margin-block: 1px; }
+    & #ink-versions button { min-height: 21px; }
+  }
+  #review[data-changing-symbol] {
+    --ink-height: clamp(36px, 100cqh - 159px, 76px);
+    & #correction-image-frame { height: var(--ink-height); }
+    & #expression-preview { height: max(52px, 100cqh - var(--ink-height) - 83px); padding-block: 0; }
+  }
+}
+@media (forced-colors: active) {
+  #review [data-symbol][data-picked], #review #ink-versions button[aria-pressed="true"],
+  #review #ink-level button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}

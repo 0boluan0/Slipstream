@@ -6,6 +6,31 @@ const settingsSnapshot = { activeBackend: 'deepseek', activeModel: 'reader' };
 const text = 'Your subscription will renew unless you cancel before Monday.';
 const request = { kind: 'clarify', text, settingsSnapshot };
 
+test('keep only exact, token-bounded notation from an incomplete local answer to an isolated formula', async () => {
+  const formula = String.raw`\[\int q(t)dt = 0.748 + \phi\]`;
+  const local = { ...request, text: formula, question: '式中有什么？', settingsSnapshot: { activeBackend: 'on_device' } };
+  async function fragment(answer, patch = {}) {
+    const read = service.createReadingProcessor(async () => JSON.stringify({ answer }));
+    let range;
+    await assert.rejects(read({ ...local, ...patch }), e => {
+      range = e.fragmentRange;
+      return e.message === 'reading-invalid-output';
+    });
+    return range && formula.slice(range.start, range.end);
+  }
+  for (const raw of ['dt', 'q', '0.748', '\\phi']) {
+    assert.equal(await fragment(raw), raw);
+    assert.equal(await fragment('$' + raw + '$'), raw);
+  }
+  for (const value of ['d', '748', '0.74', '\\ph', 'int', '\\int', 'dt$$', 'DT', 'ds', 'unrelated', 'dt\n', '\\href', formula]) {
+    assert.equal(await fragment(value), undefined);
+  }
+  for (const patch of [{ settingsSnapshot }, { text: 'Consider ' + formula }, { text: formula + formula },
+    { captionOnly: true }, { previous: { question: '上个符号？', answer: '没有说明。' } }]) {
+    assert.equal(await fragment('dt', patch), undefined);
+  }
+});
+
 test('one click explains the paragraph, keeps the English in reach and streams complete thoughts', async () => {
   const previews = [];
   const read = service.createReadingProcessor(async (_settings, _backend, _model, _system, message, _lang, _source, _signal, structured, options) => {

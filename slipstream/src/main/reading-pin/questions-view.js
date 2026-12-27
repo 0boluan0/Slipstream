@@ -75,15 +75,16 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
     const composing = lookupStatus === 'composing', retry = lookupStatus === 'error';
     if (clarification && retry && status !== 'error' && lookup.question) input.value = lookup.question;
     status = lookupStatus;
-    get('lookup-retry').hidden = !retry || !lastRequest;
+    get('lookup-retry').hidden = !retry || !lastRequest || Boolean(lookup?.fragment);
     termQuestion = !clarification && lookup?.kind === 'concept' && !lookup.reference && status === 'done'
       && state.segments.some(s => s.status === 'done' && s.id === lastRequest?.segmentId
         && s.source.slice(lastRequest.start, lastRequest.end) === lookup.quote);
     form.hidden = !(clarification || termQuestion) || !state.explainSupported || !lastRequest || status === 'loading';
     input.placeholder = termQuestion ? '问这处原文，不附带释义' : composing ? (lookup.quote ? '这里想问什么？' : '想弄清这一段的哪一点？')
       : lookup?.question && lookup.quote ? '换个对象问时，写出它的名称' : '还有哪里没懂？';
-    input.setAttribute('aria-label', termQuestion ? '只就这处英文提问' : composing ? '结合本段原文提问' : '结合本段原文追问');
-    form.querySelector('button').textContent = composing || termQuestion ? '提问' : '追问';
+    input.setAttribute('aria-label', termQuestion ? '只就这处英文提问' : lookup?.fragment ? '换个问法'
+      : composing ? '结合本段原文提问' : '结合本段原文追问');
+    form.querySelector('button').textContent = composing || termQuestion ? '提问' : lookup?.fragment ? '再问' : '追问';
 
     const focus = clarification && lookup.question && lookup.quote;
     get('clarify-focus').hidden = !focus;
