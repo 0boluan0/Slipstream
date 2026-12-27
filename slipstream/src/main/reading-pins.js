@@ -33,6 +33,21 @@ const { createReadingLevels, followReadingWindow } = require('./reading-window-l
 
 const ENTRY = path.join(__dirname, 'reading-pin', 'index.html');
 const ENTRY_URL = pathToFileURL(ENTRY).href;
+// The entire session is local. Resolve the exact resource URLs once, including
+// the shared math renderer, instead of rebuilding this list on every request.
+const CARD_FILES = ['index.html', '../../shared/reader-theme.css', '../../shared/folder-state.js', '../../shared/reading-notation.cjs',
+  'style.css', 'view.js', 'question.svg', 'questions-view.js', 'window-controls.js', 'window-controls.css',
+  'point-word.js', 'lookup-marker.js', 'references-view.js', 'references.css',
+  'math-controls.js', 'comparison-view.js', 'limit-view.js', '../../shared/reading-limits.cjs',
+  'entry.css', '../../shared/reading-entry.cjs',
+  'piecewise-view.js', 'piecewise.css', '../../shared/piecewise.cjs',
+  'sentence-cues.js', 'sentence-view.js', 'progress.js', 'progress.css', 'expression-check.js', 'expression-check.css', 'handwriting.css',
+  'ink-editor.js', 'ink-lens.js', 'ink-note-preview.js', 'ink-editor.css', 'ink-palette.js', 'ink-palette.css', '../../shared/ink-symbols.cjs', '../../shared/ink-note.cjs',
+  'formula-glyphs.js', 'matrix-position.js', 'formula-parts.js', 'formula-parts.css',
+  'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', 'ink-region.mjs', '../../shared/image-preview.css', '../../shared/image-selection.mjs',
+  ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
+  .map(file => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
+const CARD_URLS = new Set([...CARD_FILES, ...mathAssetUrls]);
 const MAX_PINS = 12;
 const MIN_READING_HEIGHT = 184;
 const FIRST_CAPTURE = '检测到新文档。这张截图先作为临时阅读。选择或新建阅读后，下次截图会自动找回。';
@@ -601,18 +616,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     window.webContents.on('will-attach-webview', (event) => event.preventDefault());
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
-      const allowedFiles = ['index.html', '../../shared/reader-theme.css', '../../shared/folder-state.js', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'window-controls.css', 'point-word.js', 'references-view.js', 'references.css',
-        'math-controls.js', 'comparison-view.js', 'limit-view.js', '../../shared/reading-limits.cjs',
-        'entry.css', '../../shared/reading-entry.cjs',
-        'piecewise-view.js', 'piecewise.css', '../../shared/piecewise.cjs',
-        'sentence-cues.js', 'sentence-view.js', 'progress.js', 'progress.css', 'expression-check.js', 'expression-check.css', 'handwriting.css',
-        'ink-editor.js', 'ink-lens.js', 'ink-note-preview.js', 'ink-editor.css', 'ink-palette.js', 'ink-palette.css', '../../shared/ink-symbols.cjs', '../../shared/ink-note.cjs',
-        'formula-glyphs.js', 'matrix-position.js', 'formula-parts.js', 'formula-parts.css',
-        'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', 'ink-region.mjs', '../../shared/image-preview.css', '../../shared/image-selection.mjs',
-        ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
-        .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
-      callback({ cancel: !allowedFiles.includes(details.url) && !mathAssetUrls.includes(details.url)
-        && details.url !== pathToFileURL(path.join(__dirname, '../shared/reading-notation.cjs')).href
+      callback({ cancel: !CARD_URLS.has(details.url)
         && !details.url.startsWith('data:image/png;base64,') });
     });
     if (referenceOnly) window.on('close', event => {

@@ -20,7 +20,9 @@ function setupPins(options = {}) {
       this.webContents = Object.assign(new EventEmitter(), {
         id: cards.length + 1, mainFrame, setWindowOpenHandler: noop, getZoomFactor: () => 1,
         isDestroyed: () => this.isDestroyed(),
-        session: { setPermissionRequestHandler: noop, webRequest: { onBeforeRequest: noop } },
+        session: { setPermissionRequestHandler: noop, webRequest: {
+          onBeforeRequest: handler => { this.allowFile = handler; },
+        } },
         send: (channel, value) => {
           if (channel === 'reading-pin:state') this.state = structuredClone(value);
           this.emit('message', channel, value);

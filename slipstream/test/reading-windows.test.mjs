@@ -7,6 +7,27 @@ import { createReadingLevels, followReadingWindow } from '../src/main/reading-wi
 import { IPC_CHANNELS } from '../src/shared/constants.cjs';
 import { setupPins } from './helpers/detached-pins.cjs';
 
+test('阅读卡能载入定位控件，同时拒绝不属于卡片的文件和网络请求', t => {
+  const { manager, cards } = setupPins({
+    getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' }),
+  });
+  t.after(() => manager.dispose());
+  assert(manager.openText('That term occurs twice.').success);
+  const [card] = cards;
+  const allowed = relative => {
+    const url = new URL(relative, card.webContents.mainFrame.url).href;
+    let decision;
+    card.allowFile({ url }, ({ cancel }) => { decision = !cancel; });
+    return decision;
+  };
+  for (const control of ['window-controls.js', 'point-word.js', 'lookup-marker.js', 'question.svg']) {
+    assert.equal(allowed(control), true, control);
+  }
+  for (const external of ['../main.js', 'preload.js', 'lookup-marker.js?extra=1', 'https://example.org/lookup-marker.js']) {
+    assert.equal(allowed(external), false, external);
+  }
+});
+
 test('新卡先送出当前序号，窗口和正文都准备好后只显示一次', async t => {
   for (const order of ['window-first', 'reader-first', 'jump', 'closed']) {
     const { manager, cards } = setupPins({
