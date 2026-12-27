@@ -15,7 +15,6 @@ export { CaretRight } from '@phosphor-icons/react/CaretRight';
 export { Check } from '@phosphor-icons/react/Check';
 export { CheckCircle } from '@phosphor-icons/react/CheckCircle';
 export { CircleNotch } from '@phosphor-icons/react/CircleNotch';
-export { ClipboardText } from '@phosphor-icons/react/ClipboardText';
 export { Clock } from '@phosphor-icons/react/Clock';
 export { Cloud } from '@phosphor-icons/react/Cloud';
 export { CloudArrowUp } from '@phosphor-icons/react/CloudArrowUp';

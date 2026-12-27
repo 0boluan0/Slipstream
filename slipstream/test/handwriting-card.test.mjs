@@ -671,6 +671,8 @@ test('a new capture takes focus from the home screen but leaves other apps alone
     card.showInactive = () => events.push('inactive');
     card.focus = () => events.push('focused');
     card.emit('ready-to-show');
+    assert.deepEqual(events, ['hidden'], 'wait until the card can accept input');
+    card.act('ready');
     assert.deepEqual(events, wasFocused ? ['hidden', 'card', 'focused'] : ['hidden', 'inactive']);
   }
 });

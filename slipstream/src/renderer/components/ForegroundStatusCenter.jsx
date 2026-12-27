@@ -1,13 +1,12 @@
 import React from 'react';
 import {
-  Camera,
   CircleNotch,
-  ClipboardText,
   CloudArrowUp,
   ShieldCheck,
   WarningCircle,
   X,
 } from '../phosphorIcons';
+import { ClipboardIcon, ScanIcon } from './ReadingIcons';
 import { inferTextLanguageTag } from '../utils/languageBoundary.mjs';
 
 // Pending capture requests and background status shown above the panel. The
@@ -64,7 +63,7 @@ export default function ForegroundStatusCenter({
           >
             {screenshot.stopping
               ? <CircleNotch className="pending-screenshot-spinner" size={19} weight="bold" aria-hidden="true" />
-              : <Camera size={19} weight="fill" aria-hidden="true" />}
+              : <ScanIcon size={19} />}
             <span className="clipboard-monitor-queue__body">
               <strong
                 ref={screenshot.statusRef}
@@ -112,7 +111,7 @@ export default function ForegroundStatusCenter({
             aria-labelledby="clipboard-monitor-queue-title"
             aria-describedby="clipboard-monitor-queue-detail clipboard-monitor-queue-preview"
           >
-            <ClipboardText size={19} weight="fill" aria-hidden="true" />
+            <ClipboardIcon size={19} />
             <span className="clipboard-monitor-queue__body">
               <strong
                 ref={clipboard.statusRef}

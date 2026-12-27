@@ -2,16 +2,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowClockwise,
   ArrowRight,
-  Camera,
   Check,
-  ClipboardText,
   HardDrives,
   LockKey,
   Translate,
   WarningCircle,
 } from '../phosphorIcons';
 import constants from '../../shared/constants';
-import { CaptureExample } from './ReadingIcons';
+import { CaptureExample, ClipboardIcon, ScanIcon } from './ReadingIcons';
 import { CaptureKeys } from './ReadingShortcuts';
 import { useIpc } from '@renderer-ipc';
 import { SETUP_MODES } from '../utils/setupReadiness.mjs';
@@ -263,10 +261,10 @@ export default function SetupGate({
           >
             <span className="setup-capture-intent__icon" aria-hidden="true">
               {captureRequest.kind === 'screenshot'
-                ? <Camera size={20} weight="fill" />
+                ? <ScanIcon size={20} />
                 : captureRequest.kind === 'clipboard-error'
                   ? <WarningCircle size={20} weight="fill" />
-                  : <ClipboardText size={20} weight="fill" />}
+                  : <ClipboardIcon size={20} />}
             </span>
             <span>
               <strong>{captureIntentCopy.title}</strong>

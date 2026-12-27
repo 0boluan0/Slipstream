@@ -1,4 +1,6 @@
 import React, { memo } from 'react';
+import exampleText from './example-text.svg?no-inline';
+import exampleHandwriting from './example-handwriting.svg?no-inline';
 
 // Single-stroke glyphs for the reader toolbar and the two image actions.
 // Keep the corners legible at 18 px and share the same focus colour as text.
@@ -11,10 +13,19 @@ function Glyph({ children, size, width = 1.75 }) {
   );
 }
 
-export function ScanIcon() {
+export function ScanIcon({ size = 23 }) {
   return (
-    <Glyph size={23} width={2}>
+    <Glyph size={size} width={2}>
       <path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M5 12h14" />
+    </Glyph>
+  );
+}
+
+export function ClipboardIcon({ size = 23 }) {
+  return (
+    <Glyph size={size}>
+      <path d="M8 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M8.5 11.5h7m-7 4h5" />
+      <rect x="8" y="2" width="8" height="5" rx="2" />
     </Glyph>
   );
 }
@@ -53,15 +64,8 @@ function ExampleSelection({ x, y, width, height }) {
 function InkExample() {
   return (
     <g className="example-ink">
-      <path d="M55 9h75m12 0h34M56 92h112m-112 10h76m12 0h33m-122 10h90"
-        stroke="#7791b3" strokeDasharray="26 5 14 5 18 5 32 5" />
       <path className="example-note" d="M61 25q55-2 114 0l-3 15H60Z" fill="#ffde75" />
-      <text x="64" y="37" fontFamily="Georgia, serif" fontSize="17" fontStyle="italic" fill="#1e4381">Eigenvector</text>
-      <path d="M63 54q45-5 91-3l-2 20q-47-2-92 2Z" fill="#ffde75" />
-      <g fill="none" stroke="#143974" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M66 70q6-11 14-20l1 19m-12-6 15-2m4-5q1 7 2 12 5-5 9-13m6 3 12-1m-13 7 12-1" />
-        <path d="M123 50c10-5 4 19 13 17m-14 1 8-11m10-1 2 11q7-8 8-13" />
-      </g>
+      <image href={exampleHandwriting} width="200" height="125" />
       <g className="example-formula"><ExampleSelection x={56} y={45} width={104} height={33} /></g>
       <g className="example-note"><ExampleSelection x={54} y={17} width={125} height={61} /></g>
     </g>
@@ -94,15 +98,7 @@ export const CaptureExample = memo(function CaptureExample({ handwriting }) {
         <rect x="39" y="-25" width="157" height="180" rx="6" fill={`url(#${paper})`} />
         <rect x="39" y="-25" width="157" height="180" rx="6" fill={`url(#${grid})`} />
         <g className="example-regular">
-          <g strokeWidth="1.4" strokeLinecap="round">
-            <path d="M66 7v29h108" stroke="#5778a5" />
-            <path d="M66 36 142 3m-10-1 10 1-8 8" stroke="#2860c6" strokeWidth="2" />
-            <path d="M66 36l44-19-7-1m7 1-4 6" stroke="#de765e" strokeWidth="2" />
-            <path d="M57 86h112M57 96h91m12 0h17m-120 9h32m9 0h40m13 0h29m-121 9h73" stroke="#7791b3" strokeDasharray="22 4 18 5 32 5 12 4" />
-          </g>
-          <text x="128" y="31" fontFamily="Georgia, serif" fill="#1b4da4" fontSize="14" fontStyle="italic">Av = λv</text>
-          <path d="M58 52Q111 54 172 51L169 69Q114 72 57 70Z" fill="#ffde75" />
-          <text x="115" y="66" fontFamily="Georgia, serif" textAnchor="middle" fill="#192c51" fontSize="21">eigenvector</text>
+          <image href={exampleText} width="200" height="125" />
           <ExampleSelection x={55} y={43} width={121} height={33} />
         </g>
         {handwriting && <InkExample />}

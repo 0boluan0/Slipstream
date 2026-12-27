@@ -7,6 +7,47 @@ import { createReadingLevels, followReadingWindow } from '../src/main/reading-wi
 import { IPC_CHANNELS } from '../src/shared/constants.cjs';
 import { setupPins } from './helpers/detached-pins.cjs';
 
+test('新卡先送出当前序号，窗口和正文都准备好后只显示一次', async t => {
+  for (const order of ['window-first', 'reader-first', 'jump', 'closed']) {
+    const { manager, cards } = setupPins({
+      getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' }),
+      processReadingText: async () => ({ translation: '样本相互独立。', terms: [] }),
+    });
+    t.after(() => manager.dispose());
+    assert(manager.openText('The samples are independent.').success);
+    cards[0].act('ready');
+    assert(manager.openText('The estimator is unbiased.').success);
+    const second = cards[1];
+    const events = [];
+    second.on('message', (channel, value) => {
+      if (channel === 'reading-pin:position') events.push(value);
+    });
+    second.showInactive = () => events.push('inactive');
+    second.show = () => events.push('show');
+    second.focus = () => events.push('focus');
+    second.isVisible = () => events.includes('show') || events.includes('inactive');
+    const position = { index: 2, total: 2 };
+    if (order === 'reader-first') {
+      second.act('ready');
+      assert.deepEqual(events, [position]);
+      second.emit('ready-to-show');
+    } else {
+      second.emit('ready-to-show');
+      if (order === 'jump') assert(manager.showLatest());
+      assert.deepEqual(events, [], order);
+      if (order === 'closed') {
+        second.act('close');
+        assert(second.isDestroyed());
+        continue;
+      }
+      second.act('ready');
+    }
+    second.act('ready');
+    await setImmediate();
+    assert.deepEqual(events, order === 'jump' ? [position, 'show', 'focus'] : [position, 'inactive'], order);
+  }
+});
+
 test('同一轮翻译的推送保持有序，反复读取不会产生新状态', async t => {
   const { manager, cards } = setupPins({
     getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' }),

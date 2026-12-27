@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 125" fill="none">
+  <g stroke-width="1.4" stroke-linecap="round">
+    <path d="M66 7v29h108" stroke="#5778a5" />
+    <path d="M66 36 142 3m-10-1 10 1-8 8" stroke="#2860c6" stroke-width="2" />
+    <path d="M66 36l44-19-7-1m7 1-4 6" stroke="#de765e" stroke-width="2" />
+    <path d="M57 86h112M57 96h91m12 0h17m-120 9h32m9 0h40m13 0h29m-121 9h73" stroke="#7791b3" stroke-dasharray="22 4 18 5 32 5 12 4" />
+  </g>
+  <text x="128" y="31" font-family="Georgia, serif" fill="#1b4da4" font-size="14" font-style="italic">Av = λv</text>
+  <path d="M58 52Q111 54 172 51L169 69Q114 72 57 70Z" fill="#ffde75" />
+  <text x="115" y="66" font-family="Georgia, serif" text-anchor="middle" fill="#192c51" font-size="21">eigenvector</text>
+</svg>

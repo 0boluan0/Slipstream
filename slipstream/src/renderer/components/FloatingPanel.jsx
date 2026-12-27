@@ -10,9 +10,7 @@ import {
   ArrowRight,
   ArrowSquareOut,
   BookOpen,
-  Camera,
   CircleNotch,
-  ClipboardText,
   CloudArrowUp,
   FileText,
   HardDrives,
@@ -108,7 +106,7 @@ import {
   settleReplyClipboardCopyFailure,
   settleReplyClipboardCopySuccess,
 } from '../utils/replyClipboardLifecycle.mjs';
-import { SettingsIcon, PictureIcon } from './ReadingIcons';
+import { SettingsIcon, PictureIcon, ClipboardIcon, ScanIcon } from './ReadingIcons';
 import { ReadingSurface, ReturnToReading, ReadingCapture, ReadingComposer } from './ReadingHome';
 import { ClipboardKeys } from './ReadingShortcuts';
 import shortcutAccelerator from '../../shared/shortcut-accelerator.mjs';
@@ -4571,7 +4569,7 @@ export default function FloatingPanel({
   const captureMethods = (
     <div className={`capture-methods${allowImage || imageReview ? ' with-images' : ''}`}>
       {!readingStart && screenshotSupported && <button type="button" onClick={handleScreenshot}>
-        <span><Camera size={23} /></span>
+        <span><ScanIcon size={23} /></span>
         <strong>框选截图</strong>
         <small>按 {displayShortcutAccelerator(settings.screenshotShortcut || DEFAULTS.SCREENSHOT_SHORTCUT, platform)} · 本地 OCR</small>
       </button>}
@@ -4585,7 +4583,7 @@ export default function FloatingPanel({
         <span>
           {isReadingClipboard
             ? <CircleNotch size={23} className="spin" aria-hidden="true" />
-            : <ClipboardText size={23} />}
+            : <ClipboardIcon size={23} />}
         </span>
         <strong>{isReadingClipboard ? '正在读取剪贴板…' : readingDesk || LEGACY_WORKSPACE_DEMO ? '读取剪贴板' : allowImage || imageReview ? '读取复制的文字或图片' : '读取已复制的英文'}</strong>
         <small>
@@ -5224,7 +5222,7 @@ export default function FloatingPanel({
                     onClick={handleScreenshot}
                     disabled={isConfirmingOcrReview}
                   >
-                    <Camera size={18} aria-hidden="true" />
+                    <ScanIcon size={18} />
                     重新截图
                   </button>
                 </div>

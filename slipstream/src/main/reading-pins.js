@@ -437,7 +437,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   function showPendingCards() {
     if (selecting || disposed) return;
     for (const pin of pins.values()) {
-      if (pin.pendingShow && alive(pin)) {
+      // Native first paint can precede the renderer's IPC listeners.
+      // Deliver its position before exposing the navigation controls.
+      if (pin.pendingShow && pin.ready && pin.windowReady && alive(pin)) {
         pin.pendingShow = false;
         if (pin.view.referenceOnly || pin.focusOnOpen) {
           pin.window.show();
@@ -514,6 +516,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     if (disposed || selecting || !pin || !alive(pin)) return false;
     remember(pin);
     pin.focusOnOpen = true;
+    if (pin.pendingShow) return true;
     if (pin.window.isMinimized()) pin.window.restore();
     if (pin.view.collapsed) setCollapsed(pin, false);
     pin.window.show();
@@ -575,7 +578,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       },
     });
     readerTheme?.watch(window);
-    const pin = { id: window.webContents.id, window, ready: false, revision: 0, viewSequence: 0, generation, controller: null,
+    const pin = { id: window.webContents.id, window, ready: false, windowReady: false, pendingShow: true,
+      revision: 0, viewSequence: 0, generation, controller: null,
       captureSource: source, referenceNotice: source && !paperId ? FIRST_CAPTURE : '',
       lookupController: null, lookupCache: new Map(), lookupSequence: 0, manuallyResized: false, readingFit: null,
       imageTranscription: null, imageCorrection: null, imageUncertain: [], imageEdgeNotice: '', reviewReturn: null,
@@ -646,7 +650,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       });
     });
     window.once('ready-to-show', () => {
-      pin.pendingShow = true;
+      pin.windowReady = true;
       showPendingCards();
     });
     window.loadFile(ENTRY).catch(() => {
@@ -1989,6 +1993,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const firstRender = !pin.ready;
       pin.ready = true;
       if (firstRender && !pin.view.referenceOnly) publishPositions();
+      if (pin.pendingShow && pin.windowReady) showPendingCards();
       setImmediate(() => { if (alive(pin)) maybeStart(pin); });
       const snapshot = state(pin);
       if (pin.referenceEdit) snapshot.references.resumeEdit = pin.referenceEdit;
