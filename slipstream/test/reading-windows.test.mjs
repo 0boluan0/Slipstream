@@ -7,7 +7,7 @@ import { createReadingLevels, followReadingWindow } from '../src/main/reading-wi
 import { IPC_CHANNELS } from '../src/shared/constants.cjs';
 import { setupPins } from './helpers/detached-pins.cjs';
 
-test('同一轮翻译里，首屏、进行中、完成与后续操作都有可比较的顺序', async t => {
+test('同一轮翻译的推送保持有序，反复读取不会产生新状态', async t => {
   const { manager, cards } = setupPins({
     getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' }),
     processReadingText: async () => ({ translation: '这一步需要重复。', terms: [] }),
@@ -24,7 +24,10 @@ test('同一轮翻译里，首屏、进行中、完成与后续操作都有可�
   const last = card.act('ready').state;
   assert.equal(last.phase, 'done');
   assert(messages.some(value => value.phase === 'translating' && value.revision === last.revision));
-  const order = [first, ...messages, last].map(value => value.viewSequence);
+  assert.equal(messages.at(-1).phase, 'done');
+  assert.deepEqual(last, messages.at(-1));
+  assert.deepEqual(card.act('ready').state, last);
+  const order = [first, ...messages].map(value => value.viewSequence);
   assert(order.every((value, index) => Number.isSafeInteger(value) && (!index || value > order[index - 1])));
 });
 

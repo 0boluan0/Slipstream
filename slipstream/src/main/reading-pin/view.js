@@ -1174,6 +1174,6 @@ window.readingPin.onStage?.(({ revision, sequence, stage }) => {
 });
 act('ready').then(() => {
   starting = false;
-  if (pendingView) render(pendingView);
+  if (pendingView && (!state || pendingView.viewSequence > state.viewSequence)) render(pendingView);
   pendingView = null;
 });

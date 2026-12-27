@@ -408,8 +408,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   const state = (pin) => {
     const paper = paperFor(pin);
     const entries = paper?.entries || [];
-    // Action replies and pushed progress can cross within the same request.
-    return { ...pin.view, viewSequence: ++pin.viewSequence,
+    return { ...pin.view, viewSequence: pin.viewSequence,
       revision: pin.revision, canEditSource: Boolean(editableSource(pin)), canStopForCrop: canStopForCrop(pin),
       localStage: localStage(pin), localLookupStage: localStage(pin, true),
       homeShortcut: onOpenHome && !pin.view.referenceOnly ? (process.platform === 'darwin' ? '⌘1' : 'Ctrl+1') : '',
@@ -448,6 +447,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
   }
   function publish(pin) {
+    // Action replies and pushes can cross within one request. Reading a
+    // snapshot, even after a dismissal, must not create a new version.
+    pin.viewSequence += 1;
     if (alive(pin) && pin.ready) pin.window.webContents.send('reading-pin:state', state(pin));
   }
   function update(pin, patch) {
