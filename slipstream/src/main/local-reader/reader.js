@@ -34,6 +34,7 @@ const TRANSCRIBE = 'Read the selected English excerpt exactly as printed. Do not
 
 function readingProtocol(system, content, { task, withReferences, literalVariables }) {
   if (task === 'clarify') return { system, properties: { answer: string } };
+  if (task === 'condition') return { system, properties: { first: string, second: string } };
   if (task === 'lookup') {
     const { selection } = JSON.parse(content);
     return { system: LOOKUP, properties: {

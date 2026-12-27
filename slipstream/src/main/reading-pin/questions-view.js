@@ -19,7 +19,7 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
   function begin(selection) {
     if (selection.compose && !form.hidden && keyFor(selection) === keyFor(lastRequest)
       && (lastRequest.question || status === 'composing')) {
-      input.focus();
+      focus();
       return false;
     }
     const request = { ...selection };
@@ -111,7 +111,7 @@ window.createReadingQuestions = function createReadingQuestions(requestLookup) {
 
   function focus() {
     input.focus({ preventScroll: true });
-    input.scrollIntoView({ block: 'nearest' });
+    form.scrollIntoView({ block: 'nearest' });
   }
 
   return { begin, render, focus };

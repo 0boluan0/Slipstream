@@ -138,6 +138,38 @@ app.whenReady().then(async () => {
     const gutter = await js(longPin, 'Math.max(...Array.from(document.querySelectorAll(".translation-paragraph .math-inline"), el => el.offsetHeight - el.clientHeight))');
     assert.equal(gutter, 0);
   });
+  await check('punctuation stays with a streamed inline formula without changing selection offsets', async () => {
+    const result = await js(longPin, `(async () => {
+      const host = document.createElement('p');
+      host.className = 'translation-paragraph';
+      host.style.cssText = 'position:fixed;visibility:hidden;top:0;left:0;font-size:18px';
+      document.body.append(host);
+      try {
+        const first = '代入后满足 $y=ax+b$';
+        window.renderReadingMath(host, first, { append: true });
+        window.renderReadingMath(host, first + '，其中', { append: true });
+        const formula = host.querySelector('.math-inline');
+        const range = new Range();
+        range.setStart(host.lastChild, 0);
+        range.setEnd(host.lastChild, 1);
+        void host.offsetWidth;
+        await document.fonts.ready;
+        let orphaned = 0;
+        for (let width = 128; width <= 255; ++width) {
+          host.style.width = width + 'px';
+          const end = range.getBoundingClientRect();
+          const math = formula.querySelector('.katex').getBoundingClientRect();
+          if (end.top + end.height / 2 > math.bottom + 1 || host.scrollWidth > width + 1) ++orphaned;
+        }
+        const mark = window.readingMathSelection(host, range).text;
+        range.selectNodeContents(formula);
+        const tex = window.readingMathSelection(host, range).text;
+        range.selectNodeContents(host);
+        return [orphaned, mark, tex, window.readingMathSelection(host, range).text];
+      } finally { host.remove(); }
+    })()`);
+    assert.deepEqual(result, [0, '，', '$y=ax+b$', '代入后满足 $y=ax+b$，其中']);
+  });
   await check('long inline math remains horizontally scrollable', async () => {
     assert(await js(longPin, `(() => { const host = document.getElementById('lookup-meaning');
       window.renderReadingMath(host, '$' + 'x+'.repeat(100) + 'y$'); const formula = host.querySelector('.math-inline');

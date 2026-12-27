@@ -5,6 +5,7 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const { verifyPack, manifest, verifyHandwriting, handwriting } = require('./pack');
+const { modelMemory } = require('../model-memory');
 
 function request(socketPath, path, payload, signal) {
   signal.throwIfAborted();
@@ -131,14 +132,14 @@ function waitForServer(ready, signal) {
 // boot. A request for the other model waits its turn, including process exit.
 function createEngine({ start = startServer, idleMs = 45000 } = {}) {
   let current = null, retiring = null;
-  let underPressure = false;
+  const memory = modelMemory(() => { if (current?.users === 0) retire(); });
   const pending = [];
 
   function retire(abort = true) {
     if (!current) return;
     const state = current;
     current = null;
-    clearTimeout(state.timer);
+    memory.cancel();
     if (abort) state.controller.abort();
     retiring = state.instance ? Promise.resolve(state.instance.close())
       : state.ready.then(server => server.close(), () => {});
@@ -150,11 +151,6 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
       job.reject(new DOMException('Stopping', 'AbortError'));
     }
     retire();
-  }
-
-  function setMemoryPressure(active) {
-    underPressure = active;
-    if (active && current?.users === 0) retire();
   }
 
   function boot(profile) {
@@ -192,7 +188,7 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
   async function use(operation, signal, prepare, profile = 'reader', { onlyIfIdle = false } = {}) {
     signal?.throwIfAborted();
     if (profile !== 'reader' && profile !== 'handwriting') throw new Error('local-reader-unsupported');
-    if (onlyIfIdle && (underPressure || pending.length || !current?.instance
+    if (onlyIfIdle && (memory.urgent() || pending.length || !current?.instance
       || current.profile !== profile || current.users)) return null;
     return new Promise((resolve, reject) => {
       const job = { operation, signal, prepare, profile, resolve, reject };
@@ -216,7 +212,7 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
     const requestSignal = AbortSignal.any([signal, state.controller.signal, preparation?.signal].filter(Boolean));
     let connected = false;
     state.users++;
-    clearTimeout(state.timer);
+    memory.cancel();
     try {
       // Prepare the selected image during boot. If either side fails, release
       // this card's work without destroying a server being used by other cards.
@@ -250,12 +246,11 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
       if (!state.users && current === state) {
         // Even under pressure leave one short handoff between transcription
         // and translation. Never abort another card, including during boot.
-        state.timer = setTimeout(retire, underPressure ? Math.min(1000, idleMs) : idleMs);
-        state.timer.unref();
+        memory.idle(idleMs);
       }
     }
   }
-  return { use, close, setMemoryPressure };
+  return { use, close, setMemoryPressure: memory.setMemoryPressure };
 }
 
 module.exports = { createEngine, completionEvents };

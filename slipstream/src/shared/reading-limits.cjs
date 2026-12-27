@@ -141,12 +141,7 @@
   };
   const zhPattern = new RegExp(String.raw`(?:(${Object.keys(operators).join('|')})[ \t]*)?(${number}|[零一两二三四五六七八九十百千万亿点]+)([ \t]*[%％])?(以上|以下)?`, 'gu');
 
-  function boundaryConflicts(source, translation) {
-    if (!source || !translation || source.length > 12000 || translation.length > 12000
-      || /[`$\\]/u.test(translation)) return [];
-    const found = [...bounds(source, exclusions(source))];
-    if (!found.length) return [];
-    const counts = frequencies(source, sourceNumbers, key);
+  function translatedBounds(translation) {
     const translated = new Map();
     const negated = negatedAt(translation, /([，,。；;：！？\n])|[不没未非勿禁无]/gu);
     for (const m of translation.matchAll(zhPattern)) {
@@ -158,6 +153,28 @@
         || /^[ \t]*(?:分之|[十百千万亿余多点倍％])/u.test(rest);
       translated.set(id, ambiguous ? null : { percent: Boolean(percent), sign: op ? operators[op] : suffix === '以上' ? '≥' : '≤' });
     }
+    return translated;
+  }
+
+  // A short clause used to draw conclusions needs positive evidence of
+  // the same bound. Ordinary prose only gets a warning for a proven mismatch.
+  const boundaryWord = new RegExp(Object.keys(operators).join('|') + '|以上|以下', 'u');
+  function preservesBound(source, translation) {
+    const found = [...bounds(source, exclusions(source))];
+    if (!found.length) return !boundaryWord.test(translation);
+    if (found.length !== 1) return false;
+    const { bound, digits } = found[0];
+    const target = translatedBounds(translation).get(digits);
+    return target?.sign === bound.sign && target.percent === bound.value.endsWith('%');
+  }
+
+  function boundaryConflicts(source, translation) {
+    if (!source || !translation || source.length > 12000 || translation.length > 12000
+      || /[`$\\]/u.test(translation)) return [];
+    const found = [...bounds(source, exclusions(source))];
+    if (!found.length) return [];
+    const counts = frequencies(source, sourceNumbers, key);
+    const translated = translatedBounds(translation);
     const conflicts = [];
     for (const { bound, digits } of found) {
       const target = translated.get(digits);
@@ -178,5 +195,5 @@
     return { expression, includes, value, lead, note, detail };
   }
 
-  return { comparisonAt, describeComparison, comparisonGuide, boundaryConflicts };
+  return { comparisonAt, describeComparison, comparisonGuide, boundaryConflicts, preservesBound };
 });

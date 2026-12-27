@@ -364,7 +364,7 @@ function createReadingProcessor(processBackend) {
         if (preview) onPreview(preview);
       } : undefined;
       const raw = await processBackend(settings, backend, settings.activeModel, task.systemPrompt,
-        task.userMessage, 'en', text, signal, true, { maxTokens: 1200, onText, task: 'clarify' });
+        task.userMessage, 'en', text, signal, true, { maxTokens: 1200, onText, task: task.task || 'clarify' });
       if (signal?.aborted) throw new Error('reading-cancelled');
       if (typeof raw !== 'string' || raw.length > 8000) throw new Error('reading-invalid-output');
       return task.finish(parseReadingJson(raw));

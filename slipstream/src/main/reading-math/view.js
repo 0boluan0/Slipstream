@@ -13,6 +13,21 @@ function appendProse(element, text, afterBlock, beforeBlock) {
   const left = afterBlock ? text.length - text.trimStart().length : 0;
   const right = beforeBlock ? Math.max(left, text.trimEnd().length) : text.length;
   addGap(text.slice(0, left));
+  // The punctuation can arrive in the next streaming chunk. Keep it in
+  // prose so that selecting just the formula still copies just the TeX.
+  const last = element.lastChild;
+  if (last?.classList?.contains('math-inline') && !last.classList.contains('math-fallback')) {
+    const ending = /^[,.;:!?)\]，。！？、；：）》」』】]+/u.exec(text)?.[0];
+    if (ending) {
+      const run = document.createElement('span');
+      run.className = 'math-joined';
+      run.dataset.sourceStart = last.dataset.sourceStart;
+      run.dataset.sourceEnd = last.dataset.sourceEnd;
+      run.style.setProperty('--ending', Math.min(3, ending.length) + 'em');
+      last.replaceWith(run);
+      run.append(last);
+    }
+  }
   if (right > left) element.append(document.createTextNode(text.slice(left, right)));
   addGap(text.slice(right));
 }

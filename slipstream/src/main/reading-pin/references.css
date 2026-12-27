@@ -25,7 +25,11 @@ body:not(:has(#clarify-source:not([hidden]))) #paper-bar:not([hidden]) + .type-c
 body.reference-only :is(.tabs, .type-controls, #processing-info, #copy) { display: none; }
 body.reference-only #paper-bar { flex: 1; }
 body.reference-only #paper-select { width: 100%; }
-@media (max-width: 385px) {
+@media (min-width: 304px) {
+  body:not(.reference-only) #paper-bar { gap: 4px; }
+  body:not(.reference-only) #paper-select { width: clamp(71px, 21vw, 92px); }
+}
+@media (max-width: 303px) {
   #paper-bar { order: 1; flex: 1 0 100%; }
   #paper-select { flex: 1; }
   body:not(:has(#clarify-source:not([hidden]))) #paper-bar:not([hidden]) + .type-controls { border: 0; }

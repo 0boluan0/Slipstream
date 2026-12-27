@@ -144,6 +144,31 @@ test('a stopped inference deadline retires a stuck child even when it never resp
   assert.equal(children[0].stops, 1);
 });
 
+test('an unannounced warning trims the formula worker and a failed read keeps the regular timer', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { run, children, setMemoryPressure } = fixture(t);
+  setMemoryPressure(false, () => 'warning');
+  const first = run(undefined, read);
+  await tick();
+  const [one] = children;
+  t.mock.timers.tick(12000);
+  assert.equal(one.stops, 0);
+  one.reply({ result: new Float32Array() });
+  await first;
+  t.mock.timers.tick(12000);
+  assert.equal(one.stops, 1);
+  setMemoryPressure(false, () => { throw new Error('unavailable'); });
+  const second = run(undefined, read);
+  await tick();
+  const two = children[1];
+  two.reply({ result: new Float32Array() });
+  await second;
+  t.mock.timers.tick(44999);
+  assert.equal(two.stops, 0);
+  t.mock.timers.tick(1);
+  assert.equal(two.stops, 1);
+});
+
 test('release after 45 seconds idle, on memory pressure, or shortly after an active job', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { run, children, setMemoryPressure } = fixture(t);

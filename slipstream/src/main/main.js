@@ -3087,10 +3087,12 @@ app.on('ready', () => {
     try {
       const monitor = require(path.join(process.resourcesPath, 'scripts', 'reading-memory.node'));
       const reader = require('./local-reader/reader');
-      monitor(active => {
-        reader.setMemoryPressure(active);
-        OCRService.setMemoryPressure(active);
-      });
+      const updatePressure = active => {
+        reader.setMemoryPressure(active, monitor.level);
+        OCRService.setMemoryPressure(active, monitor.level);
+      };
+      updatePressure(false);
+      monitor(updatePressure);
     } catch { /* The regular idle timer remains active if notifications are unavailable. */ }
   }
   autoUpdateManager = createAutoUpdateManager({

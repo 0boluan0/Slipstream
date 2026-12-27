@@ -175,6 +175,68 @@ test('memory pressure retires an idle model and never interrupts work on either 
   assert.equal(closed, 3);
 });
 
+test('system pressure without a notification allows a quick follow-up and releases the idle reader', async t => {
+  const { createEngine } = await import('../src/main/local-reader/engine.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let level = 'warning', starts = 0, closed = 0;
+  const engine = createEngine({ start: async () => ({ id: ++starts, close: () => closed++ }) });
+  t.after(engine.close);
+  engine.setMemoryPressure(false, () => level);
+  const read = server => server.id;
+  assert.equal(await engine.use(read), 1);
+  t.mock.timers.tick(9000);
+  assert.equal(await engine.use(read), 1);
+  t.mock.timers.tick(11000);
+  assert.equal(closed, 0);
+  t.mock.timers.tick(1000);
+  assert.equal(closed, 1);
+  level = 'critical';
+  assert.equal(await engine.use(read), 2);
+  t.mock.timers.tick(1000);
+  assert.equal(closed, 2);
+  level = 'normal';
+  assert.equal(await engine.use(read), 3);
+  t.mock.timers.tick(44000);
+  assert.equal(closed, 2);
+  engine.setMemoryPressure(true);
+  assert.equal(closed, 3);
+});
+
+test('a warning after the final token is noticed only while the model is retained idle', async t => {
+  const { createEngine } = await import('../src/main/local-reader/engine.js');
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  let level = 'normal', samples = 0, closed = 0;
+  const engine = createEngine({ start: async () => ({ close: () => closed++ }) });
+  t.after(engine.close);
+  engine.setMemoryPressure(false, () => { samples++; return level; });
+  t.mock.timers.tick(60000);
+  assert.equal(samples, 0);
+  await engine.use(() => 'translation');
+  t.mock.timers.tick(14000);
+  assert.equal(closed, 0);
+  level = 'warning';
+  t.mock.timers.tick(6000);
+  assert.equal(closed, 1);
+  const before = samples;
+  t.mock.timers.tick(60000);
+  assert.equal(samples, before);
+  level = 'normal';
+  await engine.use(() => 'next card');
+  const finish = Promise.withResolvers();
+  const active = engine.use(() => finish.promise);
+  const stopped = samples;
+  t.mock.timers.tick(60000);
+  assert.equal(samples, stopped);
+  assert.equal(closed, 1);
+  finish.resolve('done');
+  await active;
+  engine.close();
+  const after = samples;
+  t.mock.timers.tick(60000);
+  assert.equal(samples, after);
+  assert.equal(closed, 2);
+});
+
 test('a failed start can retry, and quitting aborts a request without waiting for idle', async () => {
   const { createEngine } = await import('../src/main/local-reader/engine.js');
   let tries = 0, closed = 0;

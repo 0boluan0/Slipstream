@@ -23,6 +23,7 @@ const { captureSource, paperForCapture, titleForCapture } = require('./reading-c
 const { createTaskSettlement } = require('./task-cancellation');
 const { selectionRangeForSegments } = require('./reading-selection');
 const { clockReadings } = require('./reading-times');
+const { lookupStage, sizeLookup } = require('./reading-window-size');
 const { resolveCardQuestion } = require('./reading-clarification');
 const { formulaAnswer } = require('./reading-formula-question');
 const { resolveTurn, withReplyOption } = require('./reading-turn');
@@ -425,33 +426,14 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   }
   function update(pin, patch) {
     if (!alive(pin)) return;
-    const hadLookup = Boolean(pin.view.lookup || pin.view.lookupNotice);
-    const wasClarification = pin.view.lookup?.kind === 'clarification';
+    const previousStage = lookupStage(pin.view);
     if (Object.hasOwn(patch, 'sourceText') && patch.sourceText !== pin.view.sourceText) {
       if (!Object.hasOwn(patch, 'formulaUncertainStarts')) pin.view.formulaUncertainStarts = [];
       if (!Object.hasOwn(patch, 'formulaRegions')) pin.view.formulaRegions = [];
     }
     Object.assign(pin.view, patch);
     if (pin.comparison && (!pin.view.lookup || !comparison.current(pin, generation))) pin.comparison = null;
-    const hasLookup = Boolean(pin.view.lookup || pin.view.lookupNotice);
-    const clarification = pin.view.lookup?.kind === 'clarification';
-    const expandForTerm = hadLookup && hasLookup && wasClarification && !clarification;
-    if ((hadLookup !== hasLookup || expandForTerm) && !pin.manuallyResized && !pin.view.collapsed && !pin.view.referenceOnly) {
-      const bounds = pin.window.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
-      const compact = pin.compactLookupBounds;
-      // Even a one-line translation needs room for a question, the first
-      // few lines of an answer and the follow-up composer together.
-      const target = clarification ? Math.min(680, Math.max(496, bounds.height + 235)) : 680;
-      const height = Math.min(area.height, hasLookup ? Math.max(bounds.height, target) : compact?.height || bounds.height);
-      const proposedY = !hasLookup && bounds.y === pin.lookupExpandedY ? compact?.y ?? bounds.y : bounds.y;
-      const y = Math.max(area.y, Math.min(proposedY, area.y + area.height - height));
-      if (hasLookup) {
-        if (!hadLookup || pin.lookupExpandedY !== bounds.y) pin.compactLookupBounds = { ...bounds, height: compact?.height || bounds.height };
-        pin.lookupExpandedY = y;
-      }
-      if (height !== bounds.height || y !== bounds.y) pin.window.setBounds({ ...bounds, height, y });
-      if (!hasLookup) pin.compactLookupBounds = null;
-    }
+    sizeLookup(pin, previousStage, screen);
     const longerNotes = patch.handwritingDraft && pin.view.handwriting === 'note'
       && (pin.view.sourceText.length > 85 || pin.view.sourceText.split('\n').length > 2);
     if (patch.phase === 'review' && (patch.formulaStatus === 'local' || longerNotes)
@@ -1216,7 +1198,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         onPreview: early => { if (active()) update(pin, { lookupPreview: early.lookup }); } });
       if (!active()) return;
       // Keep the completed result's type tied to this request, including legacy processor replies.
-      const lookup = clarify ? { ...target, meaning: result.lookup.meaning, sourceQuote: segment.source }
+      const lookup = clarify ? { ...target, meaning: result.lookup.meaning, sourceQuote: segment.source,
+        ...(result.lookup.conditionFact && { conditionFact: result.lookup.conditionFact }) }
         : { ...result.lookup, ...target, selectionRange, kind: configuration.settings.activeBackend === 'free_translate' ? 'translation' : 'concept' };
       if (!question) pin.lookupCache.set(key, lookup);
       if (pin.lookupCache.size > 30) pin.lookupCache.delete(pin.lookupCache.keys().next().value);

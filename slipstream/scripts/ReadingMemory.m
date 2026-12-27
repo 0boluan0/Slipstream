@@ -1,6 +1,7 @@
 // macOS reports system pressure, never application contents or process lists.
 // Both the dispatch source and its cleanup run on Electron's main thread.
 #import <Foundation/Foundation.h>
+#include <sys/sysctl.h>
 #define NAPI_VERSION 8
 #include <node_api.h>
 
@@ -65,9 +66,29 @@ static napi_value monitor(napi_env env, napi_callback_info info) {
   return result;
 }
 
+// XNU converts this read-only value to a dispatch level. Availability is
+// optional. Keep the notification path on systems without this query.
+static napi_value level(napi_env env, napi_callback_info info) {
+  uint32_t mask = 0;
+  size_t size = sizeof(mask);
+  napi_value result;
+  if (sysctlbyname("kern.memorystatus_vm_pressure_level", &mask, &size, NULL, 0) == 0
+      && size == sizeof(mask)) {
+    const char *name = mask & DISPATCH_MEMORYPRESSURE_CRITICAL ? "critical" :
+        mask & DISPATCH_MEMORYPRESSURE_WARN ? "warning" : "normal";
+    if (napi_create_string_utf8(env, name, NAPI_AUTO_LENGTH, &result) == napi_ok) return result;
+  }
+  napi_get_undefined(env, &result);
+  return result;
+}
+
 static napi_value init(napi_env env, napi_value exports) {
   napi_value registration;
   napi_create_function(env, "monitor", NAPI_AUTO_LENGTH, monitor, NULL, &registration);
+  napi_value sample;
+  if (napi_create_function(env, "level", NAPI_AUTO_LENGTH, level, NULL, &sample) == napi_ok) {
+    napi_set_named_property(env, registration, "level", sample);
+  }
   return registration;
 }
 

@@ -290,6 +290,46 @@ async function checkImageRecovery() {
   assert(images[2].toBitmap().equals(fixture.crop(region).toBitmap()));
   console.log('Card image recovery passed: immutable pixels, destination, cancellation, scope and independent windows.');
 }
+async function checkConditionAnswer() {
+  const { createReadingProcessor } = require('../src/main/reading-service');
+  const text = 'A machine runs only if the cover is closed.';
+  const question = '盖子合上就一定会运行吗？';
+  let calls = 0;
+  const processQuestion = createReadingProcessor(async (...args) => {
+    assert.equal(args[9].task, 'condition');
+    calls++;
+    return JSON.stringify({ first: '机器在运转', second: '盖子合上了' });
+  });
+  pins = createReadingPins({ BrowserWindow: HiddenWindow, ipcMain, screen, getMainWindow: () => null,
+    getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' }),
+    processReadingText: async request => request.kind === 'translate'
+      ? { translation: '只有盖子合上，机器才运转。', terms: [] } : processQuestion(request) });
+  assert(pins.openText(text).success);
+  const card = cards()[0], run = code => js(card, code);
+  const click = selector => run(`document.querySelector('${selector}').click()`);
+  await until(async () => (await state(card)).phase === 'done' && card.getBounds().height < 480, 'short rule');
+  await click('.ask-paragraph');
+  await until(async () => (await state(card)).lookupStatus === 'composing', 'ask about a condition');
+  await run(`document.getElementById('clarify-question').value=${JSON.stringify(question)}; document.getElementById('clarify-form').requestSubmit()`);
+  await until(async () => (await state(card)).lookupStatus === 'done', 'condition ready');
+  assert.equal((await state(card)).lookup.conditionFact, 'translated');
+  assert(await run('document.getElementById("check-direction").hidden'), 'omit the repeated direction warning');
+  assert.match(await run('document.getElementById("lookup-meaning").innerText'), /只知道「盖子合上了」还不够/u);
+  await click('#clarify-compare');
+  assert.equal(await run('document.getElementById("clarify-source").innerText'), text);
+  assert.equal(await run('document.getElementById("clarify-source").dataset.assume'), 'left');
+  await click('#lookup-body .condition-check button:last-child');
+  assert.equal(await run('document.getElementById("clarify-source").dataset.assume'), 'right');
+  await click('#clarify-compare');
+  assert(await run('document.getElementById("clarify-source").hidden'));
+  await click('#lookup-close');
+  await until(async () => !(await state(card)).lookup, 'return to translation');
+  assert.equal(calls, 1);
+  await click('#close');
+  await until(() => card.isDestroyed(), 'close short rule');
+  console.log('Condition answer, exact source and reverse implication use just one request.');
+}
+
 async function checkDirectQuestions() {
   const rangeSource = 'Each parcel must weigh less than nine pounds.';
   const rangeTranslation = '每个包裹重量不得超过九磅。';
@@ -339,14 +379,25 @@ async function checkDirectQuestions() {
   })()`);
   assert.deepEqual(brief, { readsFirst: true, usable: true, compact: true, sharesRow: true },
     'a short translation and its actions should fit under a single row of reading tools');
+  const compactHeight = card.getBounds().height;
   await click('.ask-paragraph');
   await ready('composing');
   await until(() => run('document.activeElement.id === "clarify-question"'), 'keyboard focus');
+  const writingHeight = card.getBounds().height;
+  assert(writingHeight > compactHeight && writingHeight - compactHeight <= 150,
+    'make room for the input without covering the space for a full answer');
+  assert(await run(`(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const input = box('#clarify-form'), controls = box('.segment-tools');
+    return input.bottom <= box('footer').top && controls.bottom <= box('#lookup-panel').top + 1
+      && input.top - controls.bottom < 90;
+  })()`), 'the paragraph and input must be adjacent and visible before sending');
   await click('#clarify-compare');
   assert.equal(await run('document.getElementById("clarify-source").innerText'), excerpt);
   assert.equal(requests.length, 0, 'composing and comparing must not call a model');
   await ask(first);
   await ready('done');
+  assert(card.getBounds().height > writingHeight, 'expand after submission');
   assert.equal(requests.length, 1);
   assert.equal(requests[0].question, first);
   assert.equal(requests[0].previous, undefined);
@@ -371,6 +422,12 @@ async function checkDirectQuestions() {
   assert.deepEqual(requests[2].previous, requests[1].previous);
   card.setContentSize(304, 482);
   await until(() => run('innerWidth <= 314'), 'narrow card');
+  assert(await run(`(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const paper = box('#paper-select'), tab = box('#tab-translation'), size = box('#larger');
+    return [paper, size].every(r => r.width > 0 && r.top < tab.bottom && r.bottom > tab.top)
+      && document.documentElement.scrollWidth <= innerWidth;
+  })()`), 'a narrow text card keeps reading controls together');
   await fit();
   await click('#previous-turn summary');
   assert.match(await run('document.getElementById("previous-turn").innerText'), /第一间几点开？/);
@@ -784,6 +841,8 @@ app.whenReady().then(async () => {
   console.log('Card recovery passed: in-flight and completed work, selection, no duplicate request, bounded restart, explicit close.');
   pins.dispose();
   await checkDirectQuestions();
+  pins.dispose();
+  await checkConditionAnswer();
   pins.dispose();
   await checkStopAndReselect();
   await checkFormulaRecovery();

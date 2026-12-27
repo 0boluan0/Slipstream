@@ -2,6 +2,7 @@
 
 const path = require('node:path');
 const { formulaMessage } = require('./formula-errors');
+const { modelMemory } = require('./model-memory');
 
 const cancelled = () => Object.assign(new Error('Formula OCR cancelled'), { isCancellation: true });
 const unavailable = () => new Error('formula-worker-failed');
@@ -92,12 +93,8 @@ function launch(modelDir, fork, onExit, onStalled) {
 // A queued cancellation must release the image without touching the active job.
 function createFormulaRuntime(modelDir, { fork = (...args) => require('electron').utilityProcess.fork(...args) } = {}) {
   const waiting = new Set();
-  let worker, current, idle, pressure = false;
-
-  function setMemoryPressure(active) {
-    pressure = active;
-    if (active && !current) worker?.stop();
-  }
+  let worker, current;
+  const memory = modelMemory(() => { if (!current) worker?.stop(); });
 
   // Lifetime callbacks belong to the runtime, not the first image that
   // happened to start it. Never retain a completed screenshot on the worker.
@@ -117,15 +114,12 @@ function createFormulaRuntime(modelDir, { fork = (...args) => require('electron'
 
   async function drain() {
     if (current) return;
-    clearTimeout(idle);
+    memory.cancel();
     if (worker?.stalled) return onStalled();
     if (worker?.closing) return; // exit notification resumes the queue
     const job = waiting.values().next().value;
     if (!job) {
-      if (worker) {
-        idle = setTimeout(() => worker?.stop(), pressure ? 1000 : 45000);
-        idle.unref?.();
-      }
+      if (worker) memory.idle();
       return;
     }
     current = job;
@@ -170,12 +164,12 @@ function createFormulaRuntime(modelDir, { fork = (...args) => require('electron'
   }
 
   function cleanup() {
-    clearTimeout(idle);
+    memory.cancel();
     for (const job of waiting) job.cancel();
     current?.cancel();
     return worker?.stop() ?? Promise.resolve();
   }
-  return { run, setMemoryPressure, cleanup };
+  return { run, setMemoryPressure: memory.setMemoryPressure, cleanup };
 }
 
 module.exports = { createFormulaRuntime };

@@ -374,10 +374,10 @@ function renderSegments(segments, { waitingForText, compareFormula }) {
     if (node.check) node.check.panel.hidden = segment.status !== 'done';
     node.tools.hidden = node.number.hidden && node.toggle.hidden && node.clarify.hidden && node.correct.hidden;
     const noRecommendedTerms = segment.status === 'done' && segment.termsStatus === 'ready' && !segment.terms?.length;
-    const closed = node.direction ? '看原文' : node.sentenceNote ? '看原文和句式' : noRecommendedTerms ? '展开原文选词查询' : '看原文';
-    node.toggle.textContent = node.source.hidden ? closed : '收起原文';
-    node.toggle.setAttribute('aria-label', node.source.hidden && !noRecommendedTerms && !node.sentenceNote
-      ? `查看第 ${segment.id + 1} 段英文原文` : `${node.toggle.textContent}，第 ${segment.id + 1} 段`);
+    node.toggle.textContent = node.source.hidden ? '看原文' : '收起原文';
+    node.toggle.title = !node.source.hidden ? '收起原文'
+      : node.sentenceNote ? '看原文和句式' : noRecommendedTerms ? '看原文，划选英文查词' : '看原文';
+    node.toggle.setAttribute('aria-label', `${node.toggle.title}，第 ${segment.id + 1} 段`);
     node.toggle.setAttribute('aria-expanded', String(!node.source.hidden));
     const value = segment.status === 'done' ? segment.translation
       : segment.status === 'error' ? segment.error
@@ -729,7 +729,9 @@ function render(next) {
     && ['loading', 'done'].includes(state.lookupStatus);
   window.readingCaseView?.showEvidence(showCheck ? segmentNodes.get(lookup.segmentId)?.check : null, Boolean(state.image), showCheck ? lookup.question : null);
   const directed = showCheck && !state.image && segmentNodes.get(lookup.segmentId)?.condition;
-  window.readingConditions.show(directed);
+  // A checked answer already spells out the implication. The existing
+  // source button opens the same two-way comparison with one click.
+  window.readingConditions.show(lookup?.conditionFact ? null : directed);
   if (!lookup && !byId('clarify-source').hidden) compareClarification(false);
   byId('lookup-back').hidden = !state.canReturnToComparison;
   if (lookup || state.lookupNotice) {
@@ -754,6 +756,8 @@ function render(next) {
     byId('lookup-title').textContent = composing ? scope
       : fragment ? '原式片段 · 回答不完整'
       : clarification && lookup.formulaFact ? '本机核对' + (basis || ' · 依据原式')
+      : clarification && lookup.conditionFact === 'translated' ? '条件核对 · AI 翻译分句'
+      : clarification && lookup.conditionFact === 'original' ? '条件核对 · 依据英文'
       : directed ? 'AI 回答 · 条件可能读反'
       : clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解') + basis
       : lookup?.reference ? '本文定义 · 本地速查' : lookup?.localCard ? '已存卡片 · 本地解释'
@@ -963,12 +967,17 @@ byId('review-cancel').onclick = async () => {
 };
 byId('lookup-close').onclick = dismissLookup;
 byId('lookup-back').onclick = returnToComparison;
-byId('clarify-compare').onclick = () => compareClarification(byId('clarify-source').hidden);
-byId('check-direction').onclick = () => {
+function showConditionSource() {
   const node = segmentNodes.get(state.lookup?.segmentId);
   compareClarification(true, (node?.condition?.open && node.source.dataset.assume) || 'left');
   byId('lookup-body').querySelector('.condition-check summary')?.focus();
+}
+byId('clarify-compare').onclick = () => {
+  const open = byId('clarify-source').hidden;
+  if (open && state.lookup?.conditionFact) showConditionSource();
+  else compareClarification(open);
 };
+byId('check-direction').onclick = showConditionSource;
 byId('save-term').onclick = () => act(state?.saveStatus === 'saved' ? 'library' : 'save-term');
 byId('library').onclick = () => act('library');
 byId('pending-library').onclick = byId('library').onclick;
