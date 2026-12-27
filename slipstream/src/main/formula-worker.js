@@ -5,6 +5,7 @@
 const path = require('node:path');
 const { readFile } = require('node:fs/promises');
 const { verifyFiles } = require('./model-files');
+const engine = require('./formula-engine');
 const { formulaFailure } = require('./formula-errors');
 const { files } = require('./local-formula-models.json');
 const { recognizeCrop, tokenDecoder } = require('./formula-decoder');
@@ -27,7 +28,7 @@ async function detect({ width, height, data }) {
   const side = detectorSide;
   if (!model.detector) {
     await verify(['detector.onnx']);
-    model.ort = require('onnxruntime-node');
+    model.ort = engine.load();
     // Do not keep a high-water arena for a large detector run.
     model.detector = await model.ort.InferenceSession.create(path.join(dir, 'detector.onnx'),
       { ...options, enableCpuMemArena: false, enableMemPattern: false });
@@ -45,7 +46,7 @@ async function crop(bitmap, deadline) {
   // A screenshot containing only prose never needs the recognizer.
   if (!model.decode) {
     await verify(['encoder.onnx', 'decoder.onnx', 'tokenizer.json']);
-    model.ort ??= require('onnxruntime-node');
+    model.ort ??= engine.load();
     model.encoder = await model.ort.InferenceSession.create(path.join(dir, 'encoder.onnx'), options);
     model.decoder = await model.ort.InferenceSession.create(path.join(dir, 'decoder.onnx'), options);
     model.decode = tokenDecoder(JSON.parse(await readFile(path.join(dir, 'tokenizer.json'), 'utf8')));

@@ -12,7 +12,7 @@
 
 - [PP-DocLayoutV3 ONNX](https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_onnx) 检测行内与独立公式，Apache 2.0；[Pix2Text MFR 1.5](https://huggingface.co/breezedeus/pix2text-mfr-1.5) 将公式图像转为 LaTeX，MIT。仅使用这两个专用组件。
 - Apple Vision 负责正文。合并以原图文字位置为依据；公式遮罩后的 OCR 仅补充与公式共用边框的正文，避免重复行。公式边缘留白、窄截图比例、相邻标点分别处理。
-- ONNX Runtime 1.18.0 同时附带 arm64、x64 原生库，二进制最低系统版本满足应用 macOS 12 的要求。采用 CPU 推理；不依赖用户另装的推理环境。
+- Apple 芯片 Mac 在 macOS 14 及以上使用 [ONNX Runtime 1.31.1](https://github.com/microsoft/onnxruntime/releases/tag/v1.31.1)。Intel Mac 和较早的系统沿用 1.18.0，系统最低要求仍为 macOS 12。均使用 CPU 推理，安装包只带对应平台和架构的二进制，无需另装运行环境。
 - 四个模型文件的固定下载地址与 SHA-256 在 `slipstream/src/main/local-formula-models.json`。开发下载、打包及运行时均校验；许可证随安装包放入 `Contents/Resources/licenses/`。
 - 模型按需加载，截图串行处理，空闲两分钟释放；每次公式识别限时 25 秒，并响应取消。暂存图像放在私有 OCR 目录，完成后删除。组件失败不会静默标记为识别成功。
 

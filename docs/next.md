@@ -29,6 +29,10 @@
 
 从首页点截图，松开鼠标后新卡接手图片识别。想再查一处，按 ⌘ 1 回首页，打字时不用等上一张读完。按 Esc 取消框选，回到发起时的首页或阅读卡片。在其他应用里按截图快捷键，新卡不会主动请求键盘焦点。
 
+### 截图里的印刷公式
+
+在搭载 Apple 芯片、运行 macOS 14 或更高版本的 Mac 上，使用本机公式识别时会自动选用更快的运行库。照常框选几行，保留辨认公式所需的上下文即可。读手写稿时请选择「手写公式」或「手写图文」，对照原稿检查上下标和正负号。
+
 ### 展开和收起词义
 
 刚查了一个词，还想知道它常用在哪些地方，可以点「讲解词义」。再点一次就收起。短解释放在词义下面，长解释可以滚动查看。如果你自己调整过卡片大小，卡片会保留这个尺寸。与当前单词无关的待选定义仍在底栏的「本文速查」里。
@@ -299,7 +303,7 @@
 在 Apple 芯片 Mac 安装 Xcode 命令行工具和带有 `include/node/node_api.h` 的 Node.js 22.12 或更高的 22.x 版本。构建本机应用请使用 Git 检出，构建脚本要核对提交与工作区。源码压缩包适合阅读、比对和开发。
 
 ```sh
-git clone --branch v1.5.0-preview.36 --depth 1 https://github.com/0boluan0/Slipstream.git
+git clone --branch v1.5.0-preview.37 --depth 1 https://github.com/0boluan0/Slipstream.git
 cd Slipstream/slipstream
 npm ci
 npm run setup:formula-models

@@ -1,6 +1,6 @@
 {
   "name": "slipstream",
-  "version": "1.5.0-preview.36",
+  "version": "1.5.0-preview.37",
   "description": "A macOS and Windows companion for local lookups during professional reading.",
   "author": "Slipstream",
   "license": "MIT",
@@ -221,8 +221,13 @@
       "README.md",
       "preload.js",
       "package.json",
+      "!node_modules/onnxruntime-node/bin/napi-v3/!(${platform})/**/*",
+      "!node_modules/onnxruntime-node/bin/napi-v3/*/!(${arch})/**/*",
       "!**/* +([0-9]).+([^.])",
       "!**/* +([0-9]){,/**/*}"
+    ],
+    "asarUnpack": [
+      "node_modules/onnxruntime-apple/bin/**"
     ],
     "extraResources": [
       {
@@ -247,6 +252,27 @@
       }
     ],
     "mac": {
+      "files": [
+        {
+          "from": "node_modules/onnxruntime-apple",
+          "to": "node_modules/onnxruntime-apple",
+          "filter": [
+            "package.json",
+            "dist/*.js",
+            "bin/napi-v6/darwin/${arch}/onnxruntime_binding.node",
+            "bin/napi-v6/darwin/${arch}/libonnxruntime.1.dylib"
+          ]
+        },
+        {
+          "from": "node_modules/onnxruntime-apple/node_modules/onnxruntime-common",
+          "to": "node_modules/onnxruntime-apple/node_modules/onnxruntime-common",
+          "filter": [
+            "package.json",
+            "dist/cjs/**/*.js",
+            "dist/cjs/package.json"
+          ]
+        }
+      ],
       "target": [
         "dmg",
         "zip"
@@ -300,6 +326,7 @@
     "eslint-plugin-react": "^7.33.0",
     "eslint-plugin-react-hooks": "^4.6.0",
     "js-yaml": "4.3.2",
+    "onnxruntime-apple": "npm:onnxruntime-node@1.31.1",
     "prettier": "^3.1.0",
     "vite": "^8.4.6"
   }

@@ -9,6 +9,8 @@ const { sourceIdentity, writeManifest } = require('./paired-release');
 function windowsConfig(identity) {
   return {
     ...pkg.build,
+    // electron-builder expands platform on the build host, including Mac cross-builds.
+    files: pkg.build.files.map(rule => rule.replaceAll('${platform}', 'win32')),
     appId: 'com.slipstream.windows-preview',
     productName: 'Slipstream Windows Preview',
     directories: { output: 'release/windows-preview' },

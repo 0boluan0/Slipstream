@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { extractFile } = require('@electron/asar');
 const { verifyModels } = require('./check-formula-models');
+const { verifyFormulaBundle } = require('./check-formula-bundle');
 
 const { createOcrEnvironment } = require('../src/main/ocr-environment');
 const {
@@ -138,7 +139,8 @@ function inspectArchive(arch, outputDir, runtimeRoot) {
   }
   const resourcesPath = path.join(appPath, 'Contents', 'Resources');
   verifyModels(path.join(resourcesPath, 'formula-models'));
-  for (const file of ['NOTICE.md', 'PP-DocLayoutV3-Apache-2.0.txt', 'Pix2Text-MIT.txt', 'ONNX-Runtime-MIT.txt']) {
+  for (const file of ['NOTICE.md', 'PP-DocLayoutV3-Apache-2.0.txt', 'Pix2Text-MIT.txt', 'ONNX-Runtime-MIT.txt',
+    'ONNX-Runtime-ThirdPartyNotices.txt', 'ONNX-Runtime-1.31.1-ThirdPartyNotices.txt']) {
     if (!fs.statSync(path.join(resourcesPath, 'licenses', file)).size) throw new Error(`Missing license notice: ${file}`);
   }
   const ortDirectory = path.join(resourcesPath, 'app.asar.unpacked', 'node_modules', 'onnxruntime-node', 'bin', 'napi-v3', 'darwin', arch);
@@ -167,6 +169,7 @@ function inspectArchive(arch, outputDir, runtimeRoot) {
 
   const asarList = execFileSync(path.join(__dirname, '..', 'node_modules', '.bin', 'asar'), ['list', asarPath], { encoding: 'utf8' });
   const asarEntries = asarList.split('\n').filter(Boolean);
+  verifyFormulaBundle(asarPath, arch, asarEntries);
   const asarEntrySet = new Set(asarEntries);
   const conflictCopies = findFileProviderConflictCopiesInEntries(asarEntries);
   if (conflictCopies.length) {

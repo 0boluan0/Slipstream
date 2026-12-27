@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { extractFile } = require('@electron/asar');
+const { verifyFormulaBundle } = require('./check-formula-bundle');
 const { assertCleanPackagingInputs } = require('./build-macos');
 const { sourceIdentity, writeManifest } = require('./paired-release');
 const { runAppleTool } = require('./apple-tool-retry');
@@ -81,6 +82,7 @@ function build() {
     const app = path.join(contents, name);
     fs.renameSync(path.join(stage, 'mac-arm64', name), app);
     const metadata = checkBundle(app, source.sourceRevision);
+    verifyFormulaBundle(path.join(app, 'Contents/Resources/app.asar'), 'arm64');
     assert.equal(metadata.slipstreamMacSelection, true);
     assert.equal(metadata.slipstreamMemoryPressure, true);
     assert.equal(metadata.slipstreamDocumentAvailability, true);
