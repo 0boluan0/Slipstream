@@ -282,8 +282,8 @@ function screenCapture(t, choose, options) {
   const file = join(directory, 'one-selection.png');
   const capture = setup(t, {
     requestCapturePermission: async () => ({ granted: true }),
-    captureRegion: async (_, { onMode }) => {
-      choose(onMode);
+    captureRegion: async (_, { onMode, defaultMode }) => {
+      choose(onMode, defaultMode);
       writeFileSync(file, Buffer.from(input.image.split(',')[1], 'base64'));
       return file;
     },
@@ -291,6 +291,41 @@ function screenCapture(t, choose, options) {
   });
   return { ...capture, file };
 }
+
+test('the home screen can preselect one handwriting mode and still respects the final selection', async t => {
+  const picked = [];
+  let override;
+  const { manager, photos, translations } = screenCapture(t, (choose, initial) => {
+    picked.push(initial);
+    choose(override || initial || 'regular');
+  });
+  assert((await manager.capture({ handwriting: 'formula' })).pinned);
+  assert.equal(photos[0].mode, 'formula');
+  manager.clear();
+  override = 'note';
+  assert((await manager.capture({ handwriting: 'formula' })).pinned);
+  assert.equal(photos[1].mode, 'note');
+  assert.equal(translations.length, 0);
+  manager.clear();
+  override = undefined;
+  assert((await manager.capture()).pinned);
+  assert.deepEqual(picked, ['formula', 'formula', undefined]);
+  assert.equal(photos.length, 2);
+  assert.equal(translations.length, 1);
+});
+
+test('a stale home choice cannot capture pixels if handwriting is no longer available', async t => {
+  const calls = [];
+  const { manager, settings, photos, translations } = screenCapture(t, () => calls.push('crop'), {
+    requestCapturePermission: async () => { calls.push('prompt'); return { granted: true }; },
+  });
+  settings.activeBackend = 'custom';
+  for (const handwriting of ['note', 'formula', 'invalid', null, {}]) {
+    assert((await manager.capture({ handwriting })).cancelled);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(photos.length + translations.length, 0);
+});
 
 test('a one-shot handwriting selection goes straight to review and the next crop uses the regular reader', async t => {
   let mode = 'formula';

@@ -288,6 +288,12 @@ const VERIFICATION_CANCELLED_NOTICE = '你已停止官方来源查找；当前�
 const VERIFICATION_CANCEL_FAILED_NOTICE = '暂时无法停止官方来源查找；任务仍在继续，你可以隐藏窗口后等待完成。';
 const VERIFICATION_COMPLETED_DURING_CANCEL_NOTICE = '官方来源查找在停止请求生效前已经完成；结果已更新。';
 const SCREENSHOT_FAILURE_MESSAGE = USER_ERROR_MESSAGES['screenshot-failed'];
+const CARD_CAPTURE = [
+  { mode: 'regular', failure: 'card-capture-failed', retry: '重新截图' },
+  { mode: 'formula', failure: 'formula-capture-failed', retry: '重新框选手写公式' },
+  { mode: 'note', failure: 'note-capture-failed', retry: '重新框选手写图文' },
+];
+const cardCapture = mode => CARD_CAPTURE.find(option => option.mode === mode);
 const EDITED_SOURCE_MANUAL_SUBMIT_WARNING = '你已修改原文。修改后的文字没有自动发送；请点击下方的生成按钮或按 Command+Enter 处理。';
 
 function userErrorMessage(response, fallback) {
@@ -397,6 +403,7 @@ export default function FloatingPanel({
   const [localClipboardNotice, setLocalClipboardNotice] = useState({ status: 'idle' });
   const [error, setError] = useState(null);
   const [captureErrorCode, setCaptureErrorCode] = useState(null);
+  const retryCapture = CARD_CAPTURE.find(option => option.failure === captureErrorCode);
   const [processingErrorCode, setProcessingErrorCode] = useState(null);
   const [status, setStatus] = useState(STATUS.IDLE);
   const [processingPhase, setProcessingPhase] = useState(PROCESSING_PHASE.ANALYSIS);
@@ -475,6 +482,19 @@ export default function FloatingPanel({
   const runProcessingRef = useRef(null);
   const triggerProcessingRef = useRef(null);
   const textareaRef = useRef(null);
+  const readingBookmark = useRef(null);
+  // Opening the independent selector unmounts the editor. Keep its caret
+  // and viewport only for this draft, without writing any text to storage.
+  useLayoutEffect(() => {
+    if (!readingBookmark.current || status === STATUS.PROCESSING) return;
+    const owned = readingBookmark.current;
+    readingBookmark.current = null;
+    const input = textareaRef.current;
+    if (input?.value !== owned.text) return;
+    input.setSelectionRange(owned.start, owned.end, owned.direction);
+    input.scrollTop = owned.top;
+    input.scrollLeft = owned.left;
+  }, [status]);
   const ocrReviewHeadingRef = useRef(null);
   const processingContextRef = useRef(null);
   const ordinaryErrorFocusHandledRef = useRef(false);
@@ -2254,8 +2274,15 @@ export default function FloatingPanel({
     }
   }, [inputText, isConfirmingOcrReview, ocrReview, processingConfigGenerationRef, processingConfigRevision, processingConfigSignature, settings, sourceMeta.originalLength, sourceMeta.truncated, triggerProcessing]);
 
-  const performScreenshotCapture = useCallback(async () => {
+  const performScreenshotCapture = useCallback(async (mode) => {
     if (screenshotRunRef.current.inFlight) return;
+    const input = textareaRef.current;
+    if (mode && input?.value) {
+      readingBookmark.current = {
+        text: input.value, start: input.selectionStart, end: input.selectionEnd,
+        direction: input.selectionDirection, top: input.scrollTop, left: input.scrollLeft,
+      };
+    }
     revokeDelayedCaptureDispatch({ sourceReplaced: true });
     setPendingScreenshotRequest(null);
     discardClearedSession();
@@ -2284,7 +2311,9 @@ export default function FloatingPanel({
         frame = window.requestAnimationFrame(() => { frame = window.requestAnimationFrame(finish); });
       });
       if (screenshotRunRef.current.token !== token || processingCancelRunRef.current.pending) return;
-      const screenshot = await invoke(IPC_CHANNELS.SCREENSHOT_CAPTURE);
+      const screenshot = mode
+        ? await invoke(IPC_CHANNELS.SCREENSHOT_CAPTURE, mode)
+        : await invoke(IPC_CHANNELS.SCREENSHOT_CAPTURE);
       if (screenshotRunRef.current.token !== token) return;
       if (screenshot?.pinned) {
         settleFailedScreenshotCancellation(token);
@@ -2351,7 +2380,8 @@ export default function FloatingPanel({
         settleFailedScreenshotCancellation(token);
         const message = userErrorMessage(screenshot, SCREENSHOT_FAILURE_MESSAGE);
         if (!restoreLastGood(message, screenshot?.errorCode || null)) {
-          setCaptureErrorCode(screenshot?.errorCode || null);
+          setCaptureErrorCode(screenshot?.errorCode === 'screenshot-permission-denied'
+            ? screenshot.errorCode : cardCapture(mode)?.failure || screenshot?.errorCode || null);
           setProcessingErrorCode(null);
           setError(message);
           setStatus(STATUS.ERROR);
@@ -2362,7 +2392,7 @@ export default function FloatingPanel({
       if (screenshotRunRef.current.token !== token) return;
       settleFailedScreenshotCancellation(token);
       if (!restoreLastGood(SCREENSHOT_FAILURE_MESSAGE)) {
-        setCaptureErrorCode(null);
+        setCaptureErrorCode(cardCapture(mode)?.failure || null);
         setProcessingErrorCode(null);
         setError(SCREENSHOT_FAILURE_MESSAGE);
         setStatus(STATUS.ERROR);
@@ -2375,7 +2405,10 @@ export default function FloatingPanel({
     }
   }, [discardClearedSession, invoke, restoreLastGood, revokeDelayedCaptureDispatch, setWindowMode, settleFailedScreenshotCancellation, triggerProcessing]);
 
-  const handleScreenshot = useCallback(() => {
+  const handleScreenshot = useCallback((choice) => {
+    // Direct home actions request a separate reading card. Older controls
+    // and dispatched shortcuts can also call this handler without a mode.
+    const mode = cardCapture(choice)?.mode;
     revokeDelayedCaptureDispatch();
     if (screenshotRunRef.current.inFlight) {
       setClipboardQueueAnnouncement('截图框选已经在进行；没有启动第二次截图。');
@@ -2385,6 +2418,7 @@ export default function FloatingPanel({
       setPendingScreenshotRequest((current) => ({
         status: current?.status === 'stopping' ? 'stopping' : 'waiting',
         reason: setupIncomplete ? 'setup' : 'settings',
+        mode: current?.status === 'stopping' ? current.mode : mode ?? current?.mode,
         receivedCount: Math.min(99, Number(current?.receivedCount || 0) + 1),
         replyDraftProtected: replyDialogOpenRef.current
           || current?.replyDraftProtected === true,
@@ -2399,6 +2433,7 @@ export default function FloatingPanel({
     const captureIsBusy = guard.status === STATUS.PROCESSING || guard.isVerifying;
     const liveForegroundContext = {
       ...(foregroundCaptureContextRef.current || {}),
+      ...(mode ? { hasSourceDraft: false } : {}),
       savedTermsOpen: savedTermsDrawerOpenRef.current,
       hasReplyDraft: replyDialogOpenRef.current,
     };
@@ -2414,6 +2449,7 @@ export default function FloatingPanel({
       setPendingScreenshotRequest((current) => ({
         status: current?.status === 'stopping' ? 'stopping' : 'waiting',
         reason: queueReason,
+        mode: current?.status === 'stopping' ? current.mode : mode ?? current?.mode,
         receivedCount: Math.min(99, Number(current?.receivedCount || 0) + 1),
         replyDraftProtected: replyDialogOpenRef.current
           || current?.replyDraftProtected === true,
@@ -2433,7 +2469,7 @@ export default function FloatingPanel({
       }
       return false;
     }
-    performScreenshotCapture();
+    performScreenshotCapture(mode);
     return true;
   }, [
     announceHiddenCaptureRequest,
@@ -3537,7 +3573,7 @@ export default function FloatingPanel({
     const captureIsBusy = status === STATUS.PROCESSING || isVerifying;
     if (!captureIsBusy) {
       setClipboardQueueAnnouncement('已确认开始截图；当前有效结果会保留到新结果成功生成。');
-      performScreenshotCapture();
+      performScreenshotCapture(pendingScreenshotRequest.mode);
       return true;
     }
     setPendingScreenshotRequest((current) => current ? { ...current, status: 'stopping' } : null);
@@ -3652,7 +3688,7 @@ export default function FloatingPanel({
     ) return undefined;
     const frame = window.requestAnimationFrame(() => {
       setClipboardQueueAnnouncement('当前任务已经安全停止或完成；开始截图框选。');
-      performScreenshotCapture();
+      performScreenshotCapture(pendingScreenshotRequest.mode);
     });
     return () => window.cancelAnimationFrame(frame);
   }, [
@@ -3660,6 +3696,7 @@ export default function FloatingPanel({
     isCancellingVerification,
     isVerifying,
     pendingScreenshotRequest?.status,
+    pendingScreenshotRequest?.mode,
     performScreenshotCapture,
     status,
   ]);
@@ -4217,6 +4254,7 @@ export default function FloatingPanel({
     || isVerifying
     || isCancellingVerification;
   const screenshotQueueStopping = pendingScreenshotRequest?.status === 'stopping';
+  const pendingMode = pendingScreenshotRequest?.mode;
   const screenshotQueueCopy = pendingScreenshotRequest
     ? describePendingScreenshotRequest(pendingScreenshotRequest, {
       busy: clipboardQueueBusy,
@@ -4689,7 +4727,10 @@ export default function FloatingPanel({
         quiet={panelOwnsClipboardResidueRisk}
         screenshot={{
           request: pendingScreenshotRequest,
-          copy: screenshotQueueCopy,
+          copy: pendingMode === 'formula' || pendingMode === 'note' ? {
+            ...screenshotQueueCopy,
+            title: `${pendingMode === 'formula' ? '手写公式' : '手写图文'} · ${screenshotQueueCopy.title}`,
+          } : screenshotQueueCopy,
           stopping: screenshotQueueStopping,
           cancelling: isCancellingProcessing || isCancellingVerification,
           stillBlocking: pendingScreenshotDecisionStillBlocking,
@@ -5070,6 +5111,10 @@ export default function FloatingPanel({
                         </button>
                         <button type="button" onClick={handleScreenshot}>返回后重新截图</button>
                       </>
+                    ) : retryCapture ? (
+                      <button type="button" className="error-card__primary" onClick={() => handleScreenshot(retryCapture.mode)}>
+                        {retryCapture.retry}
+                      </button>
                     ) : (
                       <>
                         {processingRecovery?.priority === 'configure' && (

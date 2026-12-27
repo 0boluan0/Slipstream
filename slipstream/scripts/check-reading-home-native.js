@@ -40,6 +40,8 @@ let library;
 let providerCalls = 0;
 const readerActions = [];
 let screenRequests = 0;
+const initialModes = [];
+let failNextSelection = false;
 let rejectTextHandoff = false;
 let acknowledgeText;
 let rejectSetupTrial = false;
@@ -246,7 +248,15 @@ app.whenReady().then(async () => {
     }
     if (channel === 'reading:library-open') { library.open(); return true; }
     if (channel === 'reading:references-open') return pins.openReferences();
-    if (channel === 'screenshot:capture') { screenRequests += 1; return { success: false, cancelled: true }; }
+    if (channel === 'screenshot:capture') {
+      initialModes.push(value);
+      screenRequests += 1;
+      if (failNextSelection) {
+        failNextSelection = false;
+        return { success: false, error: 'busy' };
+      }
+      return { success: false, cancelled: true };
+    }
     if (channel === 'llm:process') throw new Error('Reading home must open a reading card');
     return { status: 'recorded' };
   });
@@ -449,6 +459,11 @@ app.whenReady().then(async () => {
     assert(privacy.includes('Google') && privacy.includes('MyMemory'), 'name both possible translation services');
   };
   await verifyChoices(false);
+  assert(await js(`(() => {
+    const artwork = document.querySelector('.setup-walkthrough .capture-example');
+    const fills = Array.from(artwork.querySelectorAll('defs [id]'));
+    return fills.length > 0 && fills.every(fill => document.getElementById(fill.id) === fill);
+  })()`), 'the walkthrough renders its own paper and grid even when the reader is mounted');
   if (windowsUi) {
     assert(await js('document.body.textContent.includes("支持图片的服务")'));
   }
@@ -619,6 +634,43 @@ app.whenReady().then(async () => {
   await js('document.querySelector(".reading-capture-primary").focus(); document.activeElement.click()');
   await until(() => screenRequests === 2, 'keyboard capture request');
   await until(() => js('document.activeElement === document.querySelector("textarea")'), 'return typing focus after permission recovery');
+  assert.deepEqual(initialModes, ['regular', 'regular']);
+  assert.equal(await js('document.querySelectorAll(".ink-entries button").length'), 0, 'no handwriting shortcut for an online service');
+  if (!windowsUi) {
+    Object.assign(settings, { activeBackend: 'on_device', activeModel: 'Qwen3-VL-4B-Instruct',
+      hasLocalReader: true, localReaderSupported: true, hasHandwriting: true });
+    shortcutConflict = false;
+    await main.loadFile(entry);
+    await until(() => js('document.querySelectorAll(".ink-entries button").length === 2'), 'handwriting from the home screen');
+    await showHome();
+    const write = text => js(`(() => {
+      const input = document.getElementById('reading-input');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, ${JSON.stringify(text)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await write('The measurements are recorded in order. '.repeat(20));
+    await js("const field = document.getElementById('reading-input'); field.setSelectionRange(395, 409, 'backward'); field.scrollTop = 190");
+    const mark = () => js("((t) => [t.value, t.selectionStart, t.selectionEnd, t.selectionDirection, t.scrollTop])(document.getElementById('reading-input'))");
+    const start = await mark();
+    assert(start[4] > 0, 'the draft scrolls');
+    for (const [i, name] of ['ink-formula', 'ink-note', 'reading-capture-primary'].entries()) {
+      await js(`document.querySelector('.${name}').click()`);
+      await until(async () => screenRequests === i + 3 && await js('document.activeElement.id === "reading-input"'), 'return to draft after ' + name);
+      assert.deepEqual(await mark(), start);
+    }
+    assert.deepEqual(initialModes.slice(2), ['formula', 'note', 'regular']);
+    failNextSelection = true;
+    await js("document.querySelector('.ink-note').click()");
+    await until(() => js('Boolean(document.querySelector(".error-card__actions"))'), 'selection error');
+    const actions = await js('Array.from(document.querySelectorAll(".error-card__actions button"), b => b.innerText.trim())');
+    assert.deepEqual(actions, ['重新框选手写图文'], 'never offer to process the unrelated draft as a retry');
+    await js("document.querySelector('.error-card__actions button').click()");
+    await until(async () => screenRequests === 7 && await js('document.activeElement.id === "reading-input"'), 'card retry settled');
+    assert.deepEqual(initialModes.slice(-2), ['note', 'note']);
+    assert.deepEqual(await mark(), start);
+    await write('');
+    await until(() => lastQuitRisk === false, 'draft cleared');
+  }
   assert.equal(pins.openText('Correlation does not imply causation.').success, true);
   assert.equal(main.isVisible(), false, 'reading hides the home window');
   await until(() => js('document.visibilityState === "hidden"'), 'hidden reading home visibility');

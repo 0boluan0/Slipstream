@@ -38,54 +38,50 @@ export function SettingsIcon({ size }) {
   );
 }
 
-// The diagram uses the sample term. It never enters an actual reading.
+// A small paper diagram shows what gets selected without sending a sample.
 export const CaptureExample = memo(function CaptureExample() {
+  // The setup screen can sit above a mounted, hidden home. SVG paint
+  // servers are document-wide, so each illustration needs its own ids.
+  const paper = React.useId();
+  const grid = React.useId();
   return (
-    <svg className="capture-example" aria-hidden="true" viewBox="0 0 244 177" fill="none">
+    <svg className="capture-example" aria-hidden="true" viewBox="0 0 200 125" fill="none">
       <defs>
-        <linearGradient id="mesh-rule" x1="4" x2="225" y1="60" y2="112" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#84A8FF" stopOpacity="0" />
-          <stop offset=".42" stopColor="#689CFF" />
-          <stop offset=".77" stopColor="#a6efff" />
-          <stop offset="1" stopColor="#b4ceff" />
-        </linearGradient>
-        <linearGradient id="mesh-glass" x1=".2" y1="0" x2=".7" y2="1">
-          <stop stopColor="#95bfff" stopOpacity=".32" />
-          <stop offset="1" stopColor="#457FEB" stopOpacity=".21" />
-        </linearGradient>
-        <pattern id="mesh-grid" width="15" height="15" patternUnits="userSpaceOnUse">
-          <path d="M0 15V0H15" stroke="#bddfff" opacity=".19" strokeWidth=".7" />
+        <pattern id={grid} width="12" height="12" patternUnits="userSpaceOnUse">
+          <path d="M0 12V0H12" stroke="#85a5c9" opacity=".45" strokeWidth=".7" />
         </pattern>
-        <linearGradient id="mesh-mask-gradient">
-          <stop stopColor="white" stopOpacity="0" />
-          <stop offset=".6" stopColor="white" />
+        <linearGradient id={paper} x2="0.8" y2=".9">
+          <stop stopColor="#fffdf5" /><stop offset="1" stopColor="#eef2f9" />
         </linearGradient>
-        <mask id="mesh-mask">
-          <rect x="-50" width="330" height="200" fill="url(#mesh-mask-gradient)" />
-        </mask>
       </defs>
-      <rect x="-50" width="330" height="200" fill="url(#mesh-grid)" mask="url(#mesh-mask)" />
-      <g transform="rotate(-12 160 107)" stroke="url(#mesh-rule)" strokeWidth=".75">
-        {Array.from({ length: 36 }, (_, i) => (
-          <path key={i} d={`M-32 ${111+i*2.7} C53 ${112+i*3},99 ${152-i},149 ${100+i*1.33} S199 ${6+i*6} 277 ${15+i*3}`} />
+      <g stroke="#b0dbff" opacity=".23" strokeWidth=".72">
+        {Array.from({ length: 23 }, (_, i) => (
+          <path key={i} d={`M-84 ${145 + i * 2.1} C-11 ${117 + i},-8 ${95 - i * 1.6},28 ${89 - i * 2} S147 ${35 + i} 202 ${i * 1.6}`} />
         ))}
       </g>
-      <g transform="rotate(-4 145 85)">
-        <path d="M53 23h70m15 0h56M53 31h112m-112 74h29" stroke="#C2DBFF" opacity=".42" strokeWidth="2.2"
-          strokeLinecap="round" strokeDasharray="23 6 41 5 18 7 32 4" />
-        <rect x="48" y="43" width="153" height="47" fill="#152E68" opacity=".83" />
-        <rect className="example-highlight" x="48" y="43" width="153" height="47" fill="url(#mesh-glass)" stroke="#9FDBFF" strokeWidth="1.2" />
-        <text x="124" y="75" textAnchor="middle" fill="white" fontSize="25.5" fontFamily="Georgia, serif">eigenvector</text>
-        <path d="M45 40h6v6h-6zM198 40h6v6h-6zM45 87h6v6h-6zM198 87h6v6h-6z" fill="#eefbff" />
+      <g transform="rotate(-8 125 60)">
+        <rect x="27" y="-31" width="157" height="197" rx="8" fill="#8cafff" opacity=".21" />
+        <rect x="39" y="-25" width="157" height="180" rx="6" fill={`url(#${paper})`} />
+        <rect x="39" y="-25" width="157" height="180" rx="6" fill={`url(#${grid})`} />
+        <g strokeWidth="1.4" strokeLinecap="round">
+          <path d="M66 7v29h108" stroke="#5778a5" />
+          <path d="M66 36 142 3m-10-1 10 1-8 8" stroke="#2860c6" strokeWidth="2" />
+          <path d="M66 36l44-19-7-1m7 1-4 6" stroke="#de765e" strokeWidth="2" />
+          <path d="M57 86h112M57 96h91m12 0h17m-120 9h32m9 0h40m13 0h29m-121 9h73" stroke="#7791b3" strokeDasharray="22 4 18 5 32 5 12 4" />
+        </g>
+        <text x="128" y="31" fontFamily="Georgia, serif" fill="#1b4da4" fontSize="14" fontStyle="italic">Av = λv</text>
+        <path d="M58 52Q111 54 172 51L169 69Q114 72 57 70Z" fill="#ffde75" />
+        <text x="115" y="66" fontFamily="Georgia, serif" textAnchor="middle" fill="#192c51" fontSize="21">eigenvector</text>
+        <rect x="55" y="43" width="121" height="33" rx="2" stroke="#123eae" strokeWidth="1.1" />
+        <path d="M52 40h6v6h-6zM173 40h6v6h-6zM52 73h6v6h-6zM173 73h6v6h-6z" fill="#0f4fd5" />
       </g>
       <g className="example-reply">
-        <rect x="70" y="107" width="119" height="40" rx="12" fill="#08193C" opacity=".3" />
-        <rect x="70" y="102" width="119" height="40" rx="11" fill="#f2f7ff" />
-        <path d="M85 114v9h10m-4 4 4-4-4-4" stroke="#315EC1" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-        <text x="140" y="128" fill="#17316C" textAnchor="middle" fontSize="17" fontWeight="580">特征向量</text>
+        <rect x="31" y="85" width="101" height="31" rx="9" fill="#102751" opacity=".19" />
+        <rect x="30" y="82" width="101" height="31" rx="9" fill="#1349bf" stroke="#88bbff" />
+        <path d="M44 91v8h9m-3 3 3-3-3-3" stroke="white" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        <text x="91" y="103" fontSize="15" fontWeight="560" fill="white" textAnchor="middle">特征向量</text>
       </g>
-      <path className="example-pointer" d="m194 80 34 17-14 3 7 14-8 4-7-14-10 11Z"
-        fill="#101b36" stroke="#fff" strokeWidth="2.2" strokeLinejoin="round" />
+      <path className="example-pointer" d="m160 62 31 15-12 3 7 13-8 4-6-14-10 10Z" fill="#172137" stroke="white" strokeWidth="2" strokeLinejoin="round" />
     </svg>
   );
 });

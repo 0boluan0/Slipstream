@@ -27,7 +27,7 @@ function sizeLookup(pin, from, screen) {
   const limit = Math.ceil(680 * zoom);
   // Always measure from the original card, including after a follow-up.
   const target = to === WRITING ? compact + Math.ceil(110 * zoom)
-    : to === WORD ? Math.max(Math.ceil(460 * zoom), compact + Math.ceil(208 * zoom))
+    : to === WORD ? Math.max(Math.ceil(488 * zoom), compact + Math.ceil(208 * zoom))
     : to === ANSWER ? Math.max(Math.ceil(496 * zoom), compact + Math.ceil(235 * zoom)) : limit;
   const height = Math.min(area.height, to ? Math.max(bounds.height, Math.min(target, limit)) : compact);
   const y = Math.max(area.y, Math.min(top, area.y + area.height - height));

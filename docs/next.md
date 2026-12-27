@@ -20,6 +20,13 @@
 
 快捷键发生冲突时用首页按钮，或在设置里改键。首次直接截图需要 macOS 屏幕录制权限。若系统要求退出重开，请先保存需要留下的内容。截图时带上能说清公式、坐标或符号的几行说明，尽量避开无关信息。
 
+### 从首页开始框选
+
+首页的「截图阅读」可以直接框住英文。若在 Apple 芯片 Mac 上启用了本机图片阅读并装好手写包，下方还有两个入口。读一个算式点「手写公式」，读几行笔记点「手写图文」。松开后，先对着原图看转写草稿，校正后再问。
+
+- 临时想换一种读法，拖框前可以在工具栏切换。下次按截图快捷键仍从常规开始。
+- 输入框里有一段未提交的文字，也可以直接点这三个按钮。按 Esc 放弃框选，或读完后回到首页，草稿会留在原处。
+
 ### 点一个词，读完接着看
 
 在阅读卡片里点「对照」或「看原文」。Mac 按住 ⌥，Windows 按住 Alt，把鼠标移到英文单词上。看到下划线，点一下查这个词。松开按键就能正常划选。读完按 Esc 收起解释。
@@ -264,7 +271,7 @@
 在 Apple 芯片 Mac 安装 Xcode 命令行工具和带有 `include/node/node_api.h` 的 Node.js 22.12 或更高的 22.x 版本。构建本机应用请使用 Git 检出，构建脚本要核对提交与工作区。源码压缩包适合阅读、比对和开发。
 
 ```sh
-git clone --branch v1.5.0-preview.29 --depth 1 https://github.com/0boluan0/Slipstream.git
+git clone --branch v1.5.0-preview.30 --depth 1 https://github.com/0boluan0/Slipstream.git
 cd Slipstream/slipstream
 npm ci
 npm run setup:formula-models

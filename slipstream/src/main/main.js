@@ -2965,11 +2965,16 @@ function registerIpcHandlers() {
   });
 
   // Screenshot capture flow: capture region -> OCR -> reading card
-  ipcMain.handle(IPC_CHANNELS.SCREENSHOT_CAPTURE, async (event) => {
+  ipcMain.handle(IPC_CHANNELS.SCREENSHOT_CAPTURE, async (event, mode) => {
     assertTrustedIpc(event);
-    if (readingPins && (process.platform === 'win32' || store.getAllSettings().setupMode !== 'unconfigured')) {
-      return readingPins.capture({ owner: event.sender.id });
+    if (mode !== undefined && mode !== 'regular' && !require('./local-reader/handwriting').validateMode(mode)) {
+      return { success: false, cancelled: true };
     }
+    if (readingPins && (process.platform === 'win32' || store.getAllSettings().setupMode !== 'unconfigured')) {
+      return readingPins.capture({ owner: event.sender.id, handwriting: mode === 'regular' ? undefined : mode });
+    }
+    // A home selection must open a separate card or leave the draft alone.
+    if (mode !== undefined) return { success: false, cancelled: true };
     if (providerConnectionInFlight || llmRequestInFlight || verificationRequestInFlight) {
       return userError(USER_ERRORS.SCREENSHOT_BUSY);
     }

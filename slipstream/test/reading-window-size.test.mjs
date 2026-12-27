@@ -80,7 +80,7 @@ test('a brief word meaning fits without growing on preview and gives way to a lo
   const h = harness();
   const word = { lookup: { quote: 'plot' }, lookupStatus: 'loading' };
   const open = h.go(word);
-  assert(open.height >= 450 && open.height <= 520);
+  assert(open.height >= 486 && open.height <= 520, 'keep room for the action under a short condition and the follow-up field');
   assert.deepEqual(h.go({ ...word, lookupPreview: { meaning: '图表' } }), open);
   const done = { lookup: { quote: 'plot', kind: 'concept', meaning: '图表', basis: 'contextual', note: '显示测量结果。' }, lookupStatus: 'done' };
   assert.deepEqual(h.go(done), open);

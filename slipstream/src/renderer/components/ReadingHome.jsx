@@ -68,15 +68,31 @@ export function ReturnToReading({ count, onReturn, platform }) {
 
 export function ReadingCapture({ onCapture, shortcut, platform, image, allowImage, basic, handwriting }) {
   return (
-    <div className="reading-capture-entry">
+    <div className="reading-capture-entry" data-ink={handwriting || undefined}>
       <h1 aria-label="截图阅读">
-        <button type="button" className="reading-capture-primary" onClick={onCapture}>
+        <button type="button" className="reading-capture-primary" onClick={() => onCapture('regular')}>
           <span className="capture-action-name"><ScanIcon /><strong>截图阅读</strong></span>
           <small className="capture-intro">框住几行，松开看中文。<br />{basic ? '选中原文可以查词。' : '选中译文还能接着问。'}</small>
           {shortcut ? <CaptureKeys shortcut={shortcut} platform={platform} /> : <small>点击截图</small>}
           <CaptureExample />
         </button>
       </h1>
+      {handwriting && (
+        <div className="ink-entries" role="group" aria-label="框选手写内容">
+          <button type="button" className="ink-formula" title="框选一条手写公式" onClick={() => onCapture('formula')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M7 9.5h9m-.2-4C14 2 11 4 10.7 8L10 15c-.4 5-3.3 5.5-5 3m10-5 5 6m0-6-5 6" />
+            </svg>
+            手写公式
+          </button>
+          <button type="button" className="ink-note" title="框选几行手写笔记或图文" onClick={() => onCapture('note')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+              <path d="m3.5 15 1-4L13 2.5a1.8 1.8 0 0 1 2.5 0L17 4a1.8 1.8 0 0 1 0 2.5L8 15l-4.5 1zM11.5 4.5l4 4M3 20c4-4 9 3.3 13 .3 1.3-1 2.8-2.6 5-1" />
+            </svg>
+            手写图文
+          </button>
+        </div>
+      )}
       <HelpTip label="截图阅读的操作步骤">
         在变暗的屏幕上拖出亮框，松开看中文。按住 Shift 放大细节，按 Esc 取消。
         {handwriting && '圈手写前，按 2 读一条公式，按 3 读几行图文。'}
