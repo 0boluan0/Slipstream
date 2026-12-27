@@ -4540,8 +4540,12 @@ export default function FloatingPanel({
           if (status === STATUS.ERROR) setStatus(STATUS.IDLE);
         }}
         onKeyDown={(event) => {
+          // Let the input method accept a candidate. Some keyboard layouts
+          // report only the legacy 229 marker on the final keydown.
+          if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
           if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
             event.preventDefault();
+            if (event.repeat) return;
             if (ocrReview) void handleConfirmOcrReview();
             else triggerProcessing();
           }
@@ -4609,6 +4613,8 @@ export default function FloatingPanel({
       type="button"
       className="process-button"
       onClick={() => triggerProcessing()}
+      aria-keyshortcuts={platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter'}
+      title={readingDesk ? (platform === 'darwin' ? '开始阅读 · ⌘ Enter' : '开始阅读 · Ctrl + Enter') : undefined}
       aria-busy={isOpeningReading}
       disabled={
         !inputText.trim()
@@ -4621,6 +4627,9 @@ export default function FloatingPanel({
       {isOpeningReading ? '正在打开阅读卡片…' : isEditingSource
         ? isFreeTranslate ? '用修正原文重新翻译' : '用修正原文重新生成'
         : readingStart ? '开始阅读' : isFreeTranslate ? '生成完整翻译' : '生成可追溯解释'}
+      {readingDesk && !isOpeningReading && (
+        <kbd className="submit-keys" aria-hidden="true">{platform === 'darwin' ? '⌘ ↵' : 'Ctrl ↵'}</kbd>
+      )}
       <ArrowRight size={19} />
     </button>
   );
@@ -5071,6 +5080,7 @@ export default function FloatingPanel({
               {readingStart && screenshotSupported && !ocrReviewCopy && (
                 <ReadingCapture
                   platform={platform}
+                  macSelection={settings.macSelectionAvailable}
                   onCapture={handleScreenshot}
                   shortcut={shortcutStatus?.screenshot?.registered === false ? null : settings.screenshotShortcut || DEFAULTS.SCREENSHOT_SHORTCUT}
                   image={readingImageEnabled}

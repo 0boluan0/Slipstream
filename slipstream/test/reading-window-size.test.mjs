@@ -98,6 +98,27 @@ const definition = { ...standalone, lookupStatus: 'done',
 const measure = { lookupSequence: 4, revision: 7, height: 540 };
 const screenForCard = { getDisplayMatching: () => display };
 
+test('a contextual word can make room once after layout and returns to the original bounds', () => {
+  const h = harness();
+  Object.assign(h.pin, { lookupSequence: 4, revision: 7 });
+  const loading = { lookup: { quote: 'estimate' }, lookupStatus: 'loading' };
+  const done = { lookup: { ...loading.lookup, kind: 'concept', basis: 'contextual', meaning: '估计量' }, lookupStatus: 'done' };
+  const inText = { ...measure, inText: true };
+  const first = h.go(loading);
+  assert.equal(fitEntry(h.pin, inText, screenForCard), false);
+  assert.deepEqual(h.go(done), first);
+  assert.equal(fitEntry(h.pin, measure, screenForCard), false);
+  assert.equal(fitEntry(h.pin, { ...inText, lookupSequence: 2 }, screenForCard), false);
+  h.pin.manuallyResized = true;
+  assert.equal(fitEntry(h.pin, inText, screenForCard), false);
+  h.pin.manuallyResized = false;
+  assert(fitEntry(h.pin, inText, screenForCard));
+  assert.equal(h.at.height, measure.height);
+  assert.equal(fitEntry(h.pin, { ...inText, height: 660 }, screenForCard), false);
+  assert.deepEqual(h.go(ready), bounds);
+  assert.equal(fitEntry(h.pin, inText, screenForCard), false);
+});
+
 test('a single entry opens once, expands for a measured definition and restores its original position', () => {
   const h = harness();
   Object.assign(h.pin, { lookupSequence: 4, revision: 7 });

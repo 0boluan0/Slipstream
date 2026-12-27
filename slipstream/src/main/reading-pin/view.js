@@ -16,6 +16,7 @@ let lookupOrigin = null;
 let lookupScrollOrigin = null;
 let lookupRequest = 0;
 let lookupReveal = null;
+let modeBeforeLocate;
 let comparisonPosition = null;
 const comparison = window.createReadingComparison(window.markReadingRange);
 let lastFit = '';
@@ -24,6 +25,7 @@ let copyTimer;
 const scrollPositions = { translation: 0, parallel: 0, image: 0 };
 const sourceOpen = new Set();
 const segmentNodes = new Map();
+const lookupMarker = window.createLookupMarker(byId('scroll-area'));
 let focusedFormulaRegion = null;
 
 function centerSourceRegion() {
@@ -155,6 +157,7 @@ async function act(action, payload) {
 }
 
 function setMode(next, focus = false) {
+  modeBeforeLocate = null;
   if (!byId('clarify-source').hidden) compareClarification(false);
   scrollPositions[mode] = byId('scroll-area').scrollTop;
   mode = next;
@@ -294,7 +297,7 @@ function compareClarification(open, assume) {
   showReadingStatus();
 }
 
-function requestLookup(selection, wordRange) {
+function requestLookup(selection) {
   if (!questions.begin(selection)) {
     byId('selection-bar').hidden = true;
     return;
@@ -312,7 +315,7 @@ function requestLookup(selection, wordRange) {
   const segment = state?.segments?.find(item => item.id === selection.segmentId);
   const source = selection.target === 'translation' ? segment.translation : segment.source;
   const quote = selection.target === 'paragraph' ? '' : selection.referenceSymbol ?? source.slice(selection.start, selection.end);
-  lookupReveal = { request: lookupRequest, quote, wordRange, scheduled: false };
+  lookupReveal = { request: lookupRequest, quote, fromPage: selection.fromComparison === undefined, scheduled: false };
   compareClarification(false);
   byId('lookup-body').scrollTop = byId('lookup-panel').scrollTop = 0;
   byId('lookup-evidence').open = false;
@@ -324,6 +327,7 @@ async function dismissLookup() {
   lookupReveal = null;
   const request = lookupRequest, origin = lookupOrigin, position = lookupScrollOrigin;
   if (!await act('dismiss-lookup')) return;
+  if (modeBeforeLocate && request === lookupRequest) setMode(modeBeforeLocate);
   // Hiding the explanation can shrink either scroll container. Restore after
   // layout, but never let this dismissal move a newer lookup back to its origin.
   await new Promise(requestAnimationFrame);
@@ -447,6 +451,7 @@ function renderSegments(segments, { waitingForText, compareFormula }) {
           const button = document.createElement('button');
           button.className = 'term-chip';
           button.dataset.quote = term.quote;
+          button.dataset.start = String(term.start);
           button.setAttribute('aria-label', `解释 ${term.label} · ${term.quote}`);
           button.title = term.quote;
           const labelText = document.createElement('span');
@@ -468,7 +473,8 @@ function renderSegments(segments, { waitingForText, compareFormula }) {
       : segment.termsStatus === 'unavailable' ? '术语推荐暂未完成，可展开原文选词查询。' : '';
     node.terms.querySelectorAll('button').forEach((button) => {
       button.setAttribute('aria-pressed', String(state.lookup?.kind !== 'clarification'
-        && state.lookup?.segmentId === segment.id && state.lookup.quote === button.dataset.quote));
+        && state.lookup?.segmentId === segment.id && state.lookup.quote === button.dataset.quote
+        && state.lookup.originalRange?.start === Number(button.dataset.start)));
     });
     const hitsKey = JSON.stringify(segment.referenceHits || []);
     if (node.hitsKey !== hitsKey) {
@@ -501,15 +507,20 @@ function refreshMathCues() {
 let measuredEntry;
 function scheduleEntryFit() {
   const { revision, lookupSequence } = state;
-  if (measuredEntry === lookupSequence || state.collapsed) return;
+  const inText = !byId('lookup-panel').hasAttribute('data-entry');
+  if (measuredEntry === lookupSequence || state.collapsed || mode === 'image') return;
+  if (inText && (state.lookup?.kind !== 'concept' || state.lookup.basis !== 'contextual'
+    || !state.lookup.quote || state.lookup.quote.length > 30 || state.lookup.reference || state.lookup.localCard)) return;
   measuredEntry = lookupSequence;
   requestAnimationFrame(() => {
     const panel = byId('lookup-panel'), area = byId('scroll-area');
     if (revision !== state.revision || lookupSequence !== state.lookupSequence
-      || state.lookupStatus !== 'done' || state.collapsed || !panel.hasAttribute('data-entry') || panel.hidden) return;
+      || state.lookupStatus !== 'done' || state.collapsed || mode === 'image' || panel.hidden) return;
     const overflow = panel.scrollHeight - panel.clientHeight + area.scrollHeight - area.clientHeight;
     // The compact toolbar and paragraph regain their padding as the card grows.
-    if (overflow > 0) act('fit', { entry: true, revision, lookupSequence, height: innerHeight + overflow + 32 });
+    if (overflow > (inText ? 2 : 0)) act('fit', {
+      entry: true, inText, revision, lookupSequence, height: innerHeight + overflow + (inText ? 4 : 32),
+    });
   });
 }
 
@@ -621,12 +632,10 @@ function render(next) {
   if (next.rendererRestored) byId('restored').hidden = false;
   questions.render(next, state);
   const previousLookup = state?.lookup;
-  if (!next.lookup || state?.lookupSequence !== next.lookupSequence || state?.revision !== next.revision) {
-    CSS.highlights.delete('reader-word');
-  }
   const saveFailed = state?.saveStatus === 'saving' && state.lookupSequence === next.lookupSequence
     && ['deferred', 'inaccessible', 'error'].includes(next.saveStatus);
   if (state?.revision !== next.revision) {
+    modeBeforeLocate = null;
     selected = null;
     byId('selection-bar').hidden = true;
   }
@@ -776,6 +785,8 @@ function render(next) {
   }
   requestAnimationFrame(refreshMathCues);
   const lookup = state.lookup;
+  lookupMarker.paint(segmentNodes.get(lookup?.segmentId), lookup, state.lookupSequence);
+  byId('lookup-locate').hidden = !lookupMarker.active || !lookup?.originalRange || lookup.kind === 'clarification';
   byId('lookup-panel').hidden = !lookup && !state.lookupNotice;
   const showCheck = lookup?.kind === 'clarification' && lookup.question && !lookup.quote
     && ['loading', 'done'].includes(state.lookupStatus);
@@ -826,6 +837,7 @@ function render(next) {
     const quoteNode = byId('lookup-quote');
     quoteNode.lang = clarification && (!lookup.originalRange || lookup.question) ? 'zh-CN' : 'en';
     quoteNode.hidden = !quote || (isolated && mode === 'translation');
+    quoteNode.toggleAttribute('data-marked', lookupMarker.active && !lookup.question && !lookup.reference);
     window.renderReadingMath(quoteNode, quote);
     const showBasis = Boolean(concept && !lookup?.reference && !lookup?.localCard && state.lookupStatus === 'done');
     const basisLabels = {
@@ -858,13 +870,14 @@ function render(next) {
     byId('note-label').hidden = gloss || lookup?.reference || lookup?.basis === 'general' || !lookup?.note;
     const showEvidence = showBasis && Boolean(lookup?.sourceQuote);
     byId('lookup-evidence').hidden = !showEvidence;
-    byId('lookup-evidence').querySelector('summary').textContent = lookup?.basis === 'defined' ? '查看原文定义句' : '查看相关原文';
+    byId('lookup-evidence').querySelector('summary').textContent = lookup?.basis === 'defined' ? '查看原文定义句' : '查看引用片段';
     window.renderReadingMath(byId('lookup-evidence-quote'), showEvidence ? lookup.sourceQuote : '');
     byId('lookup-notice').hidden = !state.lookupNotice && !preview;
     byId('lookup-notice').textContent = state.lookupNotice || (preview ? '正在继续生成…' : '');
     byId('lookup-settings').hidden = Boolean(fragment)
       || (state.lookupStatus !== 'error' && (clarification || concept || state.lookupStatus !== 'done'));
     byId('lookup-settings').textContent = state.lookupStatus === 'error' ? '打开设置' : '配置模型，获取概念与上下文解释';
+    byId('save-term').toggleAttribute('data-saved', state.saveStatus === 'saved');
     byId('save-term').disabled = state.lookupStatus !== 'done' || state.saveStatus === 'saving' || !lookup?.meaning;
     byId('save-term').parentElement.hidden = clarification || Boolean(lookup?.reference && (!lookup.meaning || !lookup.referenceSource));
     const blocked = ['pending', 'deferred', 'inaccessible'].includes(state.saveStatus);
@@ -876,7 +889,7 @@ function render(next) {
     byId('save-note').textContent = state.saveStatus === 'saved' ? '已保存在本地' : state.saveStatus === 'error' ? '保存失败，可重试' : lookup?.reference ? '保留为长期知识' : '保留解释与这段原文';
   }
   scheduleReadingFit();
-  if (mode === 'translation' && state.lookupStatus === 'done' && byId('lookup-panel').hasAttribute('data-entry')) scheduleEntryFit();
+  if (state.lookupStatus === 'done') scheduleEntryFit();
   previousPhase = state.phase;
   window.readingReferences.render(state);
   const reveal = lookupReveal, panel = byId('lookup-panel');
@@ -904,9 +917,7 @@ function render(next) {
         return;
       }
       const rect = panel.getBoundingClientRect();
-      if (reveal.wordRange && reveal.quote === state.lookup?.quote) {
-        window.markPointLookup(byId('scroll-area'), reveal.wordRange, reveal.quote);
-      }
+      if (reveal.fromPage && reveal.quote === state.lookup?.quote) lookupMarker.reveal();
       // Only the user's new lookup may move the page, never its later results.
       if (rect.bottom <= 0 || rect.top >= window.innerHeight) panel.scrollIntoView({ block: 'start' });
     });
@@ -1039,6 +1050,16 @@ byId('review-cancel').onclick = async () => {
   if (correction) document.querySelector('.correct-expression:not([hidden])')?.focus({ preventScroll: true });
 };
 byId('lookup-close').onclick = dismissLookup;
+byId('lookup-locate').onclick = () => {
+  const source = segmentNodes.get(state.lookup?.segmentId)?.source;
+  if (!source || !lookupMarker.active) return;
+  if (mode !== 'parallel' && (source.hidden || mode === 'image')) {
+    const previous = mode;
+    setMode('parallel');
+    modeBeforeLocate = previous;
+  }
+  lookupMarker.reveal(true);
+};
 byId('lookup-back').onclick = returnToComparison;
 function showConditionSource() {
   const node = segmentNodes.get(state.lookup?.segmentId);
@@ -1108,10 +1129,10 @@ document.querySelectorAll('[role="tab"]').forEach((button) => {
     setMode(modes[index], true);
   };
 });
-window.installPointLookup(selectionTarget, (choice, wordRange) => {
+window.installPointLookup(selectionTarget, choice => {
   const segment = state.segments.find(item => item.id === choice.segmentId);
   if (progress.waitingForSource(state, segment)) sourceOpen.add(segment.id);
-  requestLookup(choice, wordRange);
+  requestLookup(choice);
 });
 document.addEventListener('selectionchange', captureSelection);
 window.addEventListener('scroll', placeSelectionBar, { passive: true });

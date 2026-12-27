@@ -150,22 +150,28 @@ window.readingMathSelection = (element, range) => {
 
 // Direct children represent the source in order. Each KaTeX fragment
 // stands for one original formula, irrespective of its generated HTML.
-window.markReadingRange = function markReadingRange(container, { start, end }) {
+window.readingRangeParts = function* readingRangeParts(container, { start, end }) {
   let offset = 0;
   for (const node of [...container.childNodes]) {
     const limit = Number(node.dataset?.sourceEnd) || offset + node.textContent.length;
     if (start < limit && end > offset && !node.hidden) {
-      if (node.nodeType === Node.TEXT_NODE) {
-        const range = new Range();
-        range.setStart(node, Math.max(0, start - offset));
-        range.setEnd(node, Math.min(limit, end) - offset);
-        const phrase = document.createElement('mark');
-        phrase.className = 'original-phrase';
-        range.surroundContents(phrase);
-      } else node.classList.add('original-math');
+      yield { node, from: Math.max(0, start - offset), to: Math.min(limit, end) - offset };
     }
     offset = limit;
     if (limit >= end) break;
+  }
+};
+
+window.markReadingRange = function markReadingRange(container, bounds) {
+  for (const { node, from, to } of window.readingRangeParts(container, bounds)) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const range = new Range();
+      range.setStart(node, from);
+      range.setEnd(node, to);
+      const phrase = document.createElement('mark');
+      phrase.className = 'original-phrase';
+      range.surroundContents(phrase);
+    } else node.classList.add('original-math');
   }
   return container.querySelector('.original-phrase, .original-math');
 };

@@ -96,24 +96,11 @@ window.installPointLookup = function installPointLookup(readSelection, lookup) {
     if (!last || last.node !== first.node || last.text !== first.text || last.revision !== first.revision
       || last.choice.start !== first.choice.start || last.choice.fromComparison !== first.choice.fromComparison) return;
     e.preventDefault();
-    lookup(last.choice, last.inComparison ? null : last.range);
+    lookup(last.choice);
   });
   window.addEventListener('blur', reset);
   window.addEventListener('resize', reset);
   document.addEventListener('mouseleave', reset);
   document.addEventListener('pointercancel', reset);
   document.addEventListener('scroll', reset, true);
-};
-
-// Reuse the exact hit, including its occurrence after any equation. The
-// original Range follows layout changes and never replaces a text selection.
-window.markPointLookup = function markPointLookup(area, range, quote) {
-  if (!area.contains(range.commonAncestorContainer) || range.toString() !== quote) return;
-  CSS.highlights.set('reader-word', new window.Highlight(range));
-  const line = range.getBoundingClientRect();
-  const box = area.getBoundingClientRect();
-  if (!line.height || !box.height) return;
-  if (line.top < box.top || line.bottom > box.bottom) {
-    area.scrollTop += (line.top + line.bottom - box.top - box.bottom) / 2;
-  }
 };

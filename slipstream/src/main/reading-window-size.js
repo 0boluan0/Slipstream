@@ -36,7 +36,7 @@ function sizeLookup(pin, from, screen, entryHeight = 0) {
   const target = to === WRITING ? compact + Math.ceil(110 * zoom)
     : to === ENTRY ? Math.max(Math.ceil(Math.max(entryHeight, stacked ? 418 : 372) * zoom),
       compact + Math.ceil((stacked ? 206 : 184) * zoom))
-    : to === WORD ? Math.max(Math.ceil(488 * zoom), compact + Math.ceil(208 * zoom))
+    : to === WORD ? Math.max(Math.ceil(Math.max(entryHeight, 488) * zoom), compact + Math.ceil(208 * zoom))
     : to === ANSWER ? Math.max(Math.ceil(496 * zoom), compact + Math.ceil(235 * zoom)) : limit;
   const height = Math.min(area.height, to ? Math.max(bounds.height, Math.min(target, limit)) : compact);
   const y = Math.max(area.y, Math.min(top, area.y + area.height - height));
@@ -47,12 +47,13 @@ function sizeLookup(pin, from, screen, entryHeight = 0) {
 // Only one measured expansion for a completed, still-current definition.
 // A late layout callback must never grow a dismissed or manually sized card.
 function fitEntry(pin, payload, screen) {
+  const stage = payload.inText === true ? WORD : ENTRY;
   if (pin.manuallyResized || pin.view.collapsed || pin.view.referenceOnly
     || pin.revision !== payload.revision || pin.lookupSequence !== payload.lookupSequence
-    || pin.view.lookupStatus !== 'done' || lookupStage(pin.view) !== ENTRY
+    || pin.view.lookupStatus !== 'done' || lookupStage(pin.view) !== stage
     || !pin.lookupFit || pin.lookupFit.measured === pin.lookupSequence
     || !Number.isFinite(payload.height) || payload.height <= 0) return false;
-  sizeLookup(pin, ENTRY, screen, payload.height);
+  sizeLookup(pin, stage, screen, payload.height);
   pin.lookupFit.measured = pin.lookupSequence;
   return true;
 }

@@ -353,8 +353,20 @@ app.whenReady().then(async () => {
   assert.equal(pins.openText('').success, false);
   assert.equal(pins.openText('x'.repeat(10001)).success, false);
   rejectTextHandoff = true;
-  await js('document.querySelector(".process-button").click()');
+  const submitKey = flags => js(`(() => {
+    const field = document.getElementById('reading-input');
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true,
+      ${windowsUi ? 'ctrlKey' : 'metaKey'}: true, ...${JSON.stringify(flags)} });
+    field.dispatchEvent(event);
+    return event.defaultPrevented;
+  })()`);
+  assert.equal(await submitKey({ isComposing: true }), false, 'let the input method accept the candidate');
+  assert.equal(await submitKey({ keyCode: 229 }), false, 'let the input method finish composition');
+  assert.equal(await submitKey({ repeat: true }), true, 'holding the shortcut cannot submit the next draft');
+  assert.equal(invocations.includes('reading:open-text'), false);
+  assert.equal(await submitKey({}), true);
   await until(() => js('Boolean(document.querySelector("#processing-error-card"))'), 'handoff failure');
+  assert.equal(invocations.filter(channel => channel === 'reading:open-text').length, 1);
   assert.match(await js('document.querySelector("textarea").value'), /eigenvector/, 'failed handoff retains the source');
   assert.equal(providerCalls, 0);
   rejectTextHandoff = false;

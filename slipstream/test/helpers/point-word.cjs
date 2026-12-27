@@ -109,6 +109,54 @@ app.whenReady().then(async () => {
   await until(() => run("document.getElementById('lookup-panel').hidden"), 'close answer');
   assert.equal(await run("CSS.highlights.has('reader-word')"), false);
   assert.equal(requests.length, 2);
+
+  // Selecting the same occurrence manually reuses the definition. Clearing
+  // the system selection must not erase the connection with that occurrence.
+  await run(`(() => {
+    const p = document.querySelector('.source-paragraph');
+    const text = p.lastChild;
+    const range = new Range();
+    const i = text.data.lastIndexOf('record');
+    range.setStart(text, i);
+    range.setEnd(text, i + 6);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+    document.getElementById('lookup-selection').click();
+    getSelection().removeAllRanges();
+  })()`);
+  await until(() => run("!document.getElementById('lookup-locate').hidden && CSS.highlights.has('reader-word')"),
+    'manual word with no active text selection');
+  await click('tab-translation');
+  assert(await run("document.querySelector('.source-paragraph').hidden"));
+  await click('lookup-locate');
+  assert.deepEqual(await run(`(() => {
+    const original = document.querySelector('.source-paragraph');
+    const [range] = CSS.highlights.get('reader-word');
+    return [original.offsetHeight > 0, readingMathSelection(original, range), getSelection().isCollapsed];
+  })()`), [true, { start, end: start + 6, text: 'record' }, true]);
+  await click('lookup-close');
+  await until(() => run(`document.getElementById('lookup-panel').hidden
+    && document.getElementById('tab-translation').getAttribute('aria-selected') === 'true'`), 'return from locating the word');
+  assert.equal(requests.length, 2, 'locating and returning do not send another request');
+
+  await click('tab-parallel');
+  await run(`(() => {
+    const p = document.querySelector('.source-paragraph');
+    const range = new Range();
+    range.setStart(p.firstChild, p.firstChild.data.indexOf('For'));
+    range.setEnd(p.lastChild, p.lastChild.data.indexOf('we') + 2);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+    document.getElementById('lookup-selection').click();
+    getSelection().removeAllRanges();
+  })()`);
+  await until(() => run("!!document.querySelector('.source-paragraph .active-equation')"), 'selected equation');
+  assert.equal(requests[2].selection, 'For $x_i$ we');
+  assert.deepEqual(await run(`Array.from(CSS.highlights.get('reader-word'), r => r.toString())`), ['For ', ' we']);
+  await click('lookup-close');
+  await until(() => run("!document.querySelector('.active-equation') && !CSS.highlights.has('reader-word')"), 'clear the full phrase');
   manager.dispose();
   console.log('Point lookup passed');
   app.exit(0);

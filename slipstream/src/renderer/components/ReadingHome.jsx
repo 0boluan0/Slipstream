@@ -66,26 +66,30 @@ export function ReturnToReading({ count, onReturn, platform }) {
   );
 }
 
-export function ReadingCapture({ onCapture, shortcut, platform, image, allowImage, basic, handwriting }) {
+export function ReadingCapture({ onCapture, shortcut, platform, image, allowImage, basic, handwriting, macSelection }) {
   return (
     <div className="reading-capture-entry" data-ink={handwriting || undefined}>
       <h1 aria-label="截图阅读">
         <button type="button" className="reading-capture-primary" onClick={() => onCapture('regular')}>
-          <span className="capture-action-name"><ScanIcon /><strong>截图阅读</strong></span>
-          <small className="capture-intro">框住几行，松开看中文。<br />{basic ? '选中原文可以查词。' : '选中译文还能接着问。'}</small>
-          {shortcut ? <CaptureKeys shortcut={shortcut} platform={platform} /> : <small>点击截图</small>}
-          <CaptureExample />
+          <span className="capture-copy">
+            <span className="capture-action-name"><ScanIcon /><strong>截图阅读</strong></span>
+            <small className="capture-intro">框住几行，松开看中文。<br />{basic ? '选中原文可以查词。' : '选中译文还能接着问。'}</small>
+            {shortcut ? <CaptureKeys shortcut={shortcut} platform={platform} /> : <small>点击截图</small>}
+          </span>
+          <CaptureExample handwriting={handwriting} />
         </button>
       </h1>
       {handwriting && (
         <div className="ink-entries" role="group" aria-label="框选手写内容">
-          <button type="button" className="ink-formula" title="框选一条手写公式" onClick={() => onCapture('formula')}>
+          <button type="button" className="ink-formula" title="只框一条完整的式子，留出上下标"
+            aria-description="只框一条完整的式子，留出上下标" onClick={() => onCapture('formula')}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
               <path d="M7 9.5h9m-.2-4C14 2 11 4 10.7 8L10 15c-.4 5-3.3 5.5-5 3m10-5 5 6m0-6-5 6" />
             </svg>
             手写公式
           </button>
-          <button type="button" className="ink-note" title="框选几行手写笔记或图文" onClick={() => onCapture('note')}>
+          <button type="button" className="ink-note" title="把式子和旁边的说明一起框进来"
+            aria-description="把式子和旁边的说明一起框进来" onClick={() => onCapture('note')}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
               <path d="m3.5 15 1-4L13 2.5a1.8 1.8 0 0 1 2.5 0L17 4a1.8 1.8 0 0 1 0 2.5L8 15l-4.5 1zM11.5 4.5l4 4M3 20c4-4 9 3.3 13 .3 1.3-1 2.8-2.6 5-1" />
             </svg>
@@ -98,6 +102,7 @@ export function ReadingCapture({ onCapture, shortcut, platform, image, allowImag
         {handwriting && '圈手写前，按 2 读一条公式，按 3 读几行图文。'}
         {platform === 'darwin' && '首次截图需要屏幕录制权限。'}
         {platform === 'darwin' && !allowImage && '粘贴文字无需授权屏幕录制。'}
+        {macSelection && '在支持的应用中，也可选中文字，右键点「服务」→「用 Slipstream 阅读所选文字」。'}
         {allowImage && (platform === 'darwin'
           ? '也可按 ⌃⇧⌘4 框选，回到这里粘贴截图或点击读取。无需授权屏幕录制。'
           : '也可粘贴截图或选择图片，先预览再确认。')}

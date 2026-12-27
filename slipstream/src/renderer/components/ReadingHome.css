@@ -121,6 +121,7 @@
 /* Keep the ordinary shortcut attached to the main capture button. The
    optional handwriting actions start a single crop, never a saved default. */
 .reading-capture-entry {
+  container-type: inline-size;
   position: relative;
   margin-bottom: 18px;
   background: linear-gradient(121deg, #111f44, #183775 50%, #356ed7);
@@ -132,14 +133,12 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
   width: 100%;
   min-height: clamp(149px, 30vh, 192px);
-  gap: 10px;
-  padding: 22px;
+  padding: 22px 0 22px 22px;
   border: 0;
   border-radius: 17px;
   color: #fff;
@@ -147,6 +146,14 @@
   cursor: pointer;
   text-align: left;
 }
+.capture-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 64cqi;
+}
+.capture-copy .capture-keys { max-width: 100%; }
 .reading-capture-primary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .capture-action-name { display: inline-flex; align-items: center; gap: 10px; }
 .capture-action-name strong { font-size: 24px; font-weight: 660; line-height: 1.35; letter-spacing: -.02em; }
@@ -188,6 +195,25 @@
   right: 0;
   top: 0;
   overflow: visible;
+}
+/* Reserve the actual width of the label and shortcut. Long key names
+   must never be painted over the figure, including after a resize. */
+.reading-capture-primary .capture-example {
+  grid-column: 2;
+  width: min(100%, 49cqi, 244px);
+}
+.example-ink, .example-formula, .example-note { display: none; }
+.reading-capture-entry:has(.ink-entries button:is(:hover, :focus-visible)) {
+  & .example-regular { display: none; }
+  & .example-ink { display: inline; }
+}
+.reading-capture-entry:has(.ink-formula:focus-visible),
+.reading-capture-entry:not(:has(.ink-note:focus-visible)):has(.ink-formula:hover) {
+  & .example-formula { display: inline; }
+}
+.reading-capture-entry:has(.ink-note:focus-visible),
+.reading-capture-entry:not(:has(.ink-formula:focus-visible)):has(.ink-note:hover) {
+  & .example-note { display: inline; }
 }
 .reading-capture-entry > .help-tip { position: absolute; bottom: 4px; right: 7px; }
 .reading-capture-entry[data-ink] > .help-tip { right: 5px; }
@@ -368,6 +394,20 @@
   opacity: 1;
 }
 .reading-input-actions .process-button svg { width: 16px; height: 16px; }
+.reading-input-actions .submit-keys { display: none; }
+@media (min-width: 470px) {
+  .reading-input-actions .submit-keys {
+    display: inline-flex;
+    padding: 3px 5px;
+    background: transparent;
+    border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+    border-radius: 5px;
+    color: inherit;
+    font: 550 12px/1.1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    white-space: pre;
+  }
+  .reading-input-actions .submit-keys + svg { display: none; }
+}
 .reading-service-tip {
   display: flex;
   align-items: center;
@@ -499,14 +539,15 @@
    return link or system Services hint. At 2x the page can scroll. */
 @media (max-width: 458px), (max-height: 620px) {
   .reading-shell .capture-view { padding-inline: 18px; }
-  .reading-capture-primary { padding: 17px 20px; }
+  .reading-capture-primary { padding: 17px 0 17px 20px; }
   .reading-input-actions .process-button { padding-inline: 12px; }
   .reading-input-actions .capture-methods { gap: 2px; }
 }
 @media (max-height: 555px), (max-width: 400px) {
   .reading-shell .capture-view { padding: 6px 16px 6px; }
   .reading-capture-entry { margin-bottom: 13px; }
-  .reading-capture-primary { min-height: clamp(126px, 29vh, 159px); gap: 7px; padding: 14px 17px; }
+  .reading-capture-primary { min-height: clamp(126px, 29vh, 159px); padding: 14px 0 14px 17px; }
+  .capture-copy { gap: 7px; }
   .capture-action-name strong { font-size: 22px; }
   .reading-capture-primary small { font-size: 13px; line-height: 1.6; }
   .composer-tools { margin-bottom: 6px; }
@@ -515,7 +556,7 @@
   .reading-start .processing-privacy-disclosure { padding-block: 12px 2px; }
   .reading-service-tip { margin-top: 3px; }
   .reading-start:has(.reading-return, .capture-sample-loaded) .reading-capture-primary {
-    min-height: 118px; gap: 5px; padding-block: 10px;
+    min-height: 118px; padding-block: 10px;
   }
 }
 @media (max-width: 375px) {
@@ -523,7 +564,7 @@
   .reading-shell .app-header { padding-inline: 10px 6px; gap: 5px; }
   .reading-shell .app-header__actions button { padding-inline: 4px; }
   .reading-shell .capture-view { padding-inline: 12px; }
-  .reading-capture-primary { padding-inline: 14px; }
+  .reading-capture-primary { padding-inline-start: 14px; }
   .capture-example { width: 50%; }
   .reading-input-actions .process-button { width: 100%; margin: 0; }
 }
@@ -532,6 +573,7 @@
   .reading-shell .app-header__actions { justify-content: space-between; }
   .reading-shell .app-header__actions .reading-library-trigger > span { font-size: 10px; }
   .reading-capture-primary { padding-inline: 10px; }
+  .capture-copy { max-width: calc(100cqi - 20px); }
   .capture-action-name { gap: 5px; }
   .capture-action-name strong { font-size: 18px; }
   .capture-keys { max-width: 100%; }
@@ -543,27 +585,65 @@
 @media (min-width: 331px) {
   .reading-start .reading-capture-entry[data-ink] {
     & .reading-capture-primary {
-      display: grid;
-      grid-template-columns: auto 1fr;
-      align-items: center;
-      align-content: center;
       min-height: clamp(107px, 30vh - 45px, 147px);
       padding-block: 12px;
+    }
+    & .capture-copy {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      align-items: center;
+      align-content: center;
       gap: 8px 12px;
     }
     & .capture-action-name strong { font-size: 20px; }
     & .capture-keys { grid-area: 1 / 2; margin: 0; max-width: initial; gap: 3px; }
     & .capture-keys kbd { font-size: 11px; min-width: 20px; min-height: 21px; padding: 2px; }
-    & .capture-intro { grid-column: 1 / -1; width: 58%; }
-    & .capture-example { width: min(48%, 244px); }
-    &:has(.capture-keys kbd:nth-child(4)) .capture-example { display: none; }
-    @media (max-width: 375px) { & .capture-example { width: 39%; } }
+    & .capture-intro { grid-column: 1 / -1; }
   }
   @media (max-height: 555px) {
     .reading-capture-entry[data-ink] .capture-intro { line-height: 1.47; }
     .reading-start:has(.reading-return, .capture-sample-loaded, .reading-file-hint) .reading-capture-entry[data-ink] .reading-capture-primary {
-      min-height: 88px; padding-block: 7px; gap: 5px 9px;
+      min-height: 88px; padding-block: 7px;
     }
+  }
+}
+@media (min-width: 331px) and (max-width: 375px) {
+  .reading-start .reading-capture-entry[data-ink] .capture-copy {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+  }
+}
+@media (max-height: 470px) {
+  .reading-capture-entry { margin-bottom: 7px; }
+  .reading-capture-primary { min-height: 110px; padding-block: 9px; }
+  .capture-copy { gap: 4px; }
+  .capture-keys { margin-top: 0; }
+  .reading-start .reading-capture-entry[data-ink] {
+    & .reading-capture-primary { min-height: 84px; padding-block: 7px; }
+    & .capture-copy { gap: 4px 9px; }
+  }
+  .composer-tools { margin-bottom: 3px; }
+  .reading-composer .capture-input textarea { min-height: 62px; padding-block: 9px; }
+  .reading-start .processing-privacy-disclosure { padding-top: 8px; }
+  .reading-return { min-height: 31px; padding-block: 3px; margin-bottom: 6px; }
+}
+/* Services is also explained in capture help. Keep the provider on
+   screen when the reader comes back from another card. */
+@media (max-height: 505px) {
+  .reading-service-tip { display: none; }
+}
+@media (min-width: 331px) and (max-height: 465px) {
+  .reading-start:has(.reading-return) {
+    & .reading-capture-primary { min-height: 74px; padding-block: 7px; }
+    & .reading-capture-entry[data-ink] .reading-capture-primary { min-height: 50px; }
+    & .reading-capture-entry[data-ink] .capture-example {
+      height: 85px;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+    & .reading-capture-entry[data-ink] .example-reply { display: none; }
+    & .capture-intro { display: none; }
   }
 }
 @media (max-width: 330px) {

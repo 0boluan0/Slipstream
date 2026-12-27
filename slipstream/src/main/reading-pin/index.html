@@ -290,6 +290,11 @@
       <h2 id="lookup-title">术语解释</h2>
       <button id="focus-question" class="text-button" type="button" aria-controls="clarify-question">写追问</button>
       <button id="clarify-compare" class="text-button" aria-expanded="false" aria-controls="clarify-source" hidden>对照原文</button>
+      <button id="lookup-locate" class="text-button" type="button" aria-controls="translation" aria-label="定位原文" title="在原文中找到这一次出现的位置" hidden>
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <circle cx="10" cy="10" r="6.5"/><path d="M10 1v4m0 10v4M1 10h4m10 0h4"/><circle cx="10" cy="10" r="1.1" fill="currentColor" stroke="none"/>
+        </svg><span>定位原文</span>
+      </button>
       <button id="lookup-close" class="icon-button" aria-label="收起词句解释"><img src="./icons/X.svg" alt=""></button></div>
     <div id="lookup-body">
       <blockquote id="clarify-source" lang="en" tabindex="0" title="划选英文可以查词或提问" hidden></blockquote>
@@ -328,6 +333,7 @@
       </div>
     </div>
   </aside>
+  <button id="return-to-lookup" type="button" hidden aria-controls="lookup-panel">回到释义<span aria-hidden="true">↓</span></button>
   <footer>
     <div class="reading-feedback">
       <span id="status" role="status" aria-live="polite">正在本机识别…</span>
@@ -422,6 +428,7 @@
 <script src="./limit-view.js"></script>
 <script src="./window-controls.js"></script>
 <script src="./point-word.js"></script>
+<script src="./lookup-marker.js"></script>
 <script src="./formula-viewer.js"></script>
 <script src="./progress.js"></script>
 <script src="../../shared/ink-symbols.cjs"></script>

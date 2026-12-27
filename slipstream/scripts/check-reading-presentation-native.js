@@ -241,7 +241,7 @@ app.whenReady().then(async () => {
       assert(resized.left >= 0 && resized.right <= resized.width + 1 && resized.top >= 0
         && resized.bottom <= resized.height + 1, `${theme} tooltip stays visible during resize: ${JSON.stringify(resized)}`);
       await js('document.querySelector("textarea").focus()');
-      for (const [width, height, zoom] of [[520, 680, 1], [400, 520, 1], [400, 520, 2]]) {
+      for (const [width, height, zoom] of [[520, 680, 1], [400, 400, 1], [400, 520, 1], [400, 520, 2]]) {
         await checkViewport(width, height, zoom, `${theme} home`);
         await checkReadingActions(`${theme} home at ${width}/${zoom}`, zoom);
         assert(await js(`(() => {
