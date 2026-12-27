@@ -40,6 +40,32 @@ export function isForegroundCaptureDecisionBlocking(reason, context = {}) {
   return context.hasActiveDecision === true;
 }
 
+// Confirm once. Retire the settings request first so a return to the
+// panel cannot dispatch the same selection twice.
+export function confirmQueuedScreenshot(request, {
+  processing, verifying, settle, start, stopping, cancelProcessing, cancelVerification,
+}) {
+  if (!request || request.status === 'stopping') return false;
+  settle?.({ kind: 'screenshot' });
+  if (processing || verifying) {
+    stopping();
+    if (verifying) cancelVerification();
+    else cancelProcessing();
+  } else start(request.mode);
+  return true;
+}
+
+// Acknowledgement and the task result may arrive in either order. React
+// cancels the scheduled frame if a new task supersedes this idle state.
+export function resumeQueuedScreenshot(request, {
+  processing, verifying, cancellingProcessing, cancellingVerification,
+}, start, frames) {
+  if (request?.status !== 'stopping' || processing || verifying
+    || cancellingProcessing || cancellingVerification) return undefined;
+  const frame = frames.requestAnimationFrame(() => start(request.mode));
+  return () => frames.cancelAnimationFrame(frame);
+}
+
 function repeatedTitle(title, count) {
   return count > 1 ? `${title}（连续按下 ${count} 次）` : title;
 }

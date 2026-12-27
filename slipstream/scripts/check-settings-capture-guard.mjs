@@ -101,11 +101,7 @@ assert.match(
 );
 assert.match(appSource, /onPendingCaptureSettled=\{settleSettingsCaptureRequest\}/);
 
-assert.match(
-  panelSource,
-  /onPendingCaptureSettled\?\.\(\{ kind: 'screenshot' \}\)[\s\S]*?performScreenshotCapture\(\)/,
-  'starting a queued screenshot must settle the Settings shadow request',
-);
+// Confirming a screenshot settles the settings request in test/queued-screenshot.test.mjs.
 assert.match(
   panelSource,
   /onPendingCaptureSettled\?\.\(\{ kind: 'clipboard' \}\)[\s\S]*?pendingClipboardRef\.current = null/,

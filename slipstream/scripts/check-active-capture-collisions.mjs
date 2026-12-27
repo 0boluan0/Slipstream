@@ -188,10 +188,7 @@ assert.doesNotMatch(screenshotHandler, /AbortController\?\.abort|llmAbortControl
 assert.match(panelSource, /const \[pendingScreenshotRequest, setPendingScreenshotRequest\]/);
 assert.match(panelSource, /guard\.status === STATUS\.PROCESSING \|\| guard\.isVerifying/);
 assert.match(panelSource, /截图请求正在等待；当前任务、原文和结果都没有改变/);
-assert.match(panelSource, /handleProceedPendingScreenshot[\s\S]*?cancelOfficialVerification\(\)[\s\S]*?handleCancelProcessing\(\)/,
-  'the user-confirmed path must use acknowledged cancellation for both task kinds');
-assert.match(panelSource, /pendingScreenshotRequest\?\.status !== 'stopping'[\s\S]*?performScreenshotCapture\(\)/,
-  'screen selection must start only after the active task has settled');
+// The queue and cancellation sequence is covered by test/queued-screenshot.test.mjs.
 assert.match(panelSource, /handleIgnorePendingScreenshot/);
 assert.match(panelSource,
   /if \(!pendingScreenshotRequest \|\| pendingScreenshotRequest\.status === 'stopping'\) return false;/,

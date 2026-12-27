@@ -85,6 +85,8 @@ import {
 } from '../utils/clipboardMonitorQueue.mjs';
 import {
   describePendingScreenshotRequest,
+  confirmQueuedScreenshot,
+  resumeQueuedScreenshot,
   getForegroundCaptureBlockReason,
   isForegroundCaptureDecisionBlocking,
 } from '../utils/foregroundCaptureGuard.mjs';
@@ -3569,24 +3571,21 @@ export default function FloatingPanel({
       setClipboardQueueAnnouncement('请先完成当前确认；截图请求仍在等待，没有打开框选。');
       return false;
     }
-    onPendingCaptureSettled?.({ kind: 'screenshot' });
-    const captureIsBusy = status === STATUS.PROCESSING || isVerifying;
-    if (!captureIsBusy) {
-      setClipboardQueueAnnouncement('已确认开始截图；当前有效结果会保留到新结果成功生成。');
-      performScreenshotCapture(pendingScreenshotRequest.mode);
-      return true;
-    }
-    setPendingScreenshotRequest((current) => current ? { ...current, status: 'stopping' } : null);
-    setClipboardQueueAnnouncement('正在安全停止当前任务；只有停止被确认或任务先完成后，才会开始截图框选。');
-    if (isVerifying) {
-      cancelOfficialVerification();
-      return true;
-    }
-    if (status === STATUS.PROCESSING) {
-      handleCancelProcessing();
-      return true;
-    }
-    return true;
+    return confirmQueuedScreenshot(pendingScreenshotRequest, {
+      processing: status === STATUS.PROCESSING,
+      verifying: isVerifying,
+      settle: onPendingCaptureSettled,
+      start: mode => {
+        setClipboardQueueAnnouncement('已确认开始截图，保留上一份结果直到新结果生成。');
+        performScreenshotCapture(mode);
+      },
+      stopping: () => {
+        setPendingScreenshotRequest(current => current ? { ...current, status: 'stopping' } : null);
+        setClipboardQueueAnnouncement('正在停止当前任务，等它结束后再开始框选。');
+      },
+      cancelVerification: cancelOfficialVerification,
+      cancelProcessing: () => handleCancelProcessing(),
+    });
   }, [
     cancelOfficialVerification,
     handleCancelProcessing,
@@ -3678,25 +3677,19 @@ export default function FloatingPanel({
     pendingScreenshotRequest,
   ]);
 
-  useEffect(() => {
-    if (pendingScreenshotRequest?.status !== 'stopping') return undefined;
-    if (
-      status === STATUS.PROCESSING
-      || isCancellingProcessing
-      || isVerifying
-      || isCancellingVerification
-    ) return undefined;
-    const frame = window.requestAnimationFrame(() => {
-      setClipboardQueueAnnouncement('当前任务已经安全停止或完成；开始截图框选。');
-      performScreenshotCapture(pendingScreenshotRequest.mode);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [
+  useEffect(() => resumeQueuedScreenshot(pendingScreenshotRequest, {
+    processing: status === STATUS.PROCESSING,
+    verifying: isVerifying,
+    cancellingProcessing: isCancellingProcessing,
+    cancellingVerification: isCancellingVerification,
+  }, mode => {
+    setClipboardQueueAnnouncement('当前任务已结束，开始框选。');
+    performScreenshotCapture(mode);
+  }, window), [
     isCancellingProcessing,
     isCancellingVerification,
     isVerifying,
-    pendingScreenshotRequest?.status,
-    pendingScreenshotRequest?.mode,
+    pendingScreenshotRequest,
     performScreenshotCapture,
     status,
   ]);
