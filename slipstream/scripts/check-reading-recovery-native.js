@@ -363,18 +363,19 @@ async function checkDirectQuestions() {
   await until(async () => (await state(card)).phase === 'done', 'translated paragraph');
   assert.equal(await run('document.querySelector(".source-times span").textContent'), '10:00 am → 10:00');
   assert.equal((await state(card)).translation, '第一间九点开。另一间十点开。', 'time hints never enter translation or copy data');
-  await until(() => run('document.getElementById("paper-select").offsetWidth > 0'), 'paper picker');
+  await until(() => run('document.getElementById("documents").offsetWidth > 0'), 'document tools');
   await until(() => card.getBounds().height < 500, 'first automatic fit');
   await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
   const brief = await run(`(() => {
     const box = selector => document.querySelector(selector).getBoundingClientRect();
     const text = box('.translation-paragraph'), ask = box('.ask-paragraph');
-    const tab = box('#tab-translation'), paper = box('#paper-select');
+    const tab = box('#tab-translation'), size = box('#appearance'), close = box('#close');
     return {
       readsFirst: text.bottom <= ask.top,
       usable: ask.width > 0 && ask.bottom <= box('#scroll-area').bottom,
       compact: box('#scroll-area').bottom - ask.bottom <= 40,
-      sharesRow: paper.top < tab.bottom && paper.bottom > tab.top && paper.left >= tab.right,
+      sharesRow: [size, close].every(r => r.top < tab.bottom && r.bottom > tab.top && r.left >= tab.right)
+        && tab.top < 20 && close.right <= innerWidth,
     };
   })()`);
   assert.deepEqual(brief, { readsFirst: true, usable: true, compact: true, sharesRow: true },
@@ -424,10 +425,20 @@ async function checkDirectQuestions() {
   await until(() => run('innerWidth <= 314'), 'narrow card');
   assert(await run(`(() => {
     const box = selector => document.querySelector(selector).getBoundingClientRect();
-    const paper = box('#paper-select'), tab = box('#tab-translation'), size = box('#larger');
-    return [paper, size].every(r => r.width > 0 && r.top < tab.bottom && r.bottom > tab.top)
-      && document.documentElement.scrollWidth <= innerWidth;
+    const tab = box('#tab-translation'), size = box('#appearance'), docs = box('#documents');
+    return [size, box('#close')].every(r => r.width > 0 && r.top < tab.bottom && r.bottom > tab.top)
+      && docs.width > 0 && docs.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth;
   })()`), 'a narrow text card keeps reading controls together');
+  for (const [trigger, id] of [['appearance', 'larger'], ['documents', 'paper-select']]) {
+    await click('#' + trigger);
+    assert(await run(`(() => {
+      const node = document.getElementById('${id}');
+      const r = node.getBoundingClientRect();
+      return r.width >= 24 && r.height >= 24 && r.left >= 0 && r.right <= innerWidth
+        && node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })()`), 'the compact control must open a reachable ' + id);
+    await click('#' + trigger);
+  }
   await fit();
   await click('#previous-turn summary');
   assert.match(await run('document.getElementById("previous-turn").innerText'), /第一间几点开？/);
@@ -551,7 +562,7 @@ async function checkDirectQuestions() {
   card.emit('will-resize', {}, card.getBounds());
   card.setContentSize(320, 407);
   await until(() => run('Math.abs(innerWidth - 320) <= 3 && Math.abs(innerHeight - 407) <= 3'), 'manually shortened window');
-  assert(await run('!!document.getElementById("paper-bar").offsetWidth'));
+  assert(await run('!!document.getElementById("documents").offsetWidth'));
   await click('#clarify-compare');
   assert(await run(`(() => {
     const mark = document.querySelector('#clarify-source mark');

@@ -64,7 +64,7 @@ app.whenReady().then(async () => {
   const fits = async () => {
     const viewport = await js(`(() => {
       const rect = document.getElementById('scroll-area').getBoundingClientRect();
-      const visible = [...document.querySelectorAll('.source-paragraph, .translation-paragraph')].every(node => {
+      const visible = [...document.querySelectorAll('.source-paragraph, .translation-paragraph, .segment-tools')].every(node => {
         const r = node.getBoundingClientRect();
         return !node.hidden && r.top >= rect.top && r.bottom <= rect.bottom - 8;
       });
@@ -85,8 +85,35 @@ app.whenReady().then(async () => {
   card.setPosition(card.getBounds().x, area.y + area.height - card.getBounds().height);
   const initial = card.getBounds();
   assert.equal(initial.y + initial.height, area.y + area.height, 'initially flush with the work area');
+  const reachable = selector => js(`(() => {
+    const node = document.querySelector(${JSON.stringify(selector)});
+    if (!node?.offsetWidth) return false;
+    const b = node.getBoundingClientRect();
+    return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight
+      && node.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+  })()`);
+  const escape = () => js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+  assert(await js("document.querySelector('main').getBoundingClientRect().top <= 50"), 'one row above the passage');
+  assert(await reachable('#appearance'), 'reading size must be easy to find');
+  await click('#appearance');
+  assert(await reachable('#smaller') && await reachable('#larger'));
+  await click('#larger');
+  assert.equal(await js("getComputedStyle(document.querySelector('.translation-paragraph')).fontSize"), '17px');
+  await click('#normal-size');
+  assert.equal(await js("getComputedStyle(document.querySelector('.translation-paragraph')).fontSize"), '16px');
+  await escape();
+  assert.equal(await js('document.activeElement.id'), 'appearance');
+  assert(await reachable('#documents'), 'document actions must be available');
+  await click('#documents');
+  for (const id of ['paper-select', 'open-references', 'library']) {
+    assert(await reachable('#' + id), 'document action ' + id);
+  }
+  await escape();
+  assert.equal(await js('document.activeElement.id'), 'documents');
+  await settled();
+  assert.deepEqual(card.getBounds(), initial, 'opening tools or returning to normal type must not shift the card');
   await click('.source-toggle');
-  await until(fits, 'English and Chinese above the footer');
+  await until(fits, 'English, Chinese and actions above the footer');
   const expanded = card.getBounds();
   assert(expanded.height > initial.height);
   assert(expanded.y >= area.y && expanded.y + expanded.height <= area.y + area.height);
@@ -130,7 +157,9 @@ app.whenReady().then(async () => {
   const manual = card.getBounds();
   await click('.source-toggle');
   await click('#tab-parallel');
+  await click('#appearance');
   await click('#larger');
+  await escape();
   await settled();
   assert.deepEqual(card.getBounds(), manual);
   assert.deepEqual(requests, ['translate', 'lookup'], 'layout changes should not request another reading');

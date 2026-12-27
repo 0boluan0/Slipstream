@@ -75,3 +75,17 @@ test('manual placement, resizing, screen changes and small work areas take prior
     assert.deepEqual(other.go({ ...answer, [mode]: true }), bounds);
   }
 });
+
+test('a brief word meaning fits without growing on preview and gives way to a long explanation', () => {
+  const h = harness();
+  const word = { lookup: { quote: 'plot' }, lookupStatus: 'loading' };
+  const open = h.go(word);
+  assert(open.height >= 450 && open.height <= 520);
+  assert.deepEqual(h.go({ ...word, lookupPreview: { meaning: '图表' } }), open);
+  const done = { lookup: { quote: 'plot', kind: 'concept', meaning: '图表', basis: 'contextual', note: '显示测量结果。' }, lookupStatus: 'done' };
+  assert.deepEqual(h.go(done), open);
+  const longer = h.go({ ...done, lookup: { ...done.lookup, meaning: '下文有更详细的定义。'.repeat(40) } });
+  assert(longer.height >= 640);
+  assert.deepEqual(h.go(done), longer);
+  assert.deepEqual(h.go(ready), bounds);
+});

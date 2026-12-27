@@ -34,6 +34,7 @@ const { createReadingLevels, followReadingWindow } = require('./reading-window-l
 const ENTRY = path.join(__dirname, 'reading-pin', 'index.html');
 const ENTRY_URL = pathToFileURL(ENTRY).href;
 const MAX_PINS = 12;
+const MIN_READING_HEIGHT = 184;
 const FIRST_CAPTURE = '检测到新文档。这张截图先作为临时阅读。选择或新建阅读后，下次截图会自动找回。';
 const UNKNOWN_CAPTURE = '未识别当前文档来源。这张截图先作为临时阅读，避免混入上一篇的局部定义。';
 
@@ -482,7 +483,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const area = screen.getDisplayMatching(bounds).workArea;
       const height = Math.min(pin.expandedBounds.height, area.height);
       pin.window.setResizable(true);
-      pin.window.setMinimumSize(Math.min(280, area.width), Math.min(220, area.height));
+      pin.window.setMinimumSize(Math.min(280, area.width), Math.min(pin.view.referenceOnly ? 220 : MIN_READING_HEIGHT, area.height));
       pin.window.setBounds({ ...bounds, height, y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) });
     }
     update(pin, { collapsed });
@@ -561,7 +562,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const window = new BrowserWindow({
       ...cardBounds(point, display.workArea),
       minWidth: Math.min(280, display.workArea.width),
-      minHeight: Math.min(220, display.workArea.height),
+      minHeight: Math.min(referenceOnly ? 220 : MIN_READING_HEIGHT, display.workArea.height),
       title: referenceOnly ? 'Slipstream · 本文速查' : 'Slipstream · 阅读卡片',
       frame: false, resizable: true, show: false, alwaysOnTop: !referenceOnly,
       skipTaskbar: true, backgroundColor: readerTheme?.background || '#f7f9fc',
@@ -594,7 +595,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     window.webContents.on('will-attach-webview', (event) => event.preventDefault());
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
-      const allowedFiles = ['index.html', '../../shared/reader-theme.css', '../../shared/folder-state.js', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'references-view.js', 'references.css',
+      const allowedFiles = ['index.html', '../../shared/reader-theme.css', '../../shared/folder-state.js', 'style.css', 'view.js', 'questions-view.js', 'window-controls.js', 'window-controls.css', 'point-word.js', 'references-view.js', 'references.css',
         'math-controls.js', 'comparison-view.js', 'limit-view.js', '../../shared/reading-limits.cjs',
         'piecewise-view.js', 'piecewise.css', '../../shared/piecewise.cjs',
         'sentence-cues.js', 'sentence-view.js', 'progress.js', 'progress.css', 'expression-check.js', 'expression-check.css', 'handwriting.css',
@@ -1991,7 +1992,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       // The compact card can use the window's actual minimum height. The
       // renderer reports layout pixels, native bounds use display points.
       const contentHeight = Math.ceil(payload.height * pin.window.webContents.getZoomFactor());
-      const height = Math.min(area.height, 720, Math.max(220, contentHeight));
+      const height = Math.min(area.height, 720, Math.max(MIN_READING_HEIGHT, contentHeight));
       // When expansion nudges a card up at the bottom edge, keep its original
       // top for the return trip, unless the reader has since moved the card.
       const previous = pin.readingFit;

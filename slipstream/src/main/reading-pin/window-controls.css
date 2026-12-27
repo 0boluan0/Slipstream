@@ -1,0 +1,222 @@
+/* Keep the reading surface at the top of a short card. Leave an actual
+   title-bar gap between the text controls and the window controls. */
+.titlebar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  height: 44px;
+  padding: 4px 9px 4px 15px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper), var(--reader-tile) 20%);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.titlebar :is(button, [popover], .tabs, .window-actions, #selection-bar) { -webkit-app-region: no-drag; }
+.brand { display: flex; align-items: center; gap: 6px; margin-right: 6px; white-space: nowrap; }
+.brand-name { font-size: 14px; font-weight: 660; letter-spacing: -.035em; }
+.brand .stream-mark { --mark-scale: .58; }
+#card-label { font-size: 11px; color: var(--muted); }
+body:not(.collapsed, .reference-only) :is(.brand-name, #card-label) { display: none; }
+.reader-grip { flex: 1 0 28px; align-self: stretch; }
+.window-actions { display: flex; align-items: center; position: relative; gap: 1px; }
+#pin[aria-pressed="true"] { background: var(--reader-highlight); }
+#close:hover { background: #be504a20; }
+body.collapsed .titlebar { height: 100%; border: 0; }
+body.collapsed :is(.tabs, #appearance, #selection-bar),
+body.reference-only :is(.tabs, #appearance),
+body:has(#review.service-text:not([hidden])) :is(.tabs, #appearance) { display: none; }
+body.collapsed #reader-actions:not([popover]) #next-reader span:last-child { display: none; }
+body:not(.collapsed) .titlebar:has(#selection-bar:not([hidden])) {
+  -webkit-app-region: no-drag;
+  & > :not(#selection-bar) { visibility: hidden; }
+}
+
+.tabs { display: flex; padding: 3px; border-radius: 9px; background: var(--reader-tile); }
+.tabs button {
+  min-height: 26px;
+  padding: 3px 9px;
+  font-size: 12px;
+  color: var(--reader-secondary);
+  font-weight: 500;
+  border: 0;
+  white-space: nowrap;
+  border-radius: 6px;
+  &:hover { color: var(--accent); }
+  &[aria-selected="true"] {
+    background: var(--paper);
+    color: var(--accent);
+    box-shadow: 0 1px 4px #0714251a;
+    font-weight: 630;
+  }
+}
+#more-readers, #reader-actions button {
+  min-height: 29px;
+  padding: 4px 6px;
+  border: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--reader-secondary);
+  font-weight: 530;
+  &:hover { color: var(--accent); background: var(--reader-highlight); }
+}
+#reader-actions:not([popover]) {
+  display: contents;
+  & #read-another { gap: 3px; }
+  & #read-another span, & #next-reader span:last-child { display: none; }
+  & #next-reader::after { content: '›'; font-size: 17px; line-height: 1; }
+}
+#reader-number { font-variant-numeric: tabular-nums; max-width: 45px; overflow: hidden; text-overflow: ellipsis; }
+#read-another::before { content: "+"; font: 17px/1 -apple-system, sans-serif; }
+#appearance {
+  margin-right: 10px;
+  padding: 1px;
+  font: 600 15px/1.2 Georgia, serif;
+  color: var(--reader-prose);
+}
+#appearance:has(+ :popover-open) { color: var(--accent); background: var(--reader-highlight); }
+.titlebar:has(#appearance:not([hidden])) .window-actions::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  height: 15px;
+  border-left: 1px solid var(--reader-edge);
+}
+
+:is(#reader-actions, #size-panel, #document-panel):popover-open {
+  position: fixed;
+  margin: 0;
+  inset: 42px 12px auto auto;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 6px;
+  background: var(--paper);
+  color: var(--reader-ink);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: var(--reader-shadow);
+}
+#reader-actions:popover-open {
+  right: clamp(8px, 100vw - 172px, 108px);
+  display: grid;
+  gap: 2px;
+  & button { min-height: 34px; justify-content: flex-start; padding-inline: 9px; font-size: 13px; }
+}
+#size-panel:popover-open {
+  right: clamp(8px, 100vw - 182px, 84px);
+  display: flex;
+  gap: 3px;
+  & button { border: 0; min-height: 38px; flex: 1; color: var(--reader-prose); }
+  & #larger { font-size: 17px; }
+  & #smaller { font-size: 13px; }
+}
+#normal-size { display: grid; gap: 0; min-width: 46px; padding: 3px; font-size: 10px; }
+#current-size { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#documents {
+  min-width: 0;
+  & span { max-width: min(85px, 22vw); overflow: hidden; text-overflow: ellipsis; }
+  &::after {
+    content: "";
+    border: solid currentColor;
+    border-width: 0 1px 1px 0;
+    width: 5px;
+    height: 5px;
+    transform: translateY(-1px) rotate(45deg);
+  }
+}
+#document-panel:popover-open {
+  inset: auto 12px 37px auto;
+  display: grid;
+  gap: 2px;
+  width: 226px;
+  & button { justify-content: flex-start; color: var(--reader-prose); font-size: 13px; padding: 7px 10px; }
+  & button:hover { background: var(--reader-highlight); color: var(--accent); }
+  & #paper-bar { display: grid; gap: 2px; margin: 0; padding: 0 0 3px; border-bottom: 1px solid var(--line); }
+  & label { display: block; padding: 6px 9px 3px; font-size: 11px; color: var(--muted); }
+  & #paper-select { width: 100%; padding: 6px; margin-bottom: 4px; background: var(--soft); font-size: 13px; }
+}
+@media (max-height: 200px) {
+  #document-panel:popover-open {
+    padding-block: 4px;
+    & label { padding-block: 2px 0; }
+    & button { padding-block: 4px; }
+    & #paper-select { margin-bottom: 0; }
+  }
+}
+/* At high zoom the title bar may be half the height of the viewport. */
+@media (max-height: 174px) {
+  :is(#document-panel, #reader-actions, #size-panel):popover-open {
+    inset-block: 0;
+    margin-block: auto;
+    max-height: calc(100vh - 8px);
+  }
+  #document-panel:popover-open {
+    & label { position: absolute; clip-path: inset(50%); }
+    & button { min-height: 26px; padding-block: 1px; }
+    & #paper-select { padding-block: 3px; }
+    & #paper-bar { padding: 0; gap: 0; }
+    @media (max-height: 104px) { padding-block: 1px; gap: 0; }
+  }
+}
+
+@media (max-width: 470px) {
+  .titlebar { padding-inline: 10px 7px; gap: 1px; }
+  .tabs button { padding-inline: 7px; }
+  .titlebar:has(#next-reader:not([hidden])) .brand { display: none; }
+  .reader-grip { flex-basis: 20px; }
+  .titlebar .icon-button { width: 28px; }
+}
+@media (max-width: 390px) {
+  .titlebar { padding-inline: 6px; }
+  body:not(.collapsed, .reference-only) .brand { display: none; }
+  .window-actions { gap: 0; }
+  .tabs button { padding-inline: 6px; }
+  .reader-grip { flex-basis: 15px; }
+  #appearance { margin-right: 2px; }
+  .titlebar .window-actions::before { display: none; }
+  .titlebar .icon-button { width: 26px; }
+  #more-readers { padding-inline: 4px; }
+}
+@media (max-width: 310px) {
+  .titlebar { gap: 0; }
+  .tabs button { padding-inline: 5px; }
+  #card-label { display: none; }
+  .reader-grip { flex-basis: 12px; }
+  #documents { padding-inline: 0; }
+}
+@media (max-width: 275px) {
+  .titlebar { flex-wrap: wrap; height: auto; gap: 1px; }
+  .titlebar:has(#more-readers:not([hidden])) .brand { display: none; }
+  .brand-name { font-size: 11px; }
+  .tabs { order: 1; flex: 1; }
+  .tabs button { flex: 1; min-width: 0; padding-inline: 3px; }
+  #appearance { order: 2; }
+  .reader-grip { flex-basis: max(8px, 100% - 116px); }
+  .titlebar #reader-actions:not([popover]) #next-reader { padding-inline: 2px; }
+  .collapsed .reader-grip, .reference-only .reader-grip { flex-basis: 0; }
+}
+@media (max-width: 210px) {
+  .titlebar .brand { display: none; }
+  .tabs { padding-inline: 0; }
+  .tabs button { font-size: 11px; }
+  #size-panel:popover-open button { padding-inline: 3px; }
+  body.collapsed .titlebar { padding-inline: 4px; flex-wrap: nowrap; }
+  body.collapsed #reader-actions:not([popover]) #next-reader::after { display: none; }
+  body.collapsed .reader-grip { flex: 1 0 6px; }
+  body.collapsed .titlebar .icon-button { width: 22px; padding-inline: 2px; }
+}
+/* The collapsed bar is 46 display points tall even at 200% zoom. */
+@media (max-height: 38px) {
+  body.collapsed .titlebar { padding-block: 0; }
+  body.collapsed .titlebar :is(.icon-button, #next-reader) {
+    height: calc(100vh - 2px);
+    min-height: 0;
+    padding-block: 0;
+  }
+  body.collapsed .titlebar img { height: min(17px, 100vh - 4px); }
+}
+@media (forced-colors: active), (prefers-contrast: more) {
+  .tabs button[aria-selected="true"] { outline: 1px solid currentColor; outline-offset: -2px; text-decoration: underline; }
+}

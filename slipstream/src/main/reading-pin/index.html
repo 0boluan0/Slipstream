@@ -7,6 +7,7 @@
   <title>Slipstream · 阅读卡片</title>
   <link rel="stylesheet" href="../../shared/reader-theme.css">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./window-controls.css">
   <link rel="stylesheet" href="./progress.css">
   <link rel="stylesheet" href="./references.css">
   <link rel="stylesheet" href="../../shared/image-preview.css">
@@ -23,33 +24,31 @@
 </head>
 <body>
   <header class="titlebar" id="titlebar">
-    <span class="brand"><span class="stream-mark" aria-hidden="true"></span>Slipstream <span id="card-label">阅读</span></span>
+    <span class="brand"><span class="stream-mark" aria-hidden="true"></span><span class="brand-name">Slipstream</span> <span id="card-label">阅读</span></span>
+    <div class="tabs" role="tablist" aria-label="阅读方式">
+      <button id="tab-translation" role="tab" aria-selected="true" aria-controls="reading-content" data-mode="translation">译文</button>
+      <button id="tab-parallel" role="tab" aria-selected="false" aria-controls="reading-content" data-mode="parallel" tabindex="-1">对照</button>
+      <button id="tab-image" role="tab" aria-selected="false" aria-controls="original" data-mode="image" tabindex="-1">截图</button>
+    </div>
+    <div class="reader-grip" aria-hidden="true"></div>
     <button id="more-readers" hidden popovertarget="reader-actions" title="更多阅读操作" aria-label="更多阅读操作">•••</button>
     <div id="reader-actions">
       <button id="next-reader" hidden title="下一张 · Ctrl Tab，上一张 · Ctrl Shift Tab">
         <span id="reader-number"></span><span>下一张</span>
       </button>
-      <button id="read-another" hidden>再查一处</button>
+      <button id="read-another" aria-label="再查一处" hidden>再查<span>一处</span></button>
+    </div>
+    <button id="appearance" class="icon-button" title="调整阅读字号" aria-label="调整阅读字号" popovertarget="size-panel">Aa</button>
+    <div id="size-panel" class="type-controls" popover role="group" aria-label="阅读字号">
+      <button id="smaller" aria-label="缩小字号" title="缩小字号">A−</button>
+      <button id="normal-size" title="恢复默认字号" aria-label="恢复默认字号"><span id="current-size" aria-live="polite">16</span><span>还原</span></button>
+      <button id="larger" aria-label="放大字号" title="放大字号">A+</button>
     </div>
     <div class="window-actions">
       <button id="collapse" class="icon-button" title="收起卡片 · 双击顶部" aria-label="收起卡片" aria-expanded="true"><img src="./icons/Minus.svg" alt=""></button>
       <button id="pin" class="icon-button" title="取消置顶" aria-label="置顶" aria-pressed="true"><img src="./icons/PushPin.svg" alt=""></button>
       <button id="close" class="icon-button" title="关闭卡片 · Esc" aria-label="关闭这张卡片"><img src="./icons/X.svg" alt=""></button>
     </div>
-  </header>
-  <div class="toolbar">
-    <div class="tabs" role="tablist" aria-label="阅读方式">
-      <button id="tab-translation" role="tab" aria-selected="true" aria-controls="reading-content" data-mode="translation">译文</button>
-      <button id="tab-parallel" role="tab" aria-selected="false" aria-controls="reading-content" data-mode="parallel" tabindex="-1">对照</button>
-      <button id="tab-image" role="tab" aria-selected="false" aria-controls="original" data-mode="image" tabindex="-1">截图</button>
-    </div>
-    <div id="paper-bar" hidden>
-      <label for="paper-select" class="sr-only">这张卡片所属的阅读</label>
-      <select id="paper-select"><option value="">临时阅读</option></select>
-      <button id="open-references" class="text-button">本文速查</button>
-      <button id="paper-manage" class="text-button" aria-controls="paper-management" aria-expanded="false" hidden>管理</button>
-    </div>
-    <div class="type-controls" aria-label="阅读字号"><button id="smaller" aria-label="缩小字号" title="缩小字号">A−</button><button id="larger" aria-label="放大字号" title="放大字号">A+</button></div>
     <div id="selection-bar" role="group" aria-label="查询所选内容" hidden>
       <span id="selection-preview" lang="en"></span>
       <span id="selection-limit" role="note" hidden></span>
@@ -57,6 +56,15 @@
       <button id="ask-selection" title="按回车打开提问框" aria-keyshortcuts="Enter" hidden>问这一处</button>
       <button id="clear-selection" class="icon-button" aria-label="取消选择，恢复阅读工具" title="取消选择 · Esc"><img src="./icons/X.svg" alt=""></button>
     </div>
+  </header>
+  <div id="document-panel" class="toolbar" popover role="group" aria-label="当前阅读与卡片">
+    <div id="paper-bar" hidden>
+      <label for="paper-select" class="sr-only">这张卡片所属的阅读</label>
+      <select id="paper-select"><option value="">临时阅读</option></select>
+      <button id="open-references" class="text-button">本文速查</button>
+      <button id="paper-manage" class="text-button" aria-controls="paper-management" aria-expanded="false" hidden>管理</button>
+    </div>
+    <button id="library" class="text-button">卡片盒</button>
   </div>
   <main id="scroll-area">
     <div id="restored" role="status" hidden>窗口已恢复。请检查未提交的输入。<button type="button" class="text-button">知道了</button></div>
@@ -307,11 +315,14 @@
       </form>
     </div>
     <button id="lookup-retry" hidden>重试这一处</button><button id="lookup-settings" class="text-button" hidden>配置模型，获取概念与上下文解释</button>
-    <div id="lookup-references"></div><button id="reference-from-lookup" class="text-button" hidden>记入本文速查</button>
-    <div class="term-save-row">
-      <span id="save-note" class="muted">保留解释与这段原文</span>
-      <button id="pending-library" class="text-button" hidden>去卡片盒下载</button>
-      <button id="save-term">存为卡片</button>
+    <div id="lookup-references"></div>
+    <div class="lookup-tools">
+      <button id="reference-from-lookup" class="text-button" hidden>记入本文速查</button>
+      <div class="term-save-row">
+        <span id="save-note" class="muted">保留解释与这段原文</span>
+        <button id="pending-library" class="text-button" hidden>去卡片盒下载</button>
+        <button id="save-term">存为卡片</button>
+      </div>
     </div>
   </aside>
   <footer>
@@ -320,7 +331,7 @@
       <button id="answer-scroll" class="text-button" aria-controls="lookup-body" hidden>继续读回答 ↓</button>
     </div>
     <div class="footer-actions">
-      <button id="library" class="text-button">卡片盒</button>
+      <button id="documents" class="text-button" popovertarget="document-panel" title="切换阅读、本文速查和卡片盒"><span>速查与卡片</span></button>
       <details id="processing-info"><summary title="查看这张卡片的内容发送到了哪里" aria-label="查看数据去向">数据去向</summary><div class="info-popover"><p id="destination">截图文字识别在本机完成</p><button id="footer-settings"><img src="./icons/GearSix.svg" alt="">打开设置</button></div></details>
       <button id="copy" class="icon-button" title="复制完整译文" aria-label="复制完整译文" disabled><img src="./icons/Copy.svg" alt=""></button>
     </div>
@@ -393,6 +404,7 @@
 <script src="./piecewise-view.js"></script>
 <script src="./limit-view.js"></script>
 <script src="./window-controls.js"></script>
+<script src="./point-word.js"></script>
 <script src="./formula-viewer.js"></script>
 <script src="./progress.js"></script>
 <script src="../../shared/ink-symbols.cjs"></script>

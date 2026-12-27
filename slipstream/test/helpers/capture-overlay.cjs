@@ -119,6 +119,24 @@ app.whenReady().then(async () => {
   assert.equal(calls.at(-1).value.mode, 'formula', 'a mode cannot change during the drag');
   await key('3');
   await until(() => current('note'), 'small handwritten paragraph');
+  for (const interruption of ['capture', 'blur']) {
+    await run("document.addEventListener('pointerdown', e => { window.dragId = e.pointerId; }, { once: true })");
+    await send('mouseDown', 10, 270);
+    await send('mouseMove', 95, 288, true);
+    assert(await selected(), 'starts a real pointer selection');
+    if (interruption === 'capture') {
+      await run('document.body.releasePointerCapture(window.dragId)');
+      await send('mouseMove', 120, 298);
+    } else {
+      await run("window.dispatchEvent(new Event('blur'))");
+    }
+    assert(await clear(), 'stop displaying an interrupted selection');
+    assert.match(await run("document.getElementById('instruction').innerText"), /重新框选/);
+    assert(await run("document.getElementById('guide').offsetWidth > 0"), 'the next step must be visible');
+    await send('mouseUp', 295, 342);
+    assert.equal(calls.length, 4, 'a late release must not submit the old rectangle');
+    assert(await current('note'), 'keep the chosen mode for the new selection');
+  }
   await send('mouseDown', 10, 273);
   await send('mouseUp', 501, 308);
   await until(() => calls.length === 5, 'submit note');

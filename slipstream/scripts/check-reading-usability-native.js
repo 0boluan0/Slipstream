@@ -251,7 +251,8 @@ app.whenReady().then(async () => {
   assert.equal(compact.getBounds().height, 410);
   for (const width of [460, 344]) {
     const previousWindows = new Set(BrowserWindow.getAllWindows());
-    manager.openText('We discuss root-N consistency in this paragraph.\n\nWe then consider another part of the argument.');
+    // Leave room above the selection to scroll to either edge, even with a one-line toolbar.
+    manager.openText('Let us first review the assumptions on the sample and the rate of convergence. We discuss root-N consistency in this paragraph.\n\nWe then consider another part of the argument.');
     const shortPin = BrowserWindow.getAllWindows().find(window => !previousWindows.has(window));
     await until(async () => (await snapshot(shortPin)).phase === 'done', 'short-window translation');
     await js(shortPin, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
@@ -283,8 +284,10 @@ app.whenReady().then(async () => {
         const range = window.getSelection().getRangeAt(0);
         const visible = [...range.getClientRects()].every(r =>
           [r.top + 2, r.bottom - 2].every(y => document.elementFromPoint(r.left + 2, y)?.closest('.source-paragraph')));
-        return { page: scrollY, reading: document.getElementById('scroll-area').scrollTop, visible }; })()`);
+        return { page: scrollY, reading: document.getElementById('scroll-area').scrollTop,
+          edge: document.getElementById('selection-bar').dataset.edge, visible }; })()`);
       assert(width === 460 ? origin.reading > 0 : origin.page > 0, 'exercise a scrolled reading area and a scrolled document');
+      if (width === 344) assert.equal(origin.edge, escape ? 'top' : 'bottom', 'dock clear of the selected text');
       assert(origin.visible, 'each selected line must remain visible above the footer and clear of the toolbar');
       const callsBefore = lookupCalls;
       let releaseLookup;

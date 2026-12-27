@@ -2,14 +2,25 @@
 
 window.createReadingWindowControls = function createReadingWindowControls(act) {
   const byId = id => document.getElementById(id);
-  const compact = window.matchMedia('(max-width: 275px)');
+  const compact = window.matchMedia('(max-width: 365px)');
   const actions = byId('reader-actions');
   const more = byId('more-readers');
   const next = byId('next-reader');
   const another = byId('read-another');
 
-  function closeMenu() {
-    if (actions.matches(':popover-open')) actions.hidePopover();
+  const panels = new Map([
+    [actions, more],
+    [byId('size-panel'), byId('appearance')],
+    [byId('document-panel'), byId('documents')],
+  ]);
+  function closeMenu(restore = false) {
+    for (const [panel, trigger] of panels) {
+      if (!panel.matches(':popover-open')) continue;
+      panel.hidePopover();
+      if (restore) trigger.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
   }
 
   function layout() {
@@ -18,7 +29,7 @@ window.createReadingWindowControls = function createReadingWindowControls(act) {
     more.hidden = !showMenu;
     if (showMenu && !actions.popover) actions.popover = 'auto';
     if (!showMenu && actions.popover) {
-      closeMenu();
+      if (actions.matches(':popover-open')) actions.hidePopover();
       actions.removeAttribute('popover');
     }
   }
@@ -32,13 +43,19 @@ window.createReadingWindowControls = function createReadingWindowControls(act) {
   // Read the new breakpoint before paint, even if 'change' is still queued.
   window.addEventListener('resize', layout);
   compact.addEventListener('change', layout);
-  window.addEventListener('blur', closeMenu);
+  window.addEventListener('blur', () => closeMenu());
+  byId('document-panel').addEventListener('click', event => {
+    if (event.target.closest('button')) closeMenu();
+  });
+  for (const panel of panels.keys()) {
+    panel.addEventListener('beforetoggle', event => {
+      if (event.newState === 'open') byId('processing-info').open = false;
+    });
+  }
   document.addEventListener('keydown', event => {
     if (event.isComposing || event.defaultPrevented || document.querySelector('dialog[open]')) return;
-    if (event.key === 'Escape' && actions.matches(':popover-open')) {
+    if (event.key === 'Escape' && closeMenu(true)) {
       event.preventDefault();
-      closeMenu();
-      more.focus();
     } else if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'Tab' && !next.hidden) {
       event.preventDefault();
       if (!event.repeat) navigate(event.shiftKey ? 'previous-reader' : 'next-reader');
@@ -51,7 +68,9 @@ window.createReadingWindowControls = function createReadingWindowControls(act) {
   next.onclick = () => navigate('next-reader');
   byId('pin').onclick = () => act('toggle-top');
   byId('collapse').onclick = () => act('collapse');
-  byId('titlebar').ondblclick = (event) => { if (!event.target.closest('button')) act('collapse'); };
+  byId('titlebar').ondblclick = event => {
+    if (!event.target.closest('button, [popover], .tabs, #selection-bar')) act('collapse');
+  };
 
   window.readingPin.onPosition(({ index, total }) => {
     next.hidden = total < 2;
@@ -62,6 +81,7 @@ window.createReadingWindowControls = function createReadingWindowControls(act) {
 
   return function renderWindowControls(state) {
     byId('card-label').textContent = state.collapsed ? '双击展开' : '阅读';
+    if (state.collapsed) closeMenu();
     document.body.classList.toggle('collapsed', Boolean(state.collapsed));
     another.hidden = !state.homeShortcut || state.collapsed;
     another.title = '回到首页，保留这张阅读卡片 · ' + state.homeShortcut;

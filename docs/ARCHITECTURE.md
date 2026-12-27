@@ -26,7 +26,9 @@ After the user completes the built-in image-and-text trial and enables professio
 
 `reading-service.js` owns translation and lookup contracts. Model output is untrusted: professional terms must match complete source words, may be empty, and have bounded counts and lengths. Explanations are requested only after a user selects a term or phrase. `reading-document.js` retains segment progress and standalone source equations. There is no action extraction or official lookup in this path.
 
-`reading-pin/` renders translation first, parallel source on demand, and screenshot review when an image exists. Hidden image tabs are excluded from keyboard navigation for pasted text. `reading-math.cjs` and bundled KaTeX assets render math locally. Image transcription and math-preservation checks can identify some failures but do not prove visual or semantic accuracy; the original selection remains available for comparison.
+`reading-pin/` shows the translation first. The reader can reveal the source or inspect an existing screenshot. Pasted text skips the screenshot tab. `reading-math.cjs` and bundled KaTeX assets render math locally. Image and formula checks catch some mistakes. Keep the original available for comparison.
+
+`reading-pin/point-word.js` resolves a modifier click to a literal run of English prose. Hover draws a local CSS highlight. Only a completed click with the same text node, offsets and revision invokes the existing lookup command. That command validates the range again in the main process. The renderer keeps a temporary range for the exact occurrence. `reading-window-size.js` expands a short definition once and allows additional space for longer answers. A manual resize takes precedence.
 
 `term-card-store.js` writes explicitly saved explanations and source passages to Markdown under the system Documents folder. It uses revision checks for external edits and stores links as local Markdown links. `term-library.js` provides a separate sandboxed window for search, editing, links and backlinks; the reading home opens this same library.
 

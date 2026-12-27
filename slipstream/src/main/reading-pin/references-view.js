@@ -199,14 +199,28 @@ window.readingReferences = (() => {
     state = next;
     const references = state.references;
     const enabled = Boolean(references?.enabled);
+    const only = state.referenceOnly;
+    const tools = $('document-panel');
+    const menu = enabled && !only;
+    const library = $('library');
+    // Keep the paper selector in the dedicated reference window. In a
+    // reading card, surface the current document without a second toolbar.
+    document.body.classList.toggle('reference-only', Boolean(only));
+    if (only && tools.hasAttribute('popover')) tools.removeAttribute('popover');
+    if (!only && !tools.hasAttribute('popover')) tools.popover = 'auto';
+    if (menu && library.parentElement !== tools) tools.append(library);
+    if (!menu && library.parentElement === tools) $('documents').after(library);
+    if (!menu && tools.matches(':popover-open')) tools.hidePopover();
+    $('documents').hidden = !menu;
     $('paper-bar').hidden = !enabled;
     if (!enabled) return;
     const paper = references.paper;
-    const only = state.referenceOnly;
     $('paper-manage').hidden = !only || !paper || Boolean(editor);
     $('paper-bar').hidden = only && !references.papers.length && !paper;
     $('paper-select').labels[0].textContent = only ? '切换阅读' : '这张卡片所属的阅读';
-    document.body.classList.toggle('reference-only', Boolean(only));
+    $('paper-select').labels[0].classList.toggle('sr-only', Boolean(only));
+    $('documents').firstElementChild.textContent = paper?.title || '速查与卡片';
+    $('documents').title = [paper?.title, '切换阅读、本文速查和卡片盒'].filter(Boolean).join(' · ');
     const optionsKey = JSON.stringify(references.papers);
     if ($('paper-select').dataset.options !== optionsKey) {
       $('paper-select').dataset.options = optionsKey;
@@ -323,6 +337,7 @@ window.readingReferences = (() => {
     $('reading-content').after($('reference-offer'), $('reference-extract'));
     $('paper-select').onchange = async () => {
       const value = $('paper-select').value;
+      if ($('document-panel').matches(':popover-open')) $('document-panel').hidePopover();
       if (value === '__new__') {
         if (await action('paper-create')) await action('reference-open');
       } else await action('paper-select', { paperId: value || null });

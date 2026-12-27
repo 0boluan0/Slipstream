@@ -153,9 +153,6 @@
     & > .review-actions { margin-top: 3px; }
   }
 }
-@media (max-width: 385px) and (max-height: 500px) {
-  body:has(#review[data-ink]:not([hidden]), #translation[data-single-formula]) #paper-bar { display: none; }
-}
 @media (max-height: 390px) {
   #ink-original { gap: 4px; margin-bottom: 6px; }
   #ink-original span { display: none; }

@@ -285,7 +285,7 @@ function compareClarification(open, assume) {
   showReadingStatus();
 }
 
-function requestLookup(selection) {
+function requestLookup(selection, wordRange) {
   if (!questions.begin(selection)) {
     byId('selection-bar').hidden = true;
     return;
@@ -303,7 +303,7 @@ function requestLookup(selection) {
   const segment = state?.segments?.find(item => item.id === selection.segmentId);
   const source = selection.target === 'translation' ? segment.translation : segment.source;
   const quote = selection.target === 'paragraph' ? '' : selection.referenceSymbol ?? source.slice(selection.start, selection.end);
-  lookupReveal = { request: lookupRequest, quote, scheduled: false };
+  lookupReveal = { request: lookupRequest, quote, wordRange, scheduled: false };
   compareClarification(false);
   byId('lookup-body').scrollTop = byId('lookup-panel').scrollTop = 0;
   byId('lookup-evidence').open = false;
@@ -489,8 +489,8 @@ function fitReading() {
   const layout = JSON.stringify([state.revision, mode, fontSize, [...sourceOpen], expanded, formulaViewer.height()]);
   if (lastFit === layout) return;
   lastFit = layout;
-  // Include the actual reading toolbar, paper controls, notices and inset,
-  // even when they wrap. scrollHeight alone can never shrink an empty panel.
+  // Include the visible controls, notices and inset, even when they wrap.
+  // scrollHeight alone can never shrink an empty panel.
   const area = byId('scroll-area');
   const end = byId('reading-content').getBoundingClientRect().bottom;
   const content = end - area.getBoundingClientRect().top + area.scrollTop + parseFloat(getComputedStyle(area).paddingBottom);
@@ -527,7 +527,7 @@ function showReadingStatus() {
   };
   if (state.explainSupported && segments.length && !state.lookup && mode !== 'image') {
     labels.done = mode === 'translation' && !sourceOpen.size
-      ? '选中中文追问 · 展开原文查词' : '划英文查词 · 中英文都能问';
+      ? '选中译文可追问' : `按住 ${window.readingPin.wordModifier || 'Alt'} 点英文查词`;
   }
   if (comparing) {
     labels.done = '划选原文可查词或提问';
@@ -581,6 +581,9 @@ function render(next) {
   if (next.rendererRestored) byId('restored').hidden = false;
   questions.render(next, state);
   const previousLookup = state?.lookup;
+  if (!next.lookup || state?.lookupSequence !== next.lookupSequence || state?.revision !== next.revision) {
+    CSS.highlights.delete('reader-word');
+  }
   const saveFailed = state?.saveStatus === 'saving' && state.lookupSequence === next.lookupSequence
     && ['deferred', 'inaccessible', 'error'].includes(next.saveStatus);
   if (state?.revision !== next.revision) {
@@ -763,6 +766,10 @@ function render(next) {
     const scope = lookup?.originalRange ? '问选中的英文' : lookup?.quote ? '问选中的中文'
       : state.captionOnly ? '问这段图注' : asFormula ? '问这条公式' : single ? '问这一段' : `问第 ${lookup?.segmentId + 1} 段`;
     const fragment = state.lookupStatus === 'error' && clarification && lookup?.fragment;
+    const gloss = concept && !lookup?.reference && !lookup?.localCard
+      && (state.lookupStatus === 'loading' || (state.lookupStatus === 'done' && lookup?.basis === 'contextual'))
+      && /^[\p{L}\p{M}\p{N}'’ \u2010\u2011-]{1,30}$/u.test(lookup?.quote || '');
+    byId('lookup-panel').toggleAttribute('data-gloss', Boolean(gloss));
     byId('lookup-title').textContent = composing ? scope
       : fragment ? '原式片段 · 回答不完整'
       : clarification && lookup.formulaFact ? '本机核对' + (basis || ' · 依据原式')
@@ -771,7 +778,7 @@ function render(next) {
       : directed ? 'AI 回答 · 条件可能读反'
       : clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解') + basis
       : lookup?.reference ? '本文定义 · 本地速查' : lookup?.localCard ? '已存卡片 · 本地解释'
-      : concept ? '术语与词句解释' : '词句翻译';
+      : gloss ? (state.lookupStatus === 'loading' ? '查词' : 'AI 释义') : concept ? '术语与词句解释' : '词句翻译';
     const quote = lookup?.reference ? window.readingReferences.symbolText(lookup.quote) : lookup?.question || lookup?.quote || '';
     const quoteNode = byId('lookup-quote');
     quoteNode.lang = clarification && (!lookup.originalRange || lookup.question) ? 'zh-CN' : 'en';
@@ -784,7 +791,13 @@ function render(next) {
       general: '通用释义 · 模型未找到原文定义',
       unverified: '模型解释 · 原文依据未确认',
     };
-    byId('lookup-basis').hidden = !showBasis;
+    const origin = byId('lookup-basis');
+    const parent = gloss ? byId('lookup-title').parentElement : byId('lookup-result');
+    if (origin.parentElement !== parent) {
+      if (gloss) byId('lookup-title').after(origin);
+      else parent.prepend(origin);
+    }
+    origin.hidden = !showBasis;
     byId('lookup-basis').textContent = showBasis ? basisLabels[lookup?.basis] || basisLabels.unverified : '';
     const preview = state.lookupStatus === 'loading' && state.lookupPreview?.quote === lookup?.quote ? state.lookupPreview : null;
     const lookupSegment = clarification && segments.find(segment => segment.id === lookup?.segmentId);
@@ -795,11 +808,11 @@ function render(next) {
       quotedFrom: state.lookupStatus === 'done' ? lookupSegment?.source : undefined,
     });
     byId('lookup-meaning').setAttribute('aria-busy', String(state.lookupStatus === 'loading'));
-    byId('meaning-label').hidden = lookup?.reference || !concept || state.lookupStatus !== 'done';
+    byId('meaning-label').hidden = gloss || lookup?.reference || !concept || state.lookupStatus !== 'done';
     byId('lookup-meaning').hidden = Boolean(lookup?.reference) || composing;
     byId('lookup-note').hidden = Boolean(lookup?.reference);
     window.renderReadingMath(byId('lookup-note'), lookup?.note || '');
-    byId('note-label').hidden = lookup?.reference || !lookup?.note;
+    byId('note-label').hidden = gloss || lookup?.reference || !lookup?.note;
     const showEvidence = showBasis && Boolean(lookup?.sourceQuote);
     byId('lookup-evidence').hidden = !showEvidence;
     byId('lookup-evidence').querySelector('summary').textContent = lookup?.basis === 'defined' ? '查看原文定义句' : '查看相关原文';
@@ -814,7 +827,7 @@ function render(next) {
     const blocked = ['pending', 'deferred', 'inaccessible'].includes(state.saveStatus);
     byId('pending-library').hidden = !blocked;
     byId('pending-library').textContent = state.saveStatus === 'inaccessible' ? '检查卡片盒' : '去卡片盒下载';
-    byId('save-note').hidden = blocked;
+    byId('save-note').hidden = blocked || (gloss && !state.saveStatus);
     byId('save-term').textContent = state.saveStatus === 'saving' ? '正在保存…' : state.saveStatus === 'saved' ? '打开卡片'
       : state.saveStatus === 'deferred' ? '重试保存' : lookup?.reference ? '存为知识卡片' : '存为卡片';
     byId('save-note').textContent = state.saveStatus === 'saved' ? '已保存在本地' : state.saveStatus === 'error' ? '保存失败，可重试' : lookup?.reference ? '保留为长期知识' : '保留解释与这段原文';
@@ -847,6 +860,9 @@ function render(next) {
         return;
       }
       const rect = panel.getBoundingClientRect();
+      if (reveal.wordRange && reveal.quote === state.lookup?.quote) {
+        window.markPointLookup(byId('scroll-area'), reveal.wordRange, reveal.quote);
+      }
       // Only the user's new lookup may move the page, never its later results.
       if (rect.bottom <= 0 || rect.top >= window.innerHeight) panel.scrollIntoView({ block: 'start' });
     });
@@ -869,36 +885,37 @@ function placeSelectionBar() {
   if (bar.dataset.edge !== edge) bar.dataset.edge = edge;
 }
 
-function captureSelection() {
-  if (!state || !['done', 'partial', 'translating'].includes(state.phase)) return;
-  const selection = window.getSelection();
-  if (!selection || selection.isCollapsed || !selection.rangeCount) {
-    byId('selection-bar').hidden = true;
-    return;
-  }
-  const range = selection.getRangeAt(0);
+function selectionTarget(range) {
+  if (!state || state.collapsed || !['done', 'partial', 'translating'].includes(state.phase)) return;
   const element = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement;
   const paragraph = element?.closest('.source-paragraph, .translation-paragraph, #clarify-source, #clarify-translation');
-  if (!paragraph || !paragraph.contains(range.endContainer)) { byId('selection-bar').hidden = true; return; }
+  if (!paragraph || !paragraph.contains(range.endContainer)) return;
   const translated = paragraph.classList.contains('translation-paragraph') || paragraph.id === 'clarify-translation';
   const inComparison = paragraph.id === 'clarify-source' || paragraph.id === 'clarify-translation';
   const segmentId = Number(paragraph.dataset.segmentId);
   const segment = state.segments.find(item => item.id === segmentId);
   if (!segment || (inComparison && (!paragraph.offsetWidth || state.lookup?.kind !== 'clarification'
-    || state.lookup.segmentId !== segmentId || paragraph.dataset.mathSource !== (translated ? segment.translation : segment.source)))) {
-    byId('selection-bar').hidden = true;
-    return;
-  }
-  if (translated && (!state.explainSupported || segment.status !== 'done')) {
-    byId('selection-bar').hidden = true;
-    return;
-  }
+    || state.lookup.segmentId !== segmentId || paragraph.dataset.mathSource !== (translated ? segment.translation : segment.source)))) return;
+  if (translated && (!state.explainSupported || segment.status !== 'done')) return;
   const sourceSelection = window.readingMathSelection(paragraph, range);
-  if (!sourceSelection?.text.trim() || sourceSelection.text.length > 1500) { byId('selection-bar').hidden = true; return; }
+  if (!sourceSelection?.text.trim() || sourceSelection.text.length > 1500) return;
   const { start, end, text } = sourceSelection;
-  if (!translated && !inComparison && progress.waitingForSource(state, segment)) sourceOpen.add(segmentId);
-  selected = { segmentId, start, end, ...(translated ? { target: 'translation' } : {}),
+  const choice = { segmentId, start, end, ...(translated ? { target: 'translation' } : {}),
     ...(inComparison ? { fromComparison: state.lookupSequence } : {}) };
+  return { revision: state.revision, translated, inComparison, text, choice, segment };
+}
+
+function captureSelection() {
+  const selection = window.getSelection();
+  const target = selection?.rangeCount && !selection.isCollapsed && selectionTarget(selection.getRangeAt(0));
+  if (!target) {
+    byId('selection-bar').hidden = true;
+    return;
+  }
+  const { translated, inComparison, text, choice, segment } = target;
+  const { start, end } = choice;
+  if (!translated && !inComparison && progress.waitingForSource(state, segment)) sourceOpen.add(segment.id);
+  selected = choice;
   byId('selection-preview').lang = translated ? 'zh-CN' : 'en';
   byId('selection-preview').textContent = text;
   byId('lookup-selection').lastChild.textContent = translated ? '讲讲这里' : state.explainSupported ? '解释所选' : '翻译所选';
@@ -1025,6 +1042,8 @@ function changeFont(delta) {
   document.documentElement.style.setProperty('--reading-size', `${fontSize}px`);
   byId('smaller').disabled = fontSize === 13;
   byId('larger').disabled = fontSize === 24;
+  byId('current-size').textContent = String(fontSize);
+  byId('appearance').title = '调整阅读字号 · 当前 ' + fontSize;
   expressionCheck.fit();
   comparison.reflow();
   scheduleReadingFit();
@@ -1032,6 +1051,7 @@ function changeFont(delta) {
 }
 byId('smaller').onclick = () => changeFont(-1);
 byId('larger').onclick = () => changeFont(1);
+byId('normal-size').onclick = () => changeFont(16 - fontSize);
 document.querySelectorAll('[role="tab"]').forEach((button) => {
   button.onclick = () => setMode(button.dataset.mode);
   button.onkeydown = (event) => {
@@ -1042,6 +1062,11 @@ document.querySelectorAll('[role="tab"]').forEach((button) => {
       : (modes.indexOf(mode) + (event.key === 'ArrowRight' ? 1 : modes.length - 1)) % modes.length;
     setMode(modes[index], true);
   };
+});
+window.installPointLookup(selectionTarget, (choice, wordRange) => {
+  const segment = state.segments.find(item => item.id === choice.segmentId);
+  if (progress.waitingForSource(state, segment)) sourceOpen.add(segment.id);
+  requestLookup(choice, wordRange);
 });
 document.addEventListener('selectionchange', captureSelection);
 window.addEventListener('scroll', placeSelectionBar, { passive: true });

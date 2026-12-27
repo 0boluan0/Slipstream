@@ -145,6 +145,12 @@ function reset(message) {
   get('instruction').textContent = message || labels[mode] || defaultInstruction;
   render();
 }
+function interruptDrag() {
+  if (!origin || submitted) return;
+  magnify = false;
+  cursor = null;
+  reset('拖动中断，请重新框选');
+}
 function cancel() {
   if (submitted) return;
   submitted = true;
@@ -164,7 +170,8 @@ document.addEventListener('pointerdown', event => {
   cursor = point(event);
   origin = { ...cursor, id: event.pointerId, mode };
   magnify = event.shiftKey;
-  document.body.setPointerCapture(event.pointerId);
+  try { document.body.setPointerCapture(event.pointerId); }
+  catch { interruptDrag(); return; }
   render();
 });
 document.addEventListener('pointermove', event => {
@@ -177,8 +184,10 @@ document.addEventListener('pointerleave', () => {
   if (!origin && !submitted) { cursor = null; render(); }
 });
 for (const type of ['pointercancel', 'lostpointercapture']) document.addEventListener(type, event => {
-  if (origin?.id === event.pointerId && !submitted) reset();
+  if (origin?.id === event.pointerId) interruptDrag();
 });
+// Focus can move to another display before the matching release arrives.
+window.addEventListener('blur', interruptDrag);
 document.addEventListener('pointerup', async event => {
   if (!origin || origin.id !== event.pointerId || event.button !== 0 || submitted) return;
   // A fast release can arrive several characters after the last move event.

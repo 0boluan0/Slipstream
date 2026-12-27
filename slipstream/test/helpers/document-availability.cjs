@@ -229,6 +229,8 @@ async function referencesCheck() {
   const sourceState = () => origin.webContents.executeJavaScript('window.readingPin.act("ready").then(r => r.state)');
   await new Promise(resolve => win.webContents.once('did-finish-load', resolve));
   await until(async () => (await sourceState()).phase === 'done', 'read without the reference file');
+  await click('documents');
+  assert(await visible('open-references'), 'the document menu must open while the reference file is offline');
   await click('open-references');
   await until(() => win !== origin, 'linked reference window');
   if (win.webContents.isLoading()) await new Promise(resolve => win.webContents.once('did-finish-load', resolve));
