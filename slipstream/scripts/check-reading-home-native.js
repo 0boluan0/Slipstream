@@ -686,6 +686,10 @@ app.whenReady().then(async () => {
     for (const [i, name] of ['ink-formula', 'ink-note', 'reading-capture-primary'].entries()) {
       await js(`document.querySelector('.${name}').click()`);
       await until(async () => screenRequests === i + 3 && await js('document.activeElement.id === "reading-input"'), 'return to draft after ' + name);
+      // A pending return from Settings used to focus its trigger one frame
+      // after the cancelled selector had already focused the draft.
+      assert(await js(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+        resolve(document.activeElement.id === "reading-input"))))`), 'typing focus stays on the draft after ' + name);
       assert.deepEqual(await mark(), start);
     }
     assert.deepEqual(initialModes.slice(2), ['formula', 'note', 'regular']);

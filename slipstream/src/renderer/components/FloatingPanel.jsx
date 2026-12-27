@@ -559,14 +559,18 @@ export default function FloatingPanel({
 
   if (!requestCoordinatorRef.current) requestCoordinatorRef.current = createRequestCoordinator();
 
-  const revokePendingSettingsNavigation = useCallback(() => {
-    settingsOpenIntentRef.current = null;
-    setSettingsOpenIntent(null);
-    verificationSettingsSettlementRef.current = null;
+  const clearSettingsReturnFocus = useCallback(() => {
     settingsReturnFocusRef.current = null;
     settingsReturnFocusElementRef.current = null;
     settingsReturnFocusReadyRef.current = false;
   }, []);
+
+  const revokePendingSettingsNavigation = useCallback(() => {
+    settingsOpenIntentRef.current = null;
+    setSettingsOpenIntent(null);
+    verificationSettingsSettlementRef.current = null;
+    clearSettingsReturnFocus();
+  }, [clearSettingsReturnFocus]);
 
   const settleFailedScreenshotCancellation = useCallback((screenshotToken) => {
     if (processingCancelRunRef.current.failedScreenshotToken !== screenshotToken) return false;
@@ -912,6 +916,9 @@ export default function FloatingPanel({
     let innerFrame = null;
     const outerFrame = window.requestAnimationFrame(() => {
       innerFrame = window.requestAnimationFrame(() => {
+        if (!settingsReturnFocusReadyRef.current
+          || settingsReturnFocusRef.current !== settingsDestination
+          || settingsReturnFocusElementRef.current !== settingsElement) return;
         if (setupHandoff && (
           !taskSurfaceVisibleRef.current
           || statusRef.current !== STATUS.IDLE
@@ -2278,6 +2285,9 @@ export default function FloatingPanel({
 
   const performScreenshotCapture = useCallback(async (mode) => {
     if (screenshotRunRef.current.inFlight) return;
+    // A deliberate reading capture supersedes a scheduled return from
+    // Settings, even when cancelled before the second animation frame.
+    if (mode) clearSettingsReturnFocus();
     const input = textareaRef.current;
     if (mode && input?.value) {
       readingBookmark.current = {
@@ -2406,7 +2416,7 @@ export default function FloatingPanel({
         screenshotRunRef.current = { token, inFlight: false };
       }
     }
-  }, [discardClearedSession, invoke, restoreLastGood, revokeDelayedCaptureDispatch, setWindowMode, settleFailedScreenshotCancellation, triggerProcessing]);
+  }, [clearSettingsReturnFocus, discardClearedSession, invoke, restoreLastGood, revokeDelayedCaptureDispatch, setWindowMode, settleFailedScreenshotCancellation, triggerProcessing]);
 
   const handleScreenshot = useCallback((choice) => {
     // Direct home actions request a separate reading card. Older controls

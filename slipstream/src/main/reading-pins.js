@@ -1138,7 +1138,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const quote = english?.quote ?? (focus ? focusText.slice(focus.start, focus.end) : '');
     const selectionRange = english?.selectionRange;
     const target = { segmentId: segment.id, quote, ...(clarify ? { kind: 'clarification', question } : {}) };
-    if (focus?.original) target.originalRange = { start: focus.start, end: focus.end };
+    // The card renders this paragraph. selectionRange points into the whole
+    // source for saving a definition, so the two positions can differ.
+    if (english) target.originalRange = { start: payload.start, end: payload.end };
+    else if (focus?.original) target.originalRange = { start: focus.start, end: focus.end };
     else if (focus) target.translationRange = { start: focus.start, end: focus.end };
     if (previousTurn) target.previousTurn = previousTurn;
     pin.comparison = comparison.forRequest(pin, payload, generation);
@@ -1151,7 +1154,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (paperFor(pin) && (local.definitions.length || isNotation(english.symbol))) {
         pin.lookupController?.abort();
         pin.lookupSequence += 1;
-        update(pin, { lookup: { ...local, segmentId: segment.id }, lookupPreview: null,
+        update(pin, { lookup: { ...local, segmentId: segment.id, originalRange: target.originalRange }, lookupPreview: null,
           lookupStatus: 'done', lookupNotice: '', saveStatus: '', savedCardId: null });
         return;
       }
@@ -2039,7 +2042,11 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (!saveTermCard || pin.view.lookupStatus !== 'done' || !pin.view.lookup?.meaning || pin.view.saveStatus === 'saving') return false;
       const sequence = pin.lookupSequence;
       const lookup = { ...pin.view.lookup };
-      const term = pin.view.segments.flatMap((segment) => segment.terms || []).find((item) => item.quote === lookup.quote);
+      // A label is a suggestion for one occurrence. A manual selection
+      // elsewhere may have an entirely different meaning.
+      const paragraph = pin.view.segments.find(segment => segment.id === lookup.segmentId);
+      const term = !lookup.reference && lookup.originalRange && paragraph?.terms?.find(item =>
+        item.quote === lookup.quote && item.start === lookup.originalRange.start && item.end === lookup.originalRange.end);
       const source = lookup.reference ? lookup.referenceSource : pin.view.sourceText;
       const hit = lookup.reference ? referenceOccurrences(source, lookup.quote)[0] : null;
       const input = { term: hit ? source.slice(hit.start, hit.end) : lookup.quote, label: term?.label || '', meaning: lookup.meaning,
