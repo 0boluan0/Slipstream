@@ -388,12 +388,17 @@
       <section id="crop-check" aria-label="对照手写公式" hidden>
         <img id="crop-sample" alt="刚才框选的手写公式">
         <div class="crop-line"><b>原稿</b><div id="crop-before" tabindex="0"></div></div>
-        <div class="crop-line"><b>重认</b><div id="crop-after" tabindex="0"></div></div>
+        <div class="crop-line"><b id="crop-version">重认</b><div id="crop-after" tabindex="0"></div></div>
       </section>
       <p id="crop-destination" class="muted" role="status"></p>
       <p id="crop-error" role="alert" hidden></p>
     </div>
+    <div id="crop-case" hidden>
+      <span id="crop-letters" role="status"></span>
+      <button id="crop-change" aria-describedby="crop-letters"></button>
+    </div>
     <div class="crop-actions">
+      <button id="crop-suggestion" hidden>重画</button>
       <button id="crop-cancel" autofocus>取消</button>
       <button id="crop-submit" class="primary" disabled aria-describedby="crop-destination">只读选区</button>
     </div>

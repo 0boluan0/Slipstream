@@ -4,6 +4,7 @@
 // refer to the unmodified source, including punctuation and delimiters.
 (function expose(root) {
   const math = typeof module === 'object' ? require('./reading-math.cjs') : root.readingMath;
+  const symbols = typeof module === 'object' ? require('./ink-symbols.cjs') : root.inkSymbols;
   const limit = 256;
 
   function split(source) {
@@ -121,6 +122,36 @@
     return { next, before, after, same: row.tex.trim() === tex };
   }
 
-  if (typeof module === 'object') module.exports = { compare, patch };
-  else root.inkNote = { compare, patch };
+  // Offer one explicit alternative when a Latin variable changes case.
+  // Count only parsed symbols. Command names and text are never rewritten.
+  function caseChoice(source, start, candidate) {
+    if (typeof source !== 'string' || source.length > 10000 || !Number.isSafeInteger(start)) return null;
+    const original = math.mathRanges(source).find(row => row.start === start);
+    const before = original && symbols.editable('$$' + original.tex + '$$');
+    const after = symbols.editable(candidate);
+    if (!before || !after || /\\math[a-z]+\b/u.test(original.tex + ' ' + candidate)) return null;
+    const letters = new Set(before.tokens.filter(t => /^[A-Za-z]$/u.test(t.raw)).map(t => t.raw.toLowerCase()));
+    let option = null;
+    for (const letter of letters) {
+      const match = token => token.raw.toLowerCase() === letter;
+      const a = before.tokens.filter(match), b = after.tokens.filter(match);
+      const keep = a[0].raw;
+      if (a.length !== b.length || a.some((t, i) => t.raw !== keep || t.level !== b[i].level)) continue;
+      const changes = b.filter(t => t.raw !== keep);
+      if (!changes.length) continue;
+      if (option) return null;
+      let adjusted = candidate;
+      for (const item of changes) {
+        adjusted = adjusted.slice(0, item.start) + keep + adjusted.slice(item.end);
+      }
+      const result = patch(source, start, adjusted);
+      if (!result || result.same) return null;
+      option = { keep, read: changes[0].raw, count: changes.length, patch: result };
+    }
+    return option;
+  }
+
+  const api = { compare, patch, caseChoice };
+  if (typeof module === 'object') module.exports = api;
+  else root.inkNote = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -62,3 +62,32 @@ test('one changed run of prime marks can be shown beside the two note choices', 
     ["\\text{a'}", "\\text{a''}"], ["x'_{k}", "x''_{k}"], ['x(t)', "x(t)'"],
   ]) assert.equal(pair(a, b), null);
 });
+
+test('a supported letter can retain its original case while accepting other changes explicitly', () => {
+  const line = String.raw`Before \(F_{a}+F_{a}\) after`;
+  const candidate = '$$\n F_{A}+F_{-A}\n$$';
+  const start = line.indexOf('\\(');
+  const choice = note.caseChoice(line, start, candidate);
+  assert.deepEqual([choice.keep, choice.read, choice.count], ['a', 'A', 2]);
+  assert.equal(choice.patch.next, 'Before \\(F_{a}+F_{-a}\\) after');
+  assert.equal(note.patch(line, start, candidate).next, 'Before \\(F_{A}+F_{-A}\\) after');
+
+  const first = '$S_i+2i$';
+  const single = note.caseChoice(first, 0, '\\[S_I+3i\\]');
+  assert.equal(single.count, 1);
+  assert.equal(single.patch.next, '$S_i+3i$');
+  assert.equal(note.caseChoice('$Q^2$', 0, '$$q^3$$').patch.next, '$Q^3$');
+});
+
+test('case comparison skips ambiguous letters, unsupported markup and changes already covered by keeping the original', () => {
+  for (const [a, b] of [
+    ['K+k', 'K-K'], ['S_j', 'S+J'], ['m', 'M+M'], ['i+j', 'I-J'],
+    ['i+y', 'I+y'], ['x+1', 'x+2'], ['X', '\\text{x}'], ['f_a', 'f_\\alpha'],
+    ['F', '\\frac{x}{y}'], ['\\Pi', '\\pi'], ['i', '\\unknown{i}'],
+  ]) assert.equal(note.caseChoice('$' + a + '$', 0, '$$' + b + '$$'), null, a);
+  for (const bad of [null, false, 1, ' ', 'x', '$p$', '$$p$$extra']) {
+    assert.equal(note.caseChoice('$P$', 0, bad), null);
+    assert.equal(note.caseChoice(bad, 0, '$$q+1$$'), null);
+  }
+  assert.equal(note.caseChoice('a $P$', 3, '$$p+1$$'), null);
+});

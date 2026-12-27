@@ -600,7 +600,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         'sentence-cues.js', 'sentence-view.js', 'progress.js', 'progress.css', 'expression-check.js', 'expression-check.css', 'handwriting.css',
         'ink-editor.js', 'ink-lens.js', 'ink-note-preview.js', 'ink-editor.css', 'ink-palette.js', 'ink-palette.css', '../../shared/ink-symbols.cjs', '../../shared/ink-note.cjs',
         'formula-glyphs.js', 'matrix-position.js', 'formula-parts.js', 'formula-parts.css',
-        'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', '../../shared/image-preview.css', '../../shared/image-selection.mjs',
+        'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', 'ink-region.mjs', '../../shared/image-preview.css', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
       callback({ cancel: !allowedFiles.includes(details.url) && !mathAssetUrls.includes(details.url)

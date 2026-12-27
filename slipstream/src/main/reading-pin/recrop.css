@@ -17,12 +17,25 @@ body:has(#crop-dialog[open]) .titlebar { -webkit-app-region: no-drag; }
 .crop-head, .crop-actions { display: flex; flex: none; align-items: center; gap: 8px; }
 .crop-head { justify-content: space-between; }
 .crop-actions { justify-content: flex-end; }
+#crop-suggestion { margin-right: auto; color: var(--accent); padding-inline: 8px; border-color: transparent; }
 .crop-actions button { min-height: 34px; padding-inline: 16px; }
 .crop-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .crop-body > :not(#crop-scroll) { flex: none; }
 #crop-heading { font-size: 15px; }
 #crop-scroll { --aspect: 2; --iw: 100%; min-height: 84px; }
 #crop-image { pointer-events: none; }
+/* Clip the dimming layer to the original. Handles stay usable at the edges. */
+#crop-stage { overflow: visible; }
+#crop-box { box-shadow: 0 0 0 1px white inset; }
+#crop-box[data-keyboard] { box-shadow: 0 0 0 1px white inset, 0 0 0 4px white; }
+#crop-box::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: 0 0 0 800vmax #101b3482;
+  clip-path: inset(var(--outer));
+}
 #crop-exact summary { font-size: 12px; color: var(--accent); cursor: pointer; padding-block: 5px; }
 .crop-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; }
 .crop-fields label { font-size: 11px; color: var(--muted); }
@@ -59,6 +72,29 @@ body:has(#crop-dialog[open]) .titlebar { -webkit-app-region: no-drag; }
   & .crop-head h2 { font-size: 15px; }
 }
 #crop-check:not([hidden]) { display: grid; gap: 8px; }
+#crop-case:not([hidden]) {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-left: 5px;
+  font-size: 13px;
+  & button { font-size: 12px; color: var(--reader-link); padding: 4px 9px; min-height: 30px; }
+}
+@media (max-height: 375px) {
+  #crop-dialog[data-checking]:has(#crop-case:not([hidden])) #crop-destination { display: none; }
+}
+@media (max-height: 310px) {
+  #crop-dialog[data-checking]:has(#crop-case:not([hidden])) {
+    padding: 6px 9px;
+    gap: 4px;
+    & #crop-check { gap: 4px; }
+    & #crop-sample { max-height: 48px; }
+    & .crop-line { grid-template-columns: auto minmax(0, 1fr); padding: 3px 6px; gap: 6px; }
+  }
+}
 #crop-sample {
   width: 100%;
   max-height: clamp(58px, 21vh, 172px);
