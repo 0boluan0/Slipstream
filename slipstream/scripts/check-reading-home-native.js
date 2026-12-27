@@ -42,6 +42,7 @@ const readerActions = [];
 let screenRequests = 0;
 const initialModes = [];
 let failNextSelection = false;
+let heldSelection;
 let rejectTextHandoff = false;
 let acknowledgeText;
 let rejectSetupTrial = false;
@@ -178,13 +179,14 @@ app.whenReady().then(async () => {
     performOCR: async () => { throw new Error('Pasted reading must not request OCR'); },
   });
   const samplePixels = fs.readFileSync(path.join(__dirname, '../src/shared/reading-setup.png'));
-  const channels = ['reading:show-latest', 'clipboard:read', 'settings:get', 'shortcut:status-get', 'app:renderer-recovery-status-get', 'window:set-mode',
+  const channels = ['window:hide', 'reading:show-latest', 'clipboard:read', 'settings:get', 'shortcut:status-get', 'app:renderer-recovery-status-get', 'window:set-mode',
     'app:session-risk-update', 'terms:get', 'clipboard:pending-status', 'app:quit-listener-ready',
     'app:settings-listener-ready', 'capture:listener-ready', 'app:settings-request-handled',
     'reading:open-text', 'reading:open-image', 'reading:library-open', 'reading:references-open', 'screenshot:capture', 'llm:process',
     'reader:local-pack', 'support:diagnostics-get', 'settings:set', 'provider:connection-test', 'app:quit-decision', 'llm:cancel'];
   for (const channel of channels) ipcMain.handle(channel, (_event, value, settingValue) => {
     invocations.push(channel);
+    if (channel === 'window:hide') { main.hide(); return true; }
     if (channel === 'reading:show-latest') return navigation.back();
     if (channel === 'capture:listener-ready') navigation.publish();
     if (channel === 'llm:cancel') return false; // No workspace task in this fixture.
@@ -251,6 +253,7 @@ app.whenReady().then(async () => {
     if (channel === 'screenshot:capture') {
       initialModes.push(value);
       screenRequests += 1;
+      if (heldSelection) { main.hide(); return heldSelection.promise; }
       if (failNextSelection) {
         failNextSelection = false;
         return { success: false, error: 'busy' };
@@ -667,6 +670,19 @@ app.whenReady().then(async () => {
     await js("document.querySelector('.error-card__actions button').click()");
     await until(async () => screenRequests === 7 && await js('document.activeElement.id === "reading-input"'), 'card retry settled');
     assert.deepEqual(initialModes.slice(-2), ['note', 'note']);
+    assert.deepEqual(await mark(), start);
+    // Return to the home to type while the other card is still recognising.
+    // Its late acknowledgement must not send this window away a second time.
+    const before = invocations.filter(name => name === 'window:hide').length;
+    heldSelection = Promise.withResolvers();
+    await js("document.querySelector('.ink-formula').click()");
+    await until(() => screenRequests === 8 && !main.isVisible(), 'handoff for a slow card');
+    await showHome();
+    heldSelection.resolve({ success: true, pinned: true });
+    heldSelection = null;
+    await until(() => js("!!document.getElementById('reading-input')"), 'return to home during recognition');
+    assert.equal(await js("document.visibilityState"), 'visible', 'late capture acknowledgement');
+    assert.equal(invocations.filter(name => name === 'window:hide').length, before);
     assert.deepEqual(await mark(), start);
     await write('');
     await until(() => lastQuitRisk === false, 'draft cleared');

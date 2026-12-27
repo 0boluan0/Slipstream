@@ -1475,9 +1475,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
   }
 
-  async function capture({ owner, handwriting } = {}) {
+  async function capture({ owner, handwriting, releaseToCard = false } = {}) {
     if (disposed || !canCapture()) return { success: false, cancelled: true };
     const started = generation;
+    let inMemory = false;
     let selectedInk = handwriting;
     let onMode;
     if (!captureSupported) {
@@ -1499,7 +1500,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (readScreenshot && handwritingCards.available(settings)) {
         onMode = mode => { selectedInk = mode === 'regular' ? undefined : mode; };
       }
-      if (!localOcrSupported && !(settings.screenshotReadingMode === 'image' && readScreenshot && imageReadingAvailable(settings))) {
+      inMemory = Boolean(settings.screenshotReadingMode === 'image' && readScreenshot && imageReadingAvailable(settings));
+      if (!localOcrSupported && !inMemory) {
         onError('先在设置中配置支持图片的阅读服务，完成图片试读并启用截图阅读。也可以直接粘贴英文。');
         onOpenSettings();
         return { success: false, error: 'image-reading-required' };
@@ -1515,6 +1517,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     selecting = controller;
     let file = null;
     let hidden = [];
+    let focusedBeforeCapture = null, restoreFocus = false;
     let pin = null;
     try {
       let frontWindow = null;
@@ -1536,14 +1539,22 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       const main = getMainWindow();
       if (main && !main.isDestroyed()) hidden.push(main);
       hidden = hidden.filter((window) => window.isVisible());
+      // A global shortcut from a book must leave the keyboard with the
+      // book. Starting here should transfer it to the new card, or back
+      // to the original Slipstream window when Escape cancels the crop.
+      focusedBeforeCapture = hidden.find(window => window.isFocused?.());
       for (const window of hidden) window.hide();
       // Let the window server remove the cards before the native selector snapshots the screen.
       await new Promise((resolve) => setTimeout(resolve, 80));
       signal.throwIfAborted();
-      file = await captureRegion(undefined, { signal, onMode, defaultMode: handwriting });
+      const selection = await captureRegion(undefined, { signal, onMode, defaultMode: handwriting, inMemory });
+      if (typeof selection === 'string') file = selection;
       if (controller.signal.aborted || disposed) return { success: false, cancelled: true };
-      if ((await fs.stat(file)).size > 32 * 1024 * 1024) throw new Error('reading-image-too-large');
-      const image = `data:image/png;base64,${(await fs.readFile(file)).toString('base64')}`;
+      if (!file && !(inMemory && Buffer.isBuffer(selection))) throw new Error('reading-invalid-image');
+      const size = file ? (await fs.stat(file)).size : selection.length;
+      if (size > 32 * 1024 * 1024) throw new Error('reading-image-too-large');
+      const bytes = file ? await fs.readFile(file) : selection;
+      const image = `data:image/png;base64,${bytes.toString('base64')}`;
       if (signal.aborted || disposed || started !== generation) return { success: false, cancelled: true };
       if (selectedInk !== undefined && !handwritingCards.accepts(selectedInk, getSettings())) {
         onError(ink.switchNotice);
@@ -1552,6 +1563,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       preloadReferences();
       pin = createPin(image, false, paperForCapture(referenceData, source), source);
       if (selectedInk) pin.view.handwriting = selectedInk;
+      pin.focusOnOpen = Boolean(focusedBeforeCapture && !focusedBeforeCapture.isDestroyed());
       pin.fromScreen = true;
       pin.paperChosen = referencesLoaded;
       if (!source) pin.referenceNotice = UNKNOWN_CAPTURE;
@@ -1565,10 +1577,14 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       showPendingCards();
       const configuration = settingsForReading(pin);
       if (configuration.settings.screenshotReadingMode === 'image' && readScreenshot && imageReadingAvailable(configuration.settings)) {
-        await readImage(pin, { configuration, controller, edgeNotice: imageEdgeNotice(file) });
+        const edgeNotice = imageEdgeNotice(file || nativeImage.createFromBuffer(bytes));
+        // After a successful handoff only this card owns cancellation.
+        // The next home action must not cancel a different reading.
+        if (releaseToCard) void readImage(pin, { configuration, edgeNotice });
+        else await readImage(pin, { configuration, controller, edgeNotice });
         return { success: true, pinned: true };
       }
-      if (!localOcrSupported) throw new Error('image-reading-required');
+      if (!localOcrSupported || !file) throw new Error('image-reading-required');
       const ocr = await performOCR(file, { signal: controller.signal, onProgress: stage => {
         if (!alive(pin) || controller.signal.aborted) return;
         update(pin, { notice: stage === 'initializing'
@@ -1705,6 +1721,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return { success: true, pinned: true };
     } catch (error) {
       if (controller.signal.aborted || error?.isCancellation) {
+        restoreFocus = !controller.signal.aborted && started === generation;
         if (pin && alive(pin)) close(pin);
         return { success: false, cancelled: true };
       }
@@ -1719,7 +1736,14 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return { success: false, cancelled: true };
     } finally {
       if (file) { try { await fs.unlink(file); } catch { /* temporary cleanup is retried at application exit */ } }
-      for (const window of hidden) if (!disposed && !window.isDestroyed()) window.showInactive();
+      for (const window of hidden) {
+        if (disposed || window.isDestroyed() || (restoreFocus && window === focusedBeforeCapture)) continue;
+        window.showInactive();
+      }
+      if (restoreFocus && !disposed && focusedBeforeCapture && !focusedBeforeCapture.isDestroyed()) {
+        focusedBeforeCapture.show();
+        focusedBeforeCapture.focus();
+      }
       if (selecting === controller) selecting = null;
       showPendingCards();
       if (pin?.controller === controller) pin.controller = null;

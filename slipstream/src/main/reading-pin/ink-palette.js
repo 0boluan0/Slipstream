@@ -56,14 +56,52 @@ window.createInkPalette = function createInkPalette(replace) {
     next.focus();
   });
 
+  const namesAbove = new Map([
+    ['', '无标记'], ['hat', '帽号'], ['tilde', '波浪线'], ['bar', '横线'], ['vec', '箭头'],
+    ['dot', '一点'], ['ddot', '两点'], ['widehat', '宽帽号'], ['widetilde', '宽波浪'], ['overline', '长横线'],
+  ]);
+  function heading(mark, label) {
+    dialog.toggleAttribute('data-accents', mark);
+    get('palette-groups').hidden = mark;
+    get('palette-kind').textContent = mark ? '字母上方的标记' : '更换符号';
+    get('palette-from').textContent = label;
+    const close = mark ? '关闭标记选择' : '关闭符号表';
+    get('palette-close').setAttribute('aria-label', close);
+    get('palette-close').title = close + ' · Esc';
+    choices.setAttribute('aria-label', (mark ? '可用标记' : '可用符号') + '，用方向键选择');
+  }
+  function openAccents(label, value, commit) {
+    heading(true, label);
+    choices.replaceChildren();
+    help.textContent = '点选可预览，确认无误再点「应用」。';
+    for (const [key, name] of namesAbove) {
+      const tex = window.inkSymbols.markedLetter(label, key);
+      if (!tex) continue;
+      const button = document.createElement('button');
+      button.setAttribute('aria-label', name);
+      button.value = key;
+      button.tabIndex = key === value ? 0 : -1;
+      if (key === value) button.setAttribute('aria-current', 'true');
+      const sample = document.createElement('span');
+      window.katex.render(tex, sample, { trust: false, strict: 'ignore', throwOnError: false });
+      const text = document.createElement('span');
+      text.textContent = name;
+      button.append(sample, text);
+      button.onclick = () => { dialog.close(); commit(key); };
+      choices.append(button);
+    }
+    dialog.showModal();
+    choices.querySelector('[aria-current]')?.focus({ preventScroll: true });
+  }
+
   function open(label) {
     current = label;
-    get('palette-from').textContent = label;
+    heading(false, label);
     const group = keys.findIndex(set => set.includes(label));
     const i = group < 0 ? 0 : group;
     select(i);
     dialog.showModal();
     groups[i].focus({ preventScroll: true });
   }
-  return { open, close: () => dialog.close() };
+  return { open, openAccents, accentName: name => namesAbove.get(name), close: () => dialog.close() };
 };

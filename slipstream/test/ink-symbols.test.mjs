@@ -130,3 +130,67 @@ test('offer no matrix edit for mixed entries, multiple arrays, unsupported code 
     '\\begin{array}{r}7.3\\\\8.2\\end{array}', '\\text{1.2}\\begin{matrix}7.2\\\\8.4\\end{matrix}',
   ]) assert.equal(ink.matrixShape(expression(tex))?.separate ?? null, null, tex);
 });
+
+test('move one adjacent letter inside a fraction without changing its neighbouring group', () => {
+  const raw = String.raw`\frac{rs}{rs}`;
+  const first = ink.change(identify(raw), 1, 'j', 'sub');
+  assert.equal(first, expression(String.raw`\frac{r_{j}}{rs}`));
+  const next = ink.change(ink.editable(first), 3, 's', 'super');
+  assert.equal(next, expression(String.raw`\frac{r_{j}}{r^{s}}`));
+  assert.equal(ink.change(ink.editable(next), 3, 's', 'base'), first);
+  assert.equal(ink.change(identify(raw), 2, 'k', 'sub'), null);
+  assert.equal(ink.change(identify(String.raw`a_{pq}`), 2, 'q', 'super'), null);
+  assert.equal(ink.change(identify(String.raw`\frac{rs^2}{t}`), 1, 's', 'sub'), null);
+});
+
+test('replacing, removing or adding a letter accent preserves scripts and command boundaries', () => {
+  const old = identify(String.raw`\bar{u}_n+\nu`);
+  assert.equal(ink.change(old, 0, 'U', 'base', 'tilde'), expression(String.raw`\tilde{U}_n+\nu`));
+  assert.equal(ink.change(old, 0, 'U', 'base', ''), expression(String.raw`U_n+\nu`));
+  assert.equal(ink.change(old, 3, 'ν', 'base', 'hat'), expression(String.raw`\bar{u}_n+\hat{\nu}`));
+  assert.equal(ink.change(identify('q_i'), 1, 'z', 'sub', 'dot'), expression(String.raw`q_{\dot{z}}`));
+  assert.equal(ink.change(identify(String.raw`\mu\vec{\nu}u`), 1, 'ν', 'base', ''), expression(String.raw`\mu\nu u`));
+  assert.equal(ink.change(identify(String.raw`\mu\bar{t}a`), 1, 'P', 'base', ''), expression(String.raw`\mu Pa`));
+  assert.deepEqual(ink.differences(old, identify(String.raw`\hat{u}_n+\nu`)), [0]);
+});
+
+test('only one-letter marks can be changed and no menu value may inject markup', () => {
+  for (const name of ['hat', 'widehat', 'bar', 'overline', 'tilde', 'widetilde', 'dot', 'ddot', 'vec']) {
+    const marked = ink.markedLetter('λ', name);
+    assert.doesNotThrow(() => katex.renderToString(marked, { strict: 'error' }));
+    const parsed = identify(marked);
+    assert.equal(parsed.tokens[0].accent.name, name);
+    assert.equal(ink.change(parsed, 0, 'v', 'base', ''), expression('v'));
+  }
+  for (const invalid of ['color', 'href', 'sqrt', '{}', 'a'.repeat(600), 2, {}, ['hat']]) {
+    assert.equal(ink.markedLetter('p', invalid), null);
+    assert.equal(ink.change(identify('a'), 0, 'a', 'base', invalid), null);
+  }
+  for (const value of ['∫', '+', '23', 'xy', '{}', ['q'], 0]) {
+    assert.equal(ink.markedLetter(value, 'dot'), null);
+  }
+  const compound = identify(String.raw`\overline{ab}`);
+  assert.equal(ink.change(compound, 0, 'x'), expression(String.raw`\overline{xb}`));
+  assert.equal(ink.change(compound, 1, 'x', 'base', 'dot'), null);
+});
+
+test('staged replacements keep their positions even when two letters trade places', () => {
+  const a = identify('abac');
+  const b = identify('baac');
+  assert.deepEqual(ink.changedPositions(b, a), [0, 1]);
+  assert.deepEqual(ink.changedPositions(a, a), []);
+  const c = identify(String.raw`\hat{a}b_{a}c`);
+  assert.deepEqual(ink.changedPositions(a, c), [0, 2]);
+  assert.deepEqual(ink.differences(identify('xabc'), identify('abc')), [0]);
+});
+
+test('a letter inside a group can take a Greek suffix without shifting an existing exponent', () => {
+  const u = identify(String.raw`\frac{p\mu}{n\theta^k}`);
+  assert.equal(ink.change(u, 1, 'μ', 'sub'), expression(String.raw`\frac{p_{\mu}}{n\theta^k}`));
+  assert.equal(ink.change(u, 3, 'θ', 'sub'), null);
+  assert.equal(ink.change(u, 2, 'ω', ['base']), null);
+  assert.equal(ink.change(identify('qr'), 1, 'q', ['sub']), null);
+  assert.equal(ink.change(identify('qr'), 1, 'q', 'sub', ['dot']), null);
+  const composed = identify(String.raw`\tilde{\bar{x}}+\hat{xy}+\hat{a_i}`);
+  for (const item of composed.tokens) assert.equal(item.accent, null);
+});

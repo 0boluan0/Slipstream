@@ -2325,7 +2325,8 @@ export default function FloatingPanel({
           setStatus(STATUS.IDLE);
           setWindowMode('capture');
         }
-        await invoke(IPC_CHANNELS.WINDOW_HIDE);
+        // Capture already hid this window. The reader may have reopened
+        // it to type while the other card was processing the image.
         return;
       }
       if (screenshot?.cancelled) {

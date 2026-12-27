@@ -195,7 +195,7 @@
         <div id="correction-reference" hidden>
           <div class="source-caption">
             <span id="source-type">对照原始截图</span>
-            <strong id="ink-label" tabindex="-1" hidden>手写原稿</strong>
+            <strong id="ink-label" tabindex="-1" aria-live="polite" hidden>手写原稿</strong>
             <div id="ink-step" aria-label="选择要改的符号" role="group" hidden>
               <button id="ink-prev" aria-keyshortcuts="Alt+ArrowLeft" aria-label="上一符号">‹</button>
               <span id="ink-index" aria-live="polite"></span>
@@ -222,10 +222,11 @@
             <button id="ink-edit" aria-controls="source-editor">修改</button>
           </div>
           <div id="expression-preview" tabindex="0" aria-label="校正后的公式预览" hidden></div>
-          <div id="ink-keys" role="group" aria-label="修改一个符号" hidden>
+          <div id="ink-keys" role="group" aria-label="点选符号逐个修改，应用后一起生效" hidden>
             <div class="ink-row">
               <label for="ink-input">改成</label>
               <input id="ink-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="15" aria-describedby="ink-error">
+              <button id="ink-mark" aria-haspopup="dialog" aria-controls="ink-palette" hidden></button>
               <div id="ink-level" role="group" aria-label="符号位置">
                 <button data-level="base">正文</button><button data-level="super">上标</button><button data-level="sub">下标</button>
               </div>
@@ -338,7 +339,7 @@
   </footer>
   <dialog id="ink-palette" aria-labelledby="palette-title" aria-describedby="palette-help">
     <header>
-      <h2 id="palette-title">更换符号 <span id="palette-from"></span></h2>
+      <h2 id="palette-title"><span id="palette-kind">更换符号</span> <span id="palette-from"></span></h2>
       <button id="palette-close" class="icon-button" aria-label="关闭符号表" title="关闭符号表 · Esc">
         <img src="./icons/X.svg" alt="">
       </button>

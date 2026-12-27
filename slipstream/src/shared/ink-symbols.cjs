@@ -30,6 +30,20 @@
     'quad qquad big Big bigg Bigg').split(' '));
   const groups = new Set(('sqrt frac tfrac dfrac binom hat widehat tilde widetilde bar vec overline underline ' +
     'dot ddot mathsf mathbf mathit mathbb mathcal mathrm').split(' '));
+  const marks = new Set(['hat', 'bar', 'tilde', 'vec', 'dot', 'ddot', 'widehat', 'widetilde', 'overline']);
+  const letter = /^[a-zA-Zα-ωΑ-Ωϵϕϑϱϖℓ]$/u;
+
+  // Only offer to change an accent when it covers just this letter.
+  function accent(before, after, label, groupsOpen) {
+    if (!letter.test(label)) return null;
+    const wrap = /\\([a-z]+)\s*\{\s*$/u.exec(before);
+    if (!groupsOpen.at(-1)?.accent) return groupsOpen.some(group => group.accent) ? null : { name: '' };
+    if (!wrap || !marks.has(wrap[1]) || groupsOpen.slice(0, -1).some(group => group.accent)) return null;
+    const close = /^\s*\}/u.exec(after);
+    if (!close || /[_^]$/u.test(before.slice(0, wrap.index))) return null;
+    return { name: wrap[1], prefix: wrap[0].length, suffix: close[0].length };
+  }
+
   const levels = { base: '', super: '^', sub: '_' };
   const numberOrLetter = /^(?:[a-zA-Z]|\d{1,7}(?:\.\d{1,7})?|[=+<>-])$/u;
 
@@ -60,7 +74,8 @@
       if (raw === '{') {
         const pair = /\\(?:[td]?frac|binom)\s*$/u.test(before);
         const script = /[_^]\s*$/u.exec(before)?.[0].trim() || groupsOpen.at(-1)?.script;
-        groupsOpen.push({ pair, script });
+        const command = /\\([a-z]+)\s*$/u.exec(before)?.[1];
+        groupsOpen.push({ pair, script, accent: marks.has(command) });
         continue;
       }
       if (raw === '}') {
@@ -88,10 +103,15 @@
       const level = !marker ? 'base' : marker === '^' ? 'super' : 'sub';
       // Lifting the first index out of v_i^k would attach k to i.
       const followedByScript = /^\s*[_^]/u.test(bracketed ? after.slice(1) : after);
-      const canShift = !followedByScript && (script || (!groupsOpen.length && /[a-zA-Z0-9})\]]$/u.test(before)
+      const previous = tokens.at(-1);
+      const label = labels.get(raw) || raw;
+      const adjacent = previous?.end === offset + index && previous.level === 'base'
+        && letter.test(previous.label) && letter.test(label);
+      const canShift = !followedByScript && (script || (!marker && adjacent) || (!groupsOpen.length && /[a-zA-Z0-9})\]]$/u.test(before)
         && !/^[=+<>-]$/u.test(raw)));
       const from = offset + index;
-      tokens.push({ raw, label: labels.get(raw) || raw, start: from, end: from + raw.length, level, canShift, bare, bracketed });
+      tokens.push({ raw, label, start: from, end: from + raw.length, level, canShift, bare, bracketed,
+        accent: accent(before, after, label, groupsOpen) });
       if (tokens.length > 64) return null;
       // Render this copy only into a detached element, with trust disabled.
       // The actual formula and all visible content use the ordinary renderer.
@@ -104,13 +124,22 @@
     return groupsOpen.length || !tokens.length ? null : { source, tokens, tagged: tagged + tex.slice(start) };
   }
 
-  function change(parsed, index, value, level) {
+  function change(parsed, index, value, level, mark) {
     const item = parsed?.tokens[index];
     if (!item || typeof value !== 'string' || !value || (!numberOrLetter.test(value) && !spellings.has(value))) return null;
     level ??= item.level;
-    if (!Object.hasOwn(levels, level) || (!item.canShift && level !== item.level)) return null;
+    if (typeof level !== 'string' || !Object.hasOwn(levels, level) || (!item.canShift && level !== item.level)) return null;
     let next = spellings.get(value) || value;
     let { start, end } = item;
+    if (mark != null && mark !== item.accent?.name) {
+      if (!item.accent || (mark !== '' && (!marks.has(mark) || !letter.test(value)))) return null;
+      if (item.accent.name) {
+        start -= item.accent.prefix;
+        end += item.accent.suffix;
+      }
+      if (mark) next = '\\' + mark + '{' + next + '}';
+      if (item.bare && level === item.level) next = '{' + next + '}';
+    }
     if (level !== item.level) {
       start -= item.bracketed ? 2 : item.bare ? 1 : 0;
       if (item.bracketed) end++;
@@ -137,12 +166,26 @@
     return normalized(a.tex) !== normalized(b.tex);
   }
 
+  function sameSymbol(a, b) {
+    return a.label === b.label && a.level === b.level && a.accent?.name === b.accent?.name;
+  }
+
+  // A sequence of one-for-one replacements already has a fixed alignment.
+  // Looking for a subsequence here can hide one of two swapped letters.
+  function changedPositions(first, second) {
+    const indices = [];
+    first.tokens.forEach((token, i) => {
+      if (!second.tokens[i] || !sameSymbol(token, second.tokens[i])) indices.push(i);
+    });
+    return indices;
+  }
+
   // Align at most 64 tokens per reading. Repeated symbols interspersed
   // between changes still deserve to be shown as a match.
   function differences(first, second) {
     const a = first.tokens, b = second.tokens;
     const count = Array.from({ length: a.length + 1 }, () => new Uint8Array(b.length + 1));
-    const same = (i, j) => a[i].label === b[j].label && a[i].level === b[j].level;
+    const same = (i, j) => sameSymbol(a[i], b[j]);
     for (let i = a.length - 1; i >= 0; i--) {
       for (let j = b.length - 1; j >= 0; j--) {
         count[i][j] = same(i, j) ? 1 + count[i + 1][j + 1] : Math.max(count[i + 1][j], count[i][j + 1]);
@@ -184,7 +227,14 @@
     return { rows: rows.length, columns, separate };
   }
 
-  const api = { identify, editable, change, distinct, differences, matrixShape, singleDisplay: formula };
+  function markedLetter(label, mark) {
+    if (typeof label !== 'string' || !letter.test(label) || (!spellings.has(label) && !/^[a-zA-Z]$/u.test(label))) return null;
+    if (mark !== '' && !marks.has(mark)) return null;
+    const raw = spellings.get(label) || label;
+    return mark ? '\\' + mark + '{' + raw + '}' : raw;
+  }
+
+  const api = { markedLetter, identify, editable, change, distinct, differences, changedPositions, matrixShape, singleDisplay: formula };
   if (typeof module === 'object') module.exports = api;
   else root.inkSymbols = api;
 })(typeof window === 'undefined' ? globalThis : window);

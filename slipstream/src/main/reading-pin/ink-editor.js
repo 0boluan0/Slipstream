@@ -4,10 +4,12 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
   const get = id => document.getElementById(id);
   const review = get('review'), preview = get('expression-preview'), input = get('ink-input');
   const keys = get('ink-keys'), versions = get('ink-versions'), symbols = window.inkSymbols;
+  const mark = get('ink-mark');
   const levels = [...get('ink-level').querySelectorAll('button')];
   const history = [];
   const palette = window.createInkPalette(trySymbol);
   let firstChange = 0;
+  let working = null, pending = null, canMove = false;
   let original = null, other = null, current = null, parsed = null;
   let index = -1, level = 'base';
 
@@ -84,9 +86,17 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     palette.close();
     if (index < 0) return false;
     index = -1;
+    pending = working = null;
+    canMove = false;
+    get('ink-label').textContent = '手写公式';
+    get('ink-keep').removeAttribute('aria-label');
+    get('ink-step').removeAttribute('title');
     review.removeAttribute('data-changing-symbol');
     keys.hidden = get('ink-step').hidden = get('ink-error').hidden = true;
-    preview.querySelectorAll('[data-picked]').forEach(el => el.removeAttribute('data-picked'));
+    for (const el of preview.querySelectorAll('[data-picked],[data-pending]')) {
+      el.removeAttribute('data-picked');
+      el.removeAttribute('data-pending');
+    }
     if (restore && preview.dataset.mathSource !== current) {
       window.renderReadingMath(preview, current, { imageMath: true });
       show(current, true);
@@ -101,22 +111,33 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     get('ink-error').hidden = true;
   }
 
+  function refreshMark() {
+    if (mark.hidden) return;
+    mark.disabled = !symbols.markedLetter(input.value, '');
+    mark.textContent = mark.value ? palette.accentName(mark.value) : '加标记';
+    mark.title = mark.value ? '更换或去掉字母上方的标记' : '在字母上方加标记';
+    mark.setAttribute('aria-label', mark.value ? '更换或去掉' + mark.textContent : '加标记');
+  }
+
   function edit(i) {
-    if (!parsed || !parsed.tokens[i] || changed() || !review.hasAttribute('data-compare-ink')) return;
+    if (!parsed?.tokens[i] || !review.hasAttribute('data-compare-ink')) return;
+    if (index >= 0 && !canMove) return warn();
+    working = index < 0 ? parsed : pending;
+    pending = working;
+    canMove = true;
     index = i;
-    const token = parsed.tokens[i];
+    const token = working.tokens[i];
     keys.hidden = get('ink-step').hidden = false;
     review.toggleAttribute('data-changing-symbol', true);
-    for (const el of preview.querySelectorAll('[data-symbol]')) {
-      el.toggleAttribute('data-picked', Number(el.dataset.symbol) === i);
-    }
+    outline(working, true);
     get('ink-index').textContent = (i + 1) + ' / ' + parsed.tokens.length;
-    get('ink-prev').disabled = i === 0;
-    get('ink-next').disabled = i === parsed.tokens.length - 1;
     input.value = token.label;
     input.setAttribute('aria-label', '将 ' + token.label + ' 改成');
     get('ink-level').hidden = !token.canShift;
     selectLevel(token.level);
+    mark.hidden = !token.accent;
+    mark.value = token.accent?.name || '';
+    refreshMark();
     const suggestions = get('ink-suggestions');
     suggestions.replaceChildren();
     for (const value of similarSymbols(token.label)) {
@@ -149,45 +170,63 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     preview.focus({ preventScroll: true });
   }
 
-  function changed() {
-    const token = parsed?.tokens[index];
-    return token && (input.value !== token.label || level !== token.level);
+  // Each new selection starts from the last valid preview. Keep the
+  // submitted text and undo history untouched until the reader applies it.
+  function candidate() {
+    const token = working?.tokens[index];
+    if (!token) return null;
+    const name = mark.hidden ? null : mark.value;
+    if (input.value === token.label && level === token.level && name === (token.accent?.name ?? null)) {
+      return working;
+    }
+    const next = symbols.change(working, index, input.value, level, name);
+    return next && canDisplay(next) ? symbols.editable(next) : null;
   }
 
-  // Keep replacements provisional until Apply. Neither toggling a position
-  // nor entering a character writes into the submission field.
+  function outline(plan, stable) {
+    const indices = stable ? new Set(symbols.changedPositions(plan, parsed)) : new Set();
+    const changed = plan.source !== current;
+    get('ink-step').title = changed ? '应用前可以接着点其他符号' : '';
+    get('ink-label').textContent = !pending ? '检查输入' : !changed ? '手写公式'
+      : !stable ? '请先应用' : indices.size > 1 ? indices.size + ' 处待应用' : '可接着点下一处';
+    get('ink-keep').setAttribute('aria-label', indices.size > 1 ? '应用全部 ' + indices.size + ' 处修改' : '应用');
+    get('ink-prev').disabled = !stable || index === 0;
+    get('ink-next').disabled = !stable || index === parsed.tokens.length - 1;
+    for (const el of preview.querySelectorAll('[data-symbol]')) {
+      const at = Number(el.dataset.symbol);
+      el.toggleAttribute('data-picked', stable && at === index);
+      el.toggleAttribute('data-pending', at !== index && indices.has(at));
+    }
+  }
+
   function updatePreview() {
     if (index < 0) return;
-    const pending = changed();
+    refreshMark();
     get('ink-error').hidden = true;
-    get('ink-prev').disabled = pending || index === 0;
-    get('ink-next').disabled = pending || index === parsed.tokens.length - 1;
-    const next = pending ? symbols.change(parsed, index, input.value, level) : current;
-    const candidate = next && symbols.editable(next);
-    const plan = candidate && canDisplay(next) ? candidate : parsed;
+    pending = candidate();
+    const plan = pending || working;
     window.renderReadingMath(preview, plan.source, { imageMath: true });
-    if (!preview.querySelector('[data-symbol]')) window.traceReadingSymbols(preview, plan);
-    for (const el of preview.querySelectorAll('[data-symbol]')) {
-      el.toggleAttribute('data-picked', plan.tokens.length === parsed.tokens.length && Number(el.dataset.symbol) === index);
-    }
+    const traced = preview.querySelector('[data-symbol]') || window.traceReadingSymbols(preview, plan);
+    canMove = Boolean(pending && traced && plan.tokens.length === parsed.tokens.length);
+    outline(plan, canMove);
     fit();
   }
 
+  function warn() {
+    get('ink-error').textContent = pending
+      ? '符号位置变了。请先应用或取消，再改下一处。'
+      : '请填一个符号并核对标记和位置，或取消后用「改整式」。';
+    get('ink-error').hidden = false;
+    input.focus({ preventScroll: true });
+    input.select();
+  }
+
   function apply() {
-    const token = parsed?.tokens[index];
-    if (!token) return;
-    if (input.value === token.label && level === token.level) return dismiss();
-    const next = symbols.change(parsed, index, input.value, level);
-    const candidate = next && symbols.editable(next);
-    if (!candidate || !canDisplay(next)) {
-      get('ink-error').textContent = !next && level === token.level
-        ? '请填一个字母、数或运算符。' : '这里不能直接替换，请用「改整式」。';
-      get('ink-error').hidden = false;
-      input.focus({ preventScroll: true });
-      input.select();
-      return;
-    }
-    saveDraft(next);
+    if (index < 0) return;
+    const result = candidate();
+    if (!result) return warn();
+    if (result.source === current) return dismiss();
+    saveDraft(result.source);
   }
 
   function saveDraft(next) {
@@ -212,7 +251,7 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     if (next && canDisplay(next)) saveDraft(next);
   };
   get('ink-point').onclick = () => edit(firstChange);
-  get('ink-choose').onclick = () => palette.open(parsed.tokens[index].label);
+  get('ink-choose').onclick = () => palette.open(working.tokens[index].label);
   get('ink-prev').onclick = () => edit(index - 1);
   get('ink-next').onclick = () => edit(index + 1);
   get('ink-undo').onclick = () => choose(history.pop());
@@ -220,6 +259,16 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
   get('ink-second').onclick = () => choose(other);
   get('ink-dismiss').onclick = () => dismiss();
   get('ink-keep').onclick = apply;
+  mark.onclick = () => {
+    const label = input.value;
+    if (!symbols.markedLetter(label, '')) return;
+    palette.openAccents(label, mark.value, value => {
+      mark.value = value;
+      updatePreview();
+      input.focus({ preventScroll: true });
+      input.select();
+    });
+  };
   input.addEventListener('input', updatePreview);
   input.addEventListener('keydown', event => {
     if (event.isComposing || event.keyCode === 229) return;

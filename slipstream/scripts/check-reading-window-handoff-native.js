@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, nativeImage } = require('electron');
 const { createReadingPins } = require('../src/main/reading-pins');
 const { createReadingProcessor } = require('../src/main/reading-service');
 const { createReadingReferenceStore } = require('../src/main/reading-reference-store');
@@ -41,16 +41,25 @@ app.whenReady().then(async () => {
   const settingsWindow = new BrowserWindow({ width: 640, height: 600, show: false });
   await settingsWindow.loadURL('data:text/html,<title>Settings fixture</title><p>Settings fixture</p>');
   const counts = [];
+  let cancelRegion = true;
+  const waiting = Promise.withResolvers();
   manager = createReadingPins({ BrowserWindow, ipcMain, screen, onReadingCount: count => counts.push(count),
     getSettings: () => ({ setupMode: 'full', activeBackend: 'custom', activeModel: 'fixture',
-      customEndpointUrl: 'http://127.0.0.1:11434/v1' }),
+      screenshotReadingMode: 'image', customEndpointUrl: 'http://127.0.0.1:11434/v1' }),
     getMainWindow: () => settingsWindow, referenceStore: createReadingReferenceStore(path.join(work, 'references')),
     processReadingText: createReadingProcessor(async () => JSON.stringify({
       translation: '三角形有三条边。', terms: [], references: [],
     })),
     onOpenLibrary: () => library.open(),
     onOpenSettings: () => { settingsWindow.show(); settingsWindow.focus(); },
-    captureSupported: false,
+    nativeImage,
+    requestCapturePermission: async () => ({ granted: true }),
+    captureRegion: async (_file, { inMemory }) => {
+      assert(inMemory);
+      if (cancelRegion) throw Object.assign(new Error('Esc'), { isCancellation: true });
+      return fs.readFileSync(path.join(__dirname, '../src/shared/reading-setup.png'));
+    },
+    readScreenshot: () => waiting.promise,
   });
   settingsWindow.show();
   settingsWindow.focus();
@@ -145,6 +154,31 @@ app.whenReady().then(async () => {
   await until(() => reader.isDestroyed(), 'Escape closes recovered reader');
   assert.equal(manager.showLatest(), false);
   assert.deepEqual(counts, [1, 2, 1, 0]);
+  // A cancelled crop should return the keyboard to the same reader.
+  // An accepted one should focus the new card and keep the home responsive.
+  const previous = BrowserWindow.getAllWindows();
+  settingsWindow.show();
+  settingsWindow.focus();
+  await until(() => settingsWindow.isFocused(), 'home ready for screenshot');
+  assert((await manager.capture({ releaseToCard: true })).cancelled);
+  await until(() => settingsWindow.isFocused(), 'cancel returns to active home');
+  cancelRegion = false;
+  const result = await manager.capture({ releaseToCard: true });
+  assert(result.pinned);
+  const next = BrowserWindow.getAllWindows().find(window => !previous.includes(window));
+  await until(() => next?.isFocused(), 'direct screenshot focuses the newly opened card');
+  assert.equal((await state(next)).phase, 'recognizing');
+  assert.equal(settingsWindow.isVisible(), false);
+  cancelRegion = true;
+  assert((await manager.capture({ releaseToCard: true })).cancelled);
+  await until(() => next.isFocused(), 'cancel returns to active card');
+  settingsWindow.show();
+  settingsWindow.focus();
+  await until(() => settingsWindow.isFocused(), 'reopened home before the screenshot arrives');
+  waiting.resolve({ text: 'A dot is marked.', translation: '标了一个点。', terms: [], uncertain: [] });
+  await until(async () => (await state(next)).phase === 'done', 'slow screenshot completes');
+  assert(settingsWindow.isFocused());
+  assert.deepEqual(counts, [1, 2, 1, 0, 1]);
   console.log('Native utility handoff passed with overlapping windows and preserved reader pin preference. No live service or user profile used.');
   cleanup(); app.exit(0);
 }).catch((error) => { console.error(error); cleanup(); app.exit(1); });

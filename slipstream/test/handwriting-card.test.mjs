@@ -633,3 +633,100 @@ test('position questions locate the confirmed fraction with no extra inference o
   assert.equal(lookups.length, 1);
   assert(!card.state.lookup?.formulaFact);
 });
+
+function captureHome(focused) {
+  const events = [];
+  const home = {
+    isVisible: () => true,
+    isDestroyed: () => false,
+    isFocused: () => focused,
+    hide: () => events.push('hidden'),
+    showInactive: () => events.push('inactive'),
+    show: () => events.push('shown'),
+    focus: () => events.push('focused'),
+  };
+  return { home, events };
+}
+
+test('Escape restores only a previously focused Slipstream window', async t => {
+  for (const wasFocused of [true, false]) {
+    const { home, events } = captureHome(wasFocused);
+    const { manager, cards } = screenCapture(t, () => {}, {
+      getMainWindow: () => home,
+      captureRegion: async () => { throw Object.assign(new Error('Esc'), { isCancellation: true }); },
+    });
+    assert((await manager.capture({ owner: 42, handwriting: 'note' })).cancelled);
+    assert.equal(cards.length, 0);
+    assert.deepEqual(events, wasFocused ? ['hidden', 'shown', 'focused'] : ['hidden', 'inactive']);
+  }
+});
+
+test('a new capture takes focus from the home screen but leaves other apps alone', async t => {
+  for (const wasFocused of [true, false]) {
+    const { home, events } = captureHome(wasFocused);
+    const { manager, cards } = screenCapture(t, () => {}, { getMainWindow: () => home });
+    assert((await manager.capture({ owner: 42, handwriting: 'formula' })).pinned);
+    const card = cards.at(-1);
+    card.show = () => events.push('card');
+    card.showInactive = () => events.push('inactive');
+    card.focus = () => events.push('focused');
+    card.emit('ready-to-show');
+    assert.deepEqual(events, wasFocused ? ['hidden', 'card', 'focused'] : ['hidden', 'inactive']);
+  }
+});
+
+test('owner cancellation cannot refocus the home over a reset or a quit', async t => {
+  const { home, events } = captureHome(true);
+  const { manager } = screenCapture(t, () => {}, {
+    getMainWindow: () => home,
+    captureRegion: async (_, { signal }) => {
+      manager.cancelCapture(99);
+      signal.throwIfAborted();
+    },
+  });
+  assert((await manager.capture({ owner: 99 })).cancelled);
+  assert.deepEqual(events, ['hidden', 'inactive']);
+});
+
+test('image capture gives the crop directly to its card and releases the home during recognition', async t => {
+  const held = Promise.withResolvers(), picked = Promise.withResolvers();
+  const choices = [];
+  const pixels = Buffer.from(input.image.split(',')[1], 'base64');
+  const { manager, cards } = screenCapture(t, () => {}, {
+    captureRegion: async (_, options) => {
+      choices.push(options.inMemory);
+      return pixels;
+    },
+    readHandwriting: async data => { picked.resolve(data); return held.promise; },
+  });
+  const read = manager.capture({ owner: 32, handwriting: 'formula', releaseToCard: true });
+  try {
+    const first = await Promise.race([picked.promise, read]);
+    assert.deepEqual(choices, [true]);
+    assert.equal(first.image, input.image);
+    assert.equal(await Promise.race([read.then(result => result.pinned), tick().then(() => false)]), true);
+    const card = cards.at(-1);
+    assert.equal(card.act('ready').state.phase, 'recognizing');
+    assert.equal(manager.cancelCapture(32), null, 'another home action no longer owns this work');
+    assert.equal(first.signal.aborted, false);
+    card.act('close');
+    assert.equal(first.signal.aborted, true, 'the card still owns cancellation');
+  } finally {
+    held.resolve({ source: draft });
+    await read;
+  }
+});
+
+test('a legacy OCR capture still gets a private file until the device reader finishes', async t => {
+  const received = [];
+  const { settings, manager, file } = screenCapture(t, () => {}, {
+    performOCR: async path => {
+      received.push([path, existsSync(path)]);
+      return { text: '' };
+    },
+  });
+  settings.screenshotReadingMode = 'ocr';
+  assert((await manager.capture({ owner: 17, releaseToCard: true })).pinned);
+  assert.deepEqual(received, [[file, true]]);
+  assert.equal(existsSync(file), false);
+});

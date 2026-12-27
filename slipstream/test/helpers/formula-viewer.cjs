@@ -444,6 +444,59 @@ app.whenReady().then(async () => {
   await click('ink-undo');
   assert.equal(await run("document.getElementById('source-editor').value"), draft);
   assert.equal(calls.length, 11);
+  manager.clear();
+  draft = second = String.raw`$$\frac{pq}{\bar{s}}$$`;
+  assert(manager.openImage({ ...input, image: small.toDataURL(), handwriting: 'formula' }).success);
+  await until(() => !card.webContents.isLoadingMainFrame() && compareDraft(), 'review several symbols');
+  const pick = i => run(`document.querySelector('#expression-preview [data-symbol="${i}"]').click()`);
+  const type = value => run(`(() => {
+    const input = document.getElementById('ink-input');
+    input.value = ${JSON.stringify(value)};
+    input.dispatchEvent(new Event('input'));
+  })()`);
+  const readEdit = () => run(`(() => {
+    const get = id => document.getElementById(id);
+    return [get('source-editor').value, get('expression-preview').dataset.mathSource,
+      get('ink-keep').getAttribute('aria-label'), get('ink-undo').hidden];
+  })()`);
+  await pick(0);
+  await type('q');
+  await pick(1);
+  await type('p');
+  assert.deepEqual(await readEdit(), [draft, draft.replace('pq', 'qp'), '应用全部 2 处修改', true]);
+  await type('bad');
+  await pick(2);
+  assert(await run("document.getElementById('ink-error').offsetWidth"));
+  assert.equal(await run("document.getElementById('ink-input').value"), 'bad');
+  await click('ink-dismiss');
+  assert.deepEqual((await readEdit()).slice(0, 2), [draft, draft]);
+  await pick(1);
+  await run("document.querySelector('#ink-level [data-level=sub]').click()");
+  await pick(2);
+  await click('ink-mark');
+  assert.equal(await run("document.querySelector('#palette-choices [aria-current]').value"), 'bar');
+  assert.equal(await run("document.querySelectorAll('#palette-choices button .katex').length"), 10);
+  // Tall invisible KaTeX struts must not intercept the preceding row.
+  assert.deepEqual(await run(`(() => {
+    const misses = [];
+    for (const control of document.querySelectorAll('#palette-choices button')) {
+      const { left, top, width, height } = control.getBoundingClientRect();
+      for (const k of [0.25, 0.5, 0.75]) {
+        const hit = document.elementFromPoint(left + width * 0.5, top + height * k);
+        if (hit?.closest('button') !== control) misses.push(control.value);
+      }
+    }
+    return misses;
+  })()`), []);
+  await run("document.querySelector('#palette-choices button[value=tilde]').click()");
+  const edited = String.raw`$$\frac{p_{q}}{\tilde{s}}$$`;
+  assert.deepEqual(await readEdit(), [draft, edited, '应用全部 2 处修改', true]);
+  await click('ink-keep');
+  assert.deepEqual((await readEdit()).slice(0, 2), [edited, edited]);
+  await click('ink-undo');
+  assert.equal(await run("document.getElementById('ink-undo').hidden"), true);
+  assert.deepEqual((await readEdit()).slice(0, 2), [draft, draft]);
+  assert.equal(calls.length, 11);
   manager.dispose();
   console.log('Formula close-ups passed');
   app.exit(0);
