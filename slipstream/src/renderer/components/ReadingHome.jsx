@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { takeReadingImage } from '../utils/readingTransfer.mjs';
 import { BookOpen } from '../phosphorIcons';
-import { CaptureExample, PictureIcon, ScanIcon } from './ReadingIcons';
+import { CaptureExample } from './CaptureExample';
+import { PictureIcon, ScanIcon } from './ReadingIcons';
 import { CaptureKeys } from './ReadingShortcuts';
 import HelpTip from './HelpTip';
 

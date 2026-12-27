@@ -9,7 +9,8 @@ import {
   WarningCircle,
 } from '../phosphorIcons';
 import constants from '../../shared/constants';
-import { CaptureExample, ClipboardIcon, ScanIcon } from './ReadingIcons';
+import { CaptureExample } from './CaptureExample';
+import { ClipboardIcon, ScanIcon } from './ReadingIcons';
 import { CaptureKeys } from './ReadingShortcuts';
 import { useIpc } from '@renderer-ipc';
 import { SETUP_MODES } from '../utils/setupReadiness.mjs';
