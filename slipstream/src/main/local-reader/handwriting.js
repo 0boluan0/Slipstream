@@ -1,6 +1,7 @@
 'use strict';
 
-const { handwriting } = require('./pack');
+const { handwriting, formula } = require('./pack');
+const { compactDisplay } = require('./ink-display');
 const { imageReadingAvailable, validateReadingImage } = require('../reading-image');
 const { recordReadingUsage } = require('../reading-usage');
 
@@ -28,12 +29,13 @@ function repeated(text) {
   return false;
 }
 
-async function transcribe(engine, { image, mode, settingsSnapshot, signal, onUsage, onlyIfIdle, onLocalStage }) {
+async function transcribe(engine, { image, mode, settingsSnapshot, signal, onUsage, onlyIfIdle, onLocalStage, useFormulaModel }) {
   if (!localDestination(settingsSnapshot)) throw new Error('reading-destination-changed');
   if (!validateMode(mode)) throw new Error('handwriting-mode');
   signal?.throwIfAborted();
   validateReadingImage(image);
-  const { model } = handwriting;
+  const specialist = mode === 'formula' && useFormulaModel === true;
+  const { model } = specialist ? formula : handwriting;
   const content = [
     { type: 'image_url', image_url: { url: image } },
     { type: 'text', text: mode === 'formula' ? 'Formula Recognition:' : 'OCR:' },
@@ -67,8 +69,8 @@ async function transcribe(engine, { image, mode, settingsSnapshot, signal, onUsa
     }
     source = source.replace(/\r\n/gu, '\n').trim();
     if (reason !== 'stop' || !source || /(?!\n)\p{Cc}/u.test(source) || repeated(source)) throw incomplete();
-    return { source };
-  }, parent, undefined, 'handwriting', { onlyIfIdle, onStage: onLocalStage });
+    return { source: specialist ? compactDisplay(source) : source };
+  }, parent, undefined, specialist ? 'ink-formula' : 'handwriting', { onlyIfIdle, onStage: onLocalStage });
 }
 
 module.exports = { transcribe, validateMode, localDestination };

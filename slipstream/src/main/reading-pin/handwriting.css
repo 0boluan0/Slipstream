@@ -66,7 +66,7 @@
 #review[data-expression] {
   & #correction-image-frame { display: flex; }
   & #correction-image-content { flex: none; margin: auto; }
-  & #ink-crop { display: none; }
+  & #ink-crop, & #ink-compare { display: none; }
   &[data-ink-note] #expression-preview {
     display: block;
     padding: 8px 11px;
@@ -78,6 +78,21 @@
   --space: calc(100cqh - 124px);
   & #review-cancel { display: none; }
   & #ink-crop { display: inline-flex; margin-inline-end: auto; }
+  & #ink-compare {
+    display: inline-flex;
+    color: var(--reader-link);
+    border-color: transparent;
+    padding-inline: 6px;
+    &:disabled { color: var(--reader-muted); background: transparent; opacity: 1; cursor: default; }
+    &[data-state="pending"] { background: var(--reader-highlight); }
+  }
+  &:has(#ink-undo:not([hidden])) #ink-compare { display: none; }
+  @media (max-width: 340px) {
+    & > .review-actions:has(#ink-compare:not([hidden])) {
+      gap: 4px;
+      & button { font-size: 12px; padding-inline: 5px; }
+    }
+  }
   & #ink-check, & .source-caption {
     display: flex;
     align-items: center;

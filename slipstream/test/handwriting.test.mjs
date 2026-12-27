@@ -71,3 +71,24 @@ test('never pass a broken, empty, repeated or truncated stream as a complete for
     await assert.rejects(run(), /handwriting-incomplete/u);
   }
 });
+
+test('the optional specialist receives only explicit formula crops and reports its own model', async () => {
+  const profiles = [], calls = [], receipts = [];
+  const engine = { use: (fn, signal, _prepare, profile) => {
+    profiles.push(profile);
+    return fn({ async *events(payload) {
+      calls.push(payload.model);
+      yield { choices: [{ delta: { content: '$$ a _ {b} $$' }, finish_reason: 'stop' }], usage: expectUsage };
+    } }, signal);
+  } };
+  const read = (mode, useFormulaModel) => transcribe(engine, {
+    image, mode, useFormulaModel, settingsSnapshot: settings, onUsage: data => receipts.push(data.model),
+  });
+  assert.equal((await read('formula', true)).source, '$$a_{b}$$');
+  assert.equal((await read('note', true)).source, '$$ a _ {b} $$');
+  await read('formula', false);
+  await read('formula', 'other-model');
+  assert.deepEqual(profiles, ['ink-formula', 'handwriting', 'handwriting', 'handwriting']);
+  assert.deepEqual(calls, ['GLM-OCR', ...Array(3).fill('PaddleOCR-VL-1.6')]);
+  assert.deepEqual(receipts, calls);
+});

@@ -179,6 +179,7 @@
         <button id="confirm" class="primary">确认并翻译</button>
         <button id="selection-cancel" hidden>取消</button><button id="review-image">查看截图</button>
         <button id="review-cancel" hidden>放弃校正</button>
+        <button id="ink-compare" aria-live="polite" hidden>再认一稿</button>
         <button id="ink-crop" data-crop-open hidden>重选</button>
       </div>
       <details id="formula-preview"><summary>排版后的原文</summary><p id="formula-edit-hint" class="muted" role="status" hidden>点击有误的公式可定位校正；长公式可在公式上左右滚动，查看完整内容。</p><div id="source-preview"></div></details>
@@ -259,7 +260,12 @@
       <p id="source-text" lang="en" hidden></p>
       <button id="edit-source">校正识别文字</button>
     </section>
-    <div id="recovery" hidden><button id="retry" class="primary"><img src="./icons/ArrowClockwise.svg" alt="">重试未完成段落</button><button id="retry-crop" data-crop-open hidden>在原图重选</button><button id="retake">重新框选</button><button id="settings">设置</button></div>
+    <div id="recovery" hidden>
+      <button id="retry" class="primary"><img src="./icons/ArrowClockwise.svg" alt="">重试未完成段落</button>
+      <button id="ink-fallback" hidden>换原手写包识别</button>
+      <button id="retry-crop" data-crop-open hidden>在原图重选</button>
+      <button id="retake">重新框选</button><button id="settings">设置</button>
+    </div>
     <details id="formula-tools" hidden><summary>公式识别与核对</summary><p id="formula-notice" role="status" class="muted"></p><p class="muted" id="formula-destination">需要重新识别时，可将本次截图交给 DeepSeek 视觉服务。图片只会在点击下方按钮后发送。</p><button id="recognize-formulas">发送截图到 DeepSeek，重新识别</button><p id="formula-unavailable" class="muted" hidden>可以在“校正识别文字”中修改 LaTeX，并实时预览公式。</p></details>
   </main>
   <div class="reference-tools" id="reference-editor-actions" hidden>

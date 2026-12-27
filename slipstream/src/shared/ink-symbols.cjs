@@ -54,7 +54,7 @@
     let start = 0, tagged = '';
     // No macros, HTML, colours, font commands with bare arguments or
     // arbitrary text. A skipped expression remains editable as full LaTeX.
-    const pattern = /\\(?:begin|end)\{[bpvVB]?matrix\}|\\[A-Za-z]+|\\.|[0-9]+(?:\.[0-9]+)?|./gu;
+    const pattern = /\\begin\{array\}\{\s*(?:c\s*){1,9}\}|\\end\{array\}|\\(?:begin|end)\{[bpvVB]?matrix\}|\\[A-Za-z]+|\\.|[0-9]+(?:\.[0-9]+)?|./gu;
     for (const { 0: raw, index } of tex.matchAll(pattern)) {
       const before = tex.slice(0, index), after = tex.slice(index + raw.length);
       if (raw === '{') {
@@ -69,7 +69,9 @@
         continue;
       }
       if (/^[_^]$/u.test(raw) && /^\s+/u.test(after)) return null;
-      if (/^(?:[ \t\n,;.:/()[\]|!_^&]|\\[\\,;!{} :]|\\(?:begin|end)\{[bpvVB]?matrix\})$/u.test(raw)) continue;
+      // A centred array preamble contains alignment instructions, never symbols.
+      if (/^\\(?:begin|end)\{array\}/u.test(raw)) continue;
+      if (/^(?:[ \t\n,;.:/()[\]|!_^&]|\\[\\,;!{} :|]|\\(?:begin|end)\{[bpvVB]?matrix\})$/u.test(raw)) continue;
       if (raw.startsWith('\\')) {
         if (functions.has(raw.slice(1)) && !(operators && labels.has(raw))) continue;
         if (groups.has(raw.slice(1))) {
@@ -160,17 +162,20 @@
   function matrixShape(source) {
     if (typeof source !== 'string' || !source.includes('\\begin{') || !identify(source)
       || source.match(/\\(?:begin|end)\{/gu)?.length !== 2) return null;
-    const match = /(\\begin\{([bpvVB]?matrix)\})([^{}]+)\\end\{\2\}/u.exec(source);
+    const match = /(\\begin\{([bpvVB]?matrix)\})([^{}]+)\\end\{\2\}/u.exec(source)
+      || /(\\begin\{array\}\{([\sc]+)\})([^{}]+)\\end\{array\}/u.exec(source);
     if (!match) return null;
     const body = match[3];
     const rows = body.split('\\\\');
     const columns = rows[0].split('&').length;
+    const fixed = match[1].startsWith('\\begin{array}');
+    if (fixed && match[2].replace(/\s+/gu, '').length !== columns) return null;
     if (rows.length > 9 || columns > 9 || rows.some(row => {
       const cells = row.split('&');
       return cells.length !== columns || cells.some(cell => !cell.trim() || /\\$/u.test(cell.trim()));
     })) return null;
     let separate = null;
-    if (columns === 1 && rows.length > 1 && rows.every(row => /^\s*[-+]?\d+\.\d+\s*$/u.test(row))) {
+    if (!fixed && columns === 1 && rows.length > 1 && rows.every(row => /^\s*[-+]?\d+\.\d+\s*$/u.test(row))) {
       const start = match.index + match[1].length;
       const split = rows.map(row => row.replace('.', ' & ')).join('\\\\');
       const next = source.slice(0, start) + split + source.slice(start + body.length);
@@ -179,7 +184,7 @@
     return { rows: rows.length, columns, separate };
   }
 
-  const api = { identify, editable, change, distinct, differences, matrixShape };
+  const api = { identify, editable, change, distinct, differences, matrixShape, singleDisplay: formula };
   if (typeof module === 'object') module.exports = api;
   else root.inkSymbols = api;
 })(typeof window === 'undefined' ? globalThis : window);

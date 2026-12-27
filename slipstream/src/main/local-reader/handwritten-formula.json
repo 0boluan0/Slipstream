@@ -1,0 +1,15 @@
+{
+  "model": "GLM-OCR",
+  "revision": "65a42de1148dbed2297e922b5dbc7d9b70c36578",
+  "baseUrl": "https://huggingface.co/ggml-org/GLM-OCR-GGUF/resolve/65a42de1148dbed2297e922b5dbc7d9b70c36578/",
+  "weights": {
+    "GLM-OCR-Q8_0.gguf": {
+      "size": 950433408,
+      "sha256": "45bc244a6446aff850521dc41f18bc8d7105ad5f0c2c8c28af04e7cc4f4d50b1"
+    },
+    "mmproj-GLM-OCR-Q8_0.gguf": {
+      "size": 484403648,
+      "sha256": "9c4b58e33e316ed142eb5dcb41abec3844d3e6e5dc361ffb782c3fa9d175141f"
+    }
+  }
+}

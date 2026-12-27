@@ -59,3 +59,55 @@ test('status, progress and cancellation belong to the requested pack and quittin
   assert.equal((await manager.manage('handwriting-status')).status, 'missing');
   assert.equal((await manager.manage('status')).status, 'installed');
 });
+
+test('formula weights require both local packs, their own confirmation and cancellation', async () => {
+  let base = false, ink = false, formula = false, attempts = 0, active;
+  const hold = Promise.withResolvers();
+  const manager = createManager({
+    present: () => base, inkPresent: () => ink, formulaPresent: () => formula,
+    install: () => assert.fail(), installInk: () => assert.fail(),
+    installFormula: async ({ signal, onProgress }) => {
+      active = signal;
+      onProgress(43);
+      await hold.promise;
+      signal.throwIfAborted();
+      formula = true;
+    },
+  });
+  const prompt = { showMessageBox: async (_window, options) => {
+    const { detail, cancelId, defaultId } = options;
+    assert.match(detail, /Hugging Face/u);
+    assert.match(detail, /GLM-OCR/u);
+    assert.match(detail, /1\.44 GB/u);
+    assert.equal(cancelId, defaultId);
+    return { response: attempts++ ? 1 : 0 };
+  } };
+  const install = () => manager.manage('formula-install', null, prompt);
+  for (const invalid of ['formula-', 'formula-handwriting-install', 'formula-install-file',
+    { action: 'formula-install' }, ['formula-install'], 'constructor-status', null]) {
+    assert.equal((await manager.manage(invalid)).status, 'invalid');
+  }
+  assert.equal((await install()).status, 'requires-reader');
+  base = true;
+  assert.equal((await install()).status, 'requires-handwriting');
+  ink = true;
+  assert.equal((await install()).status, 'cancelled');
+  assert.equal(active, undefined);
+  const pending = install();
+  await Promise.resolve();
+  assert.deepEqual(await manager.manage('formula-status'), { status: 'busy', percent: 43 });
+  assert.equal((await manager.manage('handwriting-status')).status, 'installed');
+  assert.equal((await manager.manage('handwriting-install')).status, 'other-transfer');
+  await manager.manage('handwriting-cancel');
+  assert(!active.aborted);
+  await manager.manage('formula-cancel');
+  assert(active.aborted);
+  const cleanup = manager.cancel();
+  hold.resolve();
+  await cleanup;
+  assert.equal((await pending).status, 'cancelled');
+  assert.equal((await manager.manage('formula-status')).status, 'missing');
+  assert.equal((await install()).status, 'installed');
+  assert.equal((await manager.manage('formula-status')).status, 'installed');
+  assert.equal(attempts, 3);
+});

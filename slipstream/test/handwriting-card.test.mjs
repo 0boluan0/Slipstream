@@ -461,3 +461,140 @@ test('a smaller crop reuses handwriting mode without changing the first draft or
   assert.equal(photos[1].image, selection(42, 18).toDataURL());
   assert.equal(original.state.correctionText, draft);
 });
+
+test('a second model only runs on request, on the same local pixels, and never edits the first draft', async t => {
+  const { open, photos, translations } = setup(t, { formulaInkAvailable: () => true,
+    readHandwriting: async options => {
+      photos.push(options);
+      return { source: options.useFormulaModel ? draft : correction };
+    },
+  });
+  const card = open();
+  await tick();
+  const { revision } = card.state;
+  assert.equal(photos.length, 1);
+  assert.equal(photos[0].useFormulaModel, true);
+  assert.equal(card.state.handwritingComparison, 'ready');
+  assert.equal(await card.act('compare-handwriting', { revision: revision - 1 }), false);
+  assert.equal(await card.act('compare-handwriting', { revision, image: 'other', mode: 'note' }), true);
+  assert.equal(photos.length, 2);
+  assert.equal(photos[1].image, input.image);
+  assert.equal(photos[1].mode, 'formula');
+  assert.equal(photos[1].useFormulaModel, false);
+  assert.equal(card.state.handwritingAlternate, correction);
+  assert.equal(card.state.correctionText, draft);
+  assert.equal(card.state.sourceText, draft);
+  assert.equal(await card.act('compare-handwriting', { revision }), false);
+  assert.equal(translations.length, 0);
+  const note = open({ ...input, handwriting: 'note' });
+  await tick();
+  assert.equal(photos[2].useFormulaModel, false);
+  assert.equal(await note.act('compare-handwriting', { revision: note.state.revision }), false);
+  assert.equal(photos.length, 3);
+});
+
+test('a stopped or superseded comparison cannot overwrite a correction or finish on a different backend', async t => {
+  const { open, settings, translations, manager, photos } = setup(t, { formulaInkAvailable: () => true,
+    readHandwriting: options => {
+      const gate = Promise.withResolvers();
+      photos.push({ ...options, gate });
+      return options.useFormulaModel ? { source: draft } : gate.promise;
+    },
+  });
+  for (const action of ['cancel', 'confirm', 'close', 'switch']) {
+    const card = open();
+    await tick();
+    const { revision } = card.state;
+    const job = card.act('compare-handwriting', { revision });
+    await tick();
+    const pending = photos.at(-1);
+    assert.equal(card.state.handwritingComparison, 'pending');
+    assert.equal(await card.act('compare-handwriting', { revision }), false);
+    if (action === 'close') card.act('close');
+    if (action === 'cancel') assert(await card.act('compare-handwriting', { revision, cancel: true }));
+    if (action === 'confirm') assert(card.act('translate', { revision, text: correction }));
+    if (action === 'switch') {
+      manager.invalidateProcessing();
+      settings.activeBackend = 'openai';
+    }
+    assert.equal(pending.signal.aborted, true);
+    pending.gate.resolve({ source: '$$t=1$$' });
+    await job;
+    await tick();
+    if (action === 'close') continue;
+    assert.equal(card.state.handwritingAlternate, null);
+    assert.notEqual(card.state.handwritingComparison, 'pending');
+    assert.equal(card.state.sourceText, action === 'confirm' ? correction : draft);
+    if (action === 'cancel') assert.equal(card.state.handwritingComparison, 'ready');
+    if (action === 'switch') assert.equal(await card.act('compare-handwriting', { revision: card.state.revision }), false);
+  }
+  assert.equal(translations.length, 1);
+  assert.equal(translations[0].transcribedText, correction);
+});
+
+test('an unavailable specialist never silently falls back, and the original package can be chosen after a failed check', async t => {
+  const { open, photos } = setup(t, { formulaInkAvailable: () => true,
+    readHandwriting: async options => {
+      photos.push(options);
+      if (options.useFormulaModel) throw new Error('local-reader-integrity');
+      return { source: draft };
+    },
+  });
+  const card = open();
+  await tick();
+  assert.equal(card.state.phase, 'error');
+  assert.equal(card.state.handwritingComparison, 'fallback');
+  assert.equal(photos.length, 1);
+  const { revision } = card.state;
+  assert.equal(await card.act('compare-handwriting', { revision: revision - 1 }), false);
+  assert.equal(await card.act('compare-handwriting', { revision }), true);
+  await tick();
+  assert.equal(photos.length, 2);
+  assert.equal(photos[1].useFormulaModel, false);
+  assert.equal(card.state.phase, 'review');
+  assert.equal(card.state.correctionText, draft);
+  assert.equal(await card.act('compare-handwriting', { revision: card.state.revision }), false);
+});
+
+test('an identical draft is reported separately from failures, including partial or non-formula output', async t => {
+  const responses = [new Error('stopped'), plain, draft + ' ' + draft, draft];
+  const { open } = setup(t, { formulaInkAvailable: () => true, readHandwriting: async options => {
+    const source = options.useFormulaModel ? draft : responses.shift();
+    if (source instanceof Error) throw source;
+    return { source };
+  } });
+  const card = open();
+  await tick();
+  const { revision } = card.state;
+  for (const expected of ['failed', 'failed', 'failed', 'same']) {
+    await card.act('compare-handwriting', { revision });
+    assert.equal(card.state.handwritingComparison, expected);
+    assert.equal(card.state.handwritingAlternate, null);
+    assert.equal(card.state.correctionText, draft);
+  }
+  assert.equal(await card.act('compare-handwriting', { revision }), false);
+});
+
+test('position questions locate the confirmed fraction with no extra inference or invented meaning', async t => {
+  const { open, lookups } = setup(t);
+  const card = open();
+  await tick();
+  const text = String.raw`$$\int\frac{u}{k}\,dx$$`;
+  assert(card.act('translate', { revision: card.state.revision, text }));
+  await tick();
+  const ask = question => card.act('lookup', { revision: card.state.revision, segmentId: 0, target: 'paragraph', question });
+  await ask('分母是什么？');
+  assert.equal(card.state.lookupStatus, 'done');
+  assert.equal(card.state.lookup.formulaFact, true);
+  assert.equal(card.state.lookup.formulaPart, '分母');
+  assert.equal(card.state.lookup.sourceQuote, text);
+  assert.match(card.state.lookup.meaning, /\$k\$/u);
+  await ask('分子呢？');
+  assert.equal(card.state.lookup.formulaPart, '分子');
+  await ask('分子分母分别是什么？');
+  assert(!card.state.lookup.formulaPart);
+  assert.equal(lookups.length, 0);
+  await ask('它的分母表示什么？');
+  assert.equal(lookups.length, 1);
+  assert(!card.state.lookup?.formulaFact);
+});

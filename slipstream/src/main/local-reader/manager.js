@@ -1,7 +1,7 @@
 'use strict';
 
-const { installPack, installInk: installHandwriting } = require('./install');
-const { packPresent, handwritingPresent } = require('./pack');
+const installer = require('./install');
+const packs = require('./pack');
 
 const readingPrompt = {
   message: '下载本机阅读包？',
@@ -14,51 +14,63 @@ const inkPrompt = {
   defaultId: 0,
 };
 
-function createManager({ install = installPack, present = packPresent,
-  inkPresent = handwritingPresent, installInk = installHandwriting } = {}) {
-  let controller, percent, transfer, installingInk;
+const formulaPrompt = {
+  message: '下载手写公式增强包？',
+  detail: '将从 Hugging Face 下载 GLM-OCR，约 1.44 GB。校验后优先用它识别单条手写公式。手写图文仍用原来的识别包。两个模型都在这台 Mac 上运行，识别结果请对照原图核对。',
+  defaultId: 0,
+};
+
+function createManager({ install = installer.installPack, present = packs.packPresent,
+  inkPresent = packs.handwritingPresent, installInk = installer.installInk,
+  formulaPresent = packs.formulaPresent, installFormula = installer.installFormula } = {}) {
+  const choices = {
+    reader: { present, install, prompt: readingPrompt },
+    handwriting: { present: inkPresent, install: installInk, prompt: inkPrompt },
+    formula: { present: formulaPresent, install: installFormula, prompt: formulaPrompt },
+  };
+  let current;
   function cancel() {
-    controller?.abort();
+    current?.controller.abort();
     // Once a download starts, wait for its private staging folder to be removed.
-    return transfer?.promise;
+    return current?.transfer?.promise;
   }
 
   async function manage(action, window, dialog) {
-    const ink = typeof action === 'string' && action.startsWith('handwriting-');
-    const request = ink ? action.slice('handwriting-'.length) : action;
-    const active = controller && ink === installingInk;
+    const match = typeof action === 'string' && /^(?:(handwriting|formula)-)?(status|cancel|install)$/u.exec(action);
+    if (!match) return { status: 'invalid' };
+    const [, kind = 'reader', request] = match;
+    const target = choices[kind];
+    const active = current?.target === target;
     if (request === 'cancel') {
       if (active) cancel();
       return { status: 'cancelling' };
     }
     if (request === 'status') {
-      if (active) return { status: 'busy', percent };
-      return { status: (ink ? inkPresent() : present()) ? 'installed' : 'missing' };
+      if (active) return { status: 'busy', percent: current.percent };
+      return { status: target.present() ? 'installed' : 'missing' };
     }
-    if (request !== 'install') return { status: 'invalid' };
-    if (controller) return active ? { status: 'busy', percent } : { status: 'other-transfer' };
-    if (ink && !present()) return { status: 'requires-reader' };
-    installingInk = ink;
-    controller = new AbortController();
-    percent = 0;
+    if (current) return active ? { status: 'busy', percent: current.percent } : { status: 'other-transfer' };
+    if (kind !== 'reader' && !present()) return { status: 'requires-reader' };
+    if (kind === 'formula' && !inkPresent()) return { status: 'requires-handwriting' };
+    const job = { target, controller: new AbortController(), percent: 0 };
+    const { signal } = job.controller;
+    current = job;
     try {
       const { response } = await dialog.showMessageBox(window, {
-        type: 'question', title: 'Slipstream', ...(ink ? inkPrompt : readingPrompt),
+        type: 'question', title: 'Slipstream', ...target.prompt,
         buttons: ['取消', '下载并安装'], cancelId: 0, noLink: true,
       });
-      if (response !== 1 || controller.signal.aborted) return { status: 'cancelled' };
-      transfer = Promise.withResolvers();
-      const download = ink ? installInk : install;
-      await download({ signal: controller.signal, onProgress: value => { percent = value; } });
+      if (response !== 1 || signal.aborted) return { status: 'cancelled' };
+      job.transfer = Promise.withResolvers();
+      await target.install({ signal, onProgress: value => { job.percent = value; } });
       return { status: 'installed' };
     } catch (error) {
-      if (controller.signal.aborted) return { status: 'cancelled' };
-      const status = { 'local-reader-space': 'space', 'local-reader-integrity': 'integrity' }[error.message];
-      return { status: status || 'failed' };
+      if (signal.aborted) return { status: 'cancelled' };
+      if (error?.message === 'local-reader-space') return { status: 'space' };
+      return { status: error?.message === 'local-reader-integrity' ? 'integrity' : 'failed' };
     } finally {
-      transfer?.resolve();
-      transfer = null;
-      controller = null;
+      job.transfer?.resolve();
+      current = null;
     }
   }
   return { manage, cancel };

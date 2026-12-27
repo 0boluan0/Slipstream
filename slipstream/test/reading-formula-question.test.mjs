@@ -50,3 +50,33 @@ test('requires one complete, unchanged and trusted-for-display quotation', () =>
   }
   assert.equal(ask(text + ' follows.', q), undefined);
 });
+
+test('one printed fraction in a product or equality answers position questions only', () => {
+  for (const prefix of ['v=', '3a', '\\int ', '\\oint ', '\\Delta V=\\int_{a}^{b}', '\\sum_{i=1}^{m}']) {
+    const text = '$$' + prefix + String.raw`\frac{\gamma s}{z_{k}}` + '$$';
+    assert.equal(ask(text, '分母是什么？'), '分母是 $z_{k}$。', prefix);
+    assert.equal(ask(text, 'numerator?'), String.raw`分子是 $\gamma s$。`);
+    assert.equal(ask(text, '分母是什么意思？'), undefined);
+    assert.equal(ask(text, '结果是多少？'), undefined);
+    assert.equal(ask(text, '为什么这里有分母？'), undefined);
+  }
+  const integral = String.raw`\[\int_{0}^{1}\tfrac{da}{1+a}\,da\]`;
+  assert.equal(ask(integral, '分子和分母是什么？'), '分子是 $da$。分母是 $1+a$。');
+  assert.equal(ask(String.raw`$$y=k\frac{du}{dr}$$`, '对哪个变量求导？'), undefined);
+});
+
+test('unresolved scope cannot establish an embedded quotient from a subexpression', () => {
+  for (const body of [
+    String.raw`u=\frac{x}{y}+\frac{z}{w}`, String.raw`k=\frac{p}{\frac{q}{r}}`,
+    String.raw`\oint\frac{a}{b}/t`, String.raw`\sqrt{\frac{w}{x}}`, String.raw`P_{a\frac{w}{x}}`,
+    String.raw`k\frac{w}{x}^{2}`, String.raw`\frac{a=b}{c}`, String.raw`x=\frac{a}{b}\binom{j}{k}`,
+    String.raw`w+=\frac{a}{b}`, String.raw`\int_\frac{a}{b} u`, String.raw`\frac{a}{b}=\frac{c}{d}`,
+    String.raw`x=\frac{a}{b}\quad z=1`, String.raw`\frac{p}{q}\lt j`,
+  ]) assert.equal(ask('$$' + body + '$$', '分母是什么？'), undefined, body);
+});
+
+test('a question about the variable alone does not repeat the whole denominator', () => {
+  const text = String.raw`$$\frac{dy}{d\theta}$$`;
+  assert.equal(ask(text, '对什么求导？'), String.raw`按常见记法，$y$ 对 $\theta$ 求导。`);
+  assert.equal(ask(text, '分母是什么？'), String.raw`分母是 $d\theta$。`);
+});

@@ -119,6 +119,29 @@ window.createExpressionCheck = function createExpressionCheck() {
     return true;
   }
 
+  const compareOptions = {
+    ready: ['再认一稿', '用原手写包再读一次同一张图。只在本机运行，保留现在的稿子。'],
+    pending: ['对照中 · 停止', '正在本机识别第二稿，随时可以确认当前公式。'],
+    failed: ['重试对照', '没有读出另一条完整公式，点此重试。'],
+    same: ['两稿相同', '两稿未见差别，仍请对照原图。'],
+  };
+
+  function showComparison(state) {
+    const button = get('ink-compare');
+    const option = compareOptions[state.handwritingComparison];
+    const focused = document.activeElement === button;
+    button.hidden = !option;
+    if (option) {
+      button.textContent = option[0];
+      button.title = option[1];
+      button.dataset.state = state.handwritingComparison;
+      button.disabled = state.handwritingComparison === 'same';
+    }
+    if (!focused) return;
+    if (!option && state.handwritingAlternate && !get('ink-versions').hidden) get('ink-second').focus({ preventScroll: true });
+    if (state.handwritingComparison === 'same') get('ink-label').focus({ preventScroll: true });
+  }
+
   function render(state, mode, manualSource) {
     const one = state.segments?.length === 1 && state.segments[0];
     const expression = one && state.imageReading && !state.captionOnly && state.formulaStatus === 'uncertain'
@@ -154,6 +177,7 @@ window.createExpressionCheck = function createExpressionCheck() {
       }
     }
     if (active) symbols.offer(state.handwritingAlternate);
+    showComparison(state);
     return compare;
   }
 

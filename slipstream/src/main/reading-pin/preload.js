@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const actions = new Set(['ready', 'close', 'show-home', 'toggle-top', 'translate', 'explain', 'retake', 'settings',
-  'next-reader', 'previous-reader', 'read-handwriting',
+  'next-reader', 'previous-reader', 'read-handwriting', 'compare-handwriting',
   'lookup', 'dismiss-lookup', 'prepare-crop', 'apply-crop', 'cancel-crop', 'collapse', 'fit', 'copy', 'review', 'cancel-review', 'save-term', 'library', 'recognize-formulas',
   'return-comparison', 'paper-create', 'paper-select', 'paper-rename', 'paper-remove', 'paper-undo',
   'reference-open', 'reference-draft', 'reference-refresh', 'reference-download', 'reference-extract', 'reference-accept',

@@ -2387,7 +2387,8 @@ export default function SettingsPanel({
 
               {readerPreferences && builtInReader && (
                 <LocalReaderInstall handwriting imageEnabled={captureEnabled}
-                  installed={settings.hasHandwriting} manage={settingsController.manageLocalReader} />
+                  installed={settings.hasHandwriting} formulaInstalled={settings.hasFormulaInk}
+                  manage={settingsController.manageLocalReader} />
               )}
 
               {(!readerPreferences || !captureEnabled) && (!isGuidedSetup || hasCurrentSuccessfulConnectionTest || legacyWorkspace) && (

@@ -4,23 +4,36 @@ const { identify } = require('../shared/ink-symbols.cjs');
 const { canRenderMath } = require('./formula-document');
 const { mathRanges } = require('../shared/reading-math.cjs');
 
-// Only a whole quotient has a single unambiguous pair of operands. Keep
-// both TeX slices as written, including the d in a differential.
+// A single horizontal fraction may have a simple coefficient, a left-hand
+// side or an operator with limits. Reject other top-level terms, ratios,
+// scripts attached to the whole fraction and unmatched grouping marks.
+function inProduct(before, after) {
+  if (/^\s*[_^]/u.test(after)) return false;
+  const strip = value => value
+    .replace(/[_^]\s*(?:\{[a-zA-Z0-9=+ \\-]{1,20}\}|\\[a-zA-Z]+|[a-zA-Z0-9])/gu, '')
+    .replace(/\\[a-zA-Z]+|\\./gu, word => {
+      if (/^\\(?:[ ,;!]|i{1,3}nt|oint|sum|prod|cdot|times|partial|nabla)$/u.test(word)) return 'x';
+      const one = identify('$$' + word + '$$')?.tokens;
+      return one?.length === 1 && /^\p{L}$/u.test(one[0].label) ? 'x' : '?';
+    }).replace(/\s/gu, '');
+  return /^(?:[A-Za-z0-9]+=)?[A-Za-z0-9]*$/u.test(strip(before)) && /^[A-Za-z0-9]*$/u.test(strip(after));
+}
+
 function quotient(text) {
   if (!identify(text)) return;
   const tex = mathRanges(text)[0].tex.trim();
-  if (/[\r\n&=<>]|\\\\|\\(?:begin|end|binom)\b/u.test(tex)) return;
+  if (/[\r\n&<>]|\\\\|\\(?:begin|end|binom)\b/u.test(tex)) return;
   if (tex.includes('/')) {
     // Restrict slash notation to atomic operands, with an optional
     // coefficient on the left. Do not guess the scope of a trailing factor.
     const ratio = /^((?:\d+(?:\^\{-?\d+\})?\s*)?[a-zA-Z])\s*\/\s*([a-zA-Z]|\\sqrt\s*\{[a-zA-Z]{1,5}\})$/u.exec(tex);
-    if (ratio) return ratio.slice(1);
+    if (ratio) return { values: ratio.slice(1), whole: true };
     return;
   }
-  const prefix = /^\\[td]?frac\s*/u.exec(tex);
+  const prefix = /\\[td]?frac\s*/u.exec(tex);
   if (!prefix || tex.match(/\\[td]?frac\b/gu)?.length !== 1) return;
   const values = [];
-  let start = prefix[0].length;
+  let start = prefix.index + prefix[0].length;
   while (values.length < 2) {
     if (tex[start] !== '{') return;
     let end = start, depth = 1;
@@ -32,12 +45,14 @@ function quotient(text) {
       }
     }
     const value = tex.slice(start + 1, end).trim();
-    if (depth || !value || value.length > 64 || /\\[{}]/u.test(value)) return;
+    if (depth || !value || value.length > 64 || value.includes('=') || /\\[{}]/u.test(value)) return;
     values.push(value);
     start = end + 1;
     while (start < tex.length && /\s/u.test(tex[start])) start++;
   }
-  if (start === tex.length && values.every(value => identify('$$' + value + '$$'))) return values;
+  const whole = prefix.index === 0 && start === tex.length;
+  if (!whole && !inProduct(tex.slice(0, prefix.index), tex.slice(start))) return;
+  if (values.every(value => identify('$$' + value + '$$'))) return { values, whole };
 }
 
 function differential(value) {
@@ -87,22 +102,23 @@ function requestParts(question, derivative) {
   return request;
 }
 
-function formulaAnswer(view, task) {
+function formulaFact(view, task) {
   if (!task?.question || task.focus || task.captionOnly || view.phase !== 'done' || view.formulaStatus === 'uncertain'
     || view.handwritingDraft || view.notice || view.formulaNotice || view.formulaAreas?.annotation || view.segments?.length !== 1) return;
   const segment = view.segments[0];
   const { text } = task;
   if (segment.code || segment.status !== 'done' || segment.source !== text || segment.translation !== text || view.sourceText !== text) return;
-  const values = quotient(text);
-  if (!values) return;
+  const result = quotient(text);
+  if (!result) return;
+  const { values, whole } = result;
   const [numerator, denominator] = values;
   const top = differential(numerator), bottom = differential(denominator);
-  const derivative = top && bottom && top.partial === bottom.partial ? { top, bottom } : null;
+  const derivative = whole && top && bottom && top.partial === bottom.partial ? { top, bottom } : null;
   const wanted = requestParts(task.question, derivative);
   if (!wanted || !canRenderMath(mathRanges(text)[0].tex, true) || !values.every(raw => canRenderMath(raw, false))) return;
   const answer = [];
   if (wanted.top) answer.push(`分子是 $${numerator}$。`);
-  if (wanted.bottom || wanted.variable) {
+  if (wanted.bottom) {
     const detail = wanted.variable ? `，求导变量是 $${bottom.variable}$` : '';
     answer.push(`分母是 $${denominator}$${detail}。`);
   }
@@ -110,7 +126,13 @@ function formulaAnswer(view, task) {
     const operation = bottom.partial ? '求偏导' : '求导';
     answer.unshift(`按常见记法，$${top.variable}$ 对 $${bottom.variable}$ ${operation}。`);
   }
-  return answer.join('') || undefined;
+  if (!answer.length) return;
+  const part = wanted.top ? wanted.bottom || wanted.variable ? '' : '分子' : '分母';
+  return { meaning: answer.join(''), formulaPart: part };
 }
 
-module.exports = { formulaAnswer };
+function formulaAnswer(view, task) {
+  return formulaFact(view, task)?.meaning;
+}
+
+module.exports = { formulaAnswer, formulaFact };

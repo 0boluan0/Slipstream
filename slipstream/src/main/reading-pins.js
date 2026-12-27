@@ -25,7 +25,7 @@ const { selectionRangeForSegments } = require('./reading-selection');
 const { clockReadings } = require('./reading-times');
 const { lookupStage, sizeLookup } = require('./reading-window-size');
 const { resolveCardQuestion } = require('./reading-clarification');
-const { formulaAnswer } = require('./reading-formula-question');
+const { formulaFact } = require('./reading-formula-question');
 const { resolveTurn, withReplyOption } = require('./reading-turn');
 const comparison = require('./reading-comparison');
 const { createReferenceReader } = require('./reference-reader');
@@ -306,7 +306,7 @@ async function captureStep(operation, signal, timeoutMs, fallback) {
 function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMainWindow, readerTheme,
   confirmReferenceDiscard = () => false,
   captureRegion, getCaptureWindow = async () => null, performOCR, processReadingText, readScreenshot,
-  readHandwriting, handwritingAvailable, nativeImage, recognizeReadingFormulas, requestCapturePermission, canCapture = () => true,
+  readHandwriting, handwritingAvailable, formulaInkAvailable, nativeImage, recognizeReadingFormulas, requestCapturePermission, canCapture = () => true,
   captureAppName = 'Slipstream', onCaptureBlocked, captureSupported = true, localOcrSupported = true,
   onOpenHome, onReadingCount = () => {}, copyText = () => {}, saveTermCard, findTermCard, referenceStore, onOpenLibrary = () => {}, onOpenSettings = () => {}, onError = () => {}, classifyError = () => '处理没有完成，请重试或检查设置。' }) {
   const pins = new Map();
@@ -1178,11 +1178,11 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const cached = !question && pin.lookupCache.get(key);
     const complete = result => withReplyOption(result, { ...payload, revision }, requestGeneration,
       configuration.settings.activeBackend);
-    const fact = configuration.settings.activeBackend === 'on_device' && formulaAnswer(pin.view, task);
+    const fact = configuration.settings.activeBackend === 'on_device' && formulaFact(pin.view, task);
     const destination = configurationChanged || pin.view.lookupDestination
       ? { lookupDestination: lookupDestinationFor(configuration.settings) } : {};
     if (fact) {
-      const result = complete({ ...target, meaning: fact, sourceQuote: segment.source, formulaFact: true });
+      const result = complete({ ...target, ...fact, sourceQuote: segment.source, formulaFact: true });
       update(pin, { ...destination, explainSupported: true, lookup: result, lookupPreview: null,
         lookupStatus: 'done', lookupNotice: '', saveStatus: '', savedCardId: null });
       return true;
@@ -1359,6 +1359,47 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     if (!['done', 'partial', 'error', 'stopped', 'review'].includes(pin.view.phase)) return stale;
     if (pins.size >= MAX_PINS) return { success: false, errorCode: 'reading-card-limit' };
     return openImageCard({ parent: pin, image: pin.view.image, configuration, edgeNotice: pin.imageEdgeNotice, handwriting: mode });
+  }
+
+  // A different model needs a cold start. Only the reader can request it,
+  // and the only available pixels are the ones already on this card.
+  async function compareHandwriting(pin, payload) {
+    const { revision, view } = pin;
+    if (disposed || selecting || !view.imageReading || !view.image || !view.handwritingDraft
+      || view.handwriting !== 'formula' || payload?.revision !== revision) return false;
+    const status = view.handwritingComparison;
+    if (payload.cancel === true) {
+      if (status !== 'pending' || !pin.controller) return false;
+      pin.controller.abort();
+      pin.controller = null;
+      update(pin, { handwritingComparison: 'ready' });
+      return true;
+    }
+    if (pin.controller) return false;
+    let configuration;
+    try { configuration = settingsForReading(pin); } catch { return false; }
+    if (!handwritingCards.accepts('formula', configuration.settings)) return false;
+    if (view.phase === 'error' && status === 'fallback') return readImage(pin, { configuration, originalInk: true });
+    if (view.phase !== 'review' || !['ready', 'failed'].includes(status)) return false;
+
+    const controller = new AbortController();
+    const active = () => alive(pin) && pin.controller === controller && !controller.signal.aborted
+      && pin.revision === revision && pin.view.phase === 'review' && pin.view.handwritingDraft;
+    pin.controller = controller;
+    update(pin, { handwritingComparison: 'pending' });
+    try {
+      const other = await handwritingCards.draft({ mode: 'formula', image: view.image,
+        settings: configuration.settings, signal: controller.signal });
+      if (!active()) return false;
+      if (looksLikeOwnReadingUi(other) || sourceMathNotice(other)) throw new Error('handwriting-incomplete');
+      update(pin, ink.comparison(view.sourceText, other));
+      return true;
+    } catch {
+      if (active()) update(pin, { handwritingComparison: 'failed' });
+      return false;
+    } finally {
+      if (pin.controller === controller) pin.controller = null;
+    }
   }
 
   function openText(text, serviceText = false) {
@@ -1686,7 +1727,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
   }
 
-  async function readImage(pin, { configuration, controller = new AbortController(), edgeNotice = pin.imageEdgeNotice } = {}) {
+  async function readImage(pin, { configuration, controller = new AbortController(), edgeNotice = pin.imageEdgeNotice, originalInk = false } = {}) {
     if (!alive(pin) || disposed || !readScreenshot) return false;
     const { handwriting } = pin.view;
     try { configuration ||= settingsForReading(pin); } catch {
@@ -1720,8 +1761,10 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       formulaAreas = { width, height, boxes };
     }
     const draft = Boolean(handwriting && transcribedText === undefined);
+    const useFormulaModel = draft && handwriting === 'formula' && !originalInk && Boolean(formulaInkAvailable?.());
     update(pin, { ...clearFallbackSource, phase: transcribedText === undefined ? 'recognizing' : 'translating', imageReading: true, imageSent: true,
-      handwritingDraft: draft, handwritingAlternate: null, handwritingAvailable: handwritingCards.available(configuration.settings),
+      handwritingDraft: draft, handwritingAlternate: null, handwritingComparison: '',
+      handwritingAvailable: handwritingCards.available(configuration.settings),
       formulaAreas,
       imageTextReady: transcribedText !== undefined,
       captionOnly: transcribedText !== undefined && pin.view.captionOnly === true,
@@ -1751,12 +1794,13 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     try {
       if (draft) {
         const input = { mode: handwriting, image: pin.view.image, settings: configuration.settings, signal: controller.signal };
-        const source = await handwritingCards.draft({ ...input, onLocalStage: trackLocal(pin, active) });
+        const source = await handwritingCards.draft({ ...input, useFormulaModel, onLocalStage: trackLocal(pin, active) });
         if (!active()) return false;
         if (looksLikeOwnReadingUi(source)) throw new Error('handwriting-incomplete');
         const issue = sourceMathNotice(source) || ink.correctionNotice(handwriting, source);
-        update(pin, ink.review(source, edgeNotice, issue));
-        if (!issue && !edgeNotice && handwriting === 'formula') {
+        const compare = !issue && !edgeNotice && handwriting === 'formula' && ink.comparable(source);
+        update(pin, { ...ink.review(source, edgeNotice, issue), handwritingComparison: compare && useFormulaModel ? 'ready' : '' });
+        if (compare && !useFormulaModel) {
           const other = await handwritingCards.alternative(source, input);
           if (other && active() && pin.view.handwritingDraft && !looksLikeOwnReadingUi(other) && !sourceMathNotice(other)) {
             update(pin, { handwritingAlternate: other });
@@ -1797,7 +1841,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     } catch (error) {
       if (!active()) return false;
       if (draft) {
-        update(pin, { phase: 'error', notice: ink.failure(error) });
+        const notice = useFormulaModel ? '增强包未能读出完整公式。原图已保留，可以换原手写包再试。' : ink.failure(error);
+        update(pin, { phase: 'error', notice, handwritingComparison: useFormulaModel ? 'fallback' : '' });
         return false;
       }
       // The image was read cleanly and only its translation failed: keep the
@@ -1894,6 +1939,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     if (action === 'show-home') return !selecting && !pin.view.referenceOnly && Boolean(onOpenHome?.());
     if (action === 'next-reader' || action === 'previous-reader') return switchReader(pin, action === 'next-reader' ? 1 : -1);
     if (action === 'read-handwriting') return asHandwriting(pin, payload);
+    if (action === 'compare-handwriting') return compareHandwriting(pin, payload);
     if (['prepare-crop', 'apply-crop', 'cancel-crop'].includes(action)) return cropAction(pin, action, payload);
     if (action.startsWith('reference-') || action.startsWith('paper-')) return referenceAction(pin, action, payload);
     if (action === 'library') { yieldToUtility(pin); onOpenLibrary(pin.view.savedCardId); return true; }
@@ -2090,7 +2136,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         delete pin.view.lookup.reply;
         delete pin.view.lookup.previousTurn;
       }
-      update(pin, { imageTextReady: false, handwritingAvailable: false, formulaSupported: Boolean(!pin.view.handwriting
+      update(pin, { imageTextReady: false, handwritingAvailable: false, handwritingComparison: '', formulaSupported: Boolean(!pin.view.handwriting
         && recognizeReadingFormulas && formulaRecognitionAvailable(getSettings())) });
       pin.lookupController?.abort();
       pin.referenceController?.abort();

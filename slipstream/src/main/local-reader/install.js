@@ -5,7 +5,7 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 const execute = promisify(require('node:child_process').execFile);
 const { manifest, packDir, supported, verifyFiles, verifyPack,
-  handwriting, handwritingDir, verifyHandwriting } = require('./pack');
+  handwriting, handwritingDir, verifyHandwriting, formula, formulaDir, verifyFormula } = require('./pack');
 
 const environment = { PATH: '/usr/bin:/bin', LANG: 'C' };
 
@@ -43,6 +43,10 @@ function installPack(options) {
 
 function installInk(options) {
   return install({ target: handwritingDir, pack: handwriting, verify: verifyHandwriting, reserve: 2_100_000_000 }, options);
+}
+
+function installFormula(options) {
+  return install({ target: formulaDir, pack: formula, verify: verifyFormula, reserve: 1_700_000_000 }, options);
 }
 
 async function install({ target, pack, verify, reserve }, { signal, onProgress } = {}) {
@@ -88,4 +92,4 @@ async function install({ target, pack, verify, reserve }, { signal, onProgress }
   }
 }
 
-module.exports = { installPack, installInk };
+module.exports = { installPack, installInk, installFormula };

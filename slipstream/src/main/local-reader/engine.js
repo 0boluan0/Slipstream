@@ -4,7 +4,15 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
-const { verifyPack, manifest, verifyHandwriting, handwriting } = require('./pack');
+const { verifyPack, manifest, verifyHandwriting, handwriting, verifyFormula, formula } = require('./pack');
+
+// Only these internal profiles can select a verifier and model alias.
+const profiles = new Map([
+  ['reader', { verify: verifyPack, pack: manifest }],
+  ['text', { verify: verifyPack, pack: manifest }],
+  ['handwriting', { verify: verifyHandwriting, pack: handwriting }],
+  ['ink-formula', { verify: verifyFormula, pack: formula }],
+]);
 const { modelMemory } = require('../model-memory');
 
 function request(socketPath, path, payload, signal) {
@@ -63,8 +71,7 @@ const RUN_UNTIL_EOF = [
 ].join('\n');
 
 async function startServer(signal, profile, onVerified) {
-  const ink = profile === 'handwriting';
-  const verify = ink ? verifyHandwriting : verifyPack;
+  const { verify, pack } = profiles.get(profile);
   const { executable, weights, vision } = await verify(undefined, { signal });
   signal.throwIfAborted();
   onVerified();
@@ -72,7 +79,7 @@ async function startServer(signal, profile, onVerified) {
   const socketPath = dir + '/model.sock';
   const child = spawn('/bin/sh', ['-c', RUN_UNTIL_EOF, 'slipstream-local', executable,
     '--host', socketPath, '--offline', '--no-ui', '--log-disable', '--no-chat-input-special',
-    '--alias', ink ? handwriting.model : manifest.model, '--parallel', '1', '--ctx-size', '8192', '-m', weights,
+    '--alias', pack.model, '--parallel', '1', '--ctx-size', '8192', '-m', weights,
     ...(profile === 'text' ? [] : ['--mmproj', vision]),
     '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0', '--flash-attn', 'on',
     '--reasoning', 'off', '--cache-ram', '0', '--no-cache-prompt', '--no-cache-idle-slots',
@@ -204,7 +211,7 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
 
   async function use(operation, signal, prepare, profile = 'reader', { onlyIfIdle = false, onStage } = {}) {
     signal?.throwIfAborted();
-    if (!['reader', 'text', 'handwriting'].includes(profile)) throw new Error('local-reader-unsupported');
+    if (!profiles.has(profile)) throw new Error('local-reader-unsupported');
     if (onlyIfIdle && (memory.urgent() || pending.length || !current?.instance
       || !supports(current, profile) || current.users)) return null;
     return new Promise((resolve, reject) => {

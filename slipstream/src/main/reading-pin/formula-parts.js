@@ -116,7 +116,9 @@ function createFormulaParts(host, source) {
     part.targets ??= symbols.filter(symbol => part.glyphs.includes(Number(symbol.dataset.partIndex)));
   }
 
-  function select(index) {
+  let automatic = false, lastAnswer;
+  function select(index, fromAnswer = false) {
+    automatic = fromAnswer;
     const marks = parts[index]?.targets || [];
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
     for (const part of parts) {
@@ -132,7 +134,19 @@ function createFormulaParts(host, source) {
         block.scrollLeft += right - left > box.width - 8 ? left - box.left - 4 : (right + left - box.right - box.left) / 2;
       }
     }
-    host.scrollIntoView({ block: 'nearest' });
+    if (!fromAnswer) host.scrollIntoView({ block: 'nearest' });
+    else requestAnimationFrame(() => {
+      // The answer can resize the formula pane after the mark was set.
+      // Reveal only the target, without scrolling the follow-up field.
+      const pane = host.closest('#scroll-area');
+      if (!automatic || !pane || !marks[0].hasAttribute('data-part-lit') || !host.offsetWidth) return;
+      const room = pane.getBoundingClientRect();
+      const rects = marks.map(mark => mark.getBoundingClientRect());
+      const top = Math.min(...rects.map(r => r.top)), bottom = Math.max(...rects.map(r => r.bottom));
+      if (top < room.top + 5 || bottom > room.bottom - 5) {
+        pane.scrollTop += (top + bottom - room.top - room.bottom) / 2;
+      }
+    });
   }
 
   for (const [i, part] of parts.entries()) {
@@ -162,18 +176,29 @@ function createFormulaParts(host, source) {
     group.append(button);
     buttons.push(button);
   }
-  return group;
+  // A local position answer may point to one already-verified part.
+  // Don't move keyboard focus, repeat the selection on a repaint, or
+  // erase a mark the reader picked after the answer arrived.
+  function reveal(answer) {
+    if (answer?.sequence === lastAnswer) return;
+    lastAnswer = answer?.sequence;
+    const index = parts.findIndex(item => item.label === answer?.label);
+    if (index >= 0 && parts[index].targets.length) select(index, true);
+    else if (automatic) select(-1);
+  }
+  return { group, reveal };
 }
 
-window.updateFormulaParts = function updateFormulaParts(node, enabled) {
+window.updateFormulaParts = function updateFormulaParts(node, enabled, answer) {
   const host = node.translation;
   const block = enabled && host.querySelector('.math-block');
-  if (node.partsFor === block) return;
+  if (node.partsFor === block) return node.revealPart?.(answer);
   if (node.parts) {
     node.matrix?.dispose();
     node.matrix = null;
     node.parts.remove();
     node.parts = null;
+    node.revealPart = null;
     node.partsFor?.querySelector('.katex-display')?.style.removeProperty('font-size');
     for (const mark of host.querySelectorAll('[data-part-lit]')) mark.removeAttribute('data-part-lit');
     for (const mark of host.querySelectorAll('[data-part-index]')) mark.replaceWith(mark.textContent);
@@ -181,8 +206,11 @@ window.updateFormulaParts = function updateFormulaParts(node, enabled) {
   node.partsFor = block;
   if (!block) return;
   node.matrix = window.createMatrixPosition(host, node.sourceValue);
-  node.parts = node.matrix?.bar || createFormulaParts(host, node.sourceValue);
+  const result = !node.matrix && createFormulaParts(host, node.sourceValue);
+  node.parts = node.matrix?.bar || result?.group;
   if (node.parts) host.after(node.parts);
+  node.revealPart = result?.reveal;
+  node.revealPart?.(answer);
 };
 
 // Use the spare space for a larger formula only if it still fits.

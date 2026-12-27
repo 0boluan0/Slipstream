@@ -3,7 +3,7 @@
 const { validateMode, localDestination } = require('./local-reader/handwriting');
 const { DEFAULTS } = require('../shared/constants.cjs');
 const { isMathOnly } = require('../shared/reading-math.cjs');
-const { distinct } = require('../shared/ink-symbols.cjs');
+const { distinct, singleDisplay } = require('../shared/ink-symbols.cjs');
 
 const switchNotice = '手写内容只在本机处理。请切回「本机阅读」再继续。';
 
@@ -11,9 +11,9 @@ function createHandwritingCards({ readHandwriting, handwritingAvailable, nativeI
   const available = settings => Boolean(readHandwriting && localDestination(settings) && handwritingAvailable?.());
   const accepts = (mode, settings) => validateMode(mode) && available(settings);
 
-  async function draft({ mode, image, settings, signal, onLocalStage }) {
+  async function draft({ mode, image, settings, signal, onLocalStage, useFormulaModel = false }) {
     if (!accepts(mode, settings)) throw new Error('handwriting-unavailable');
-    const { source } = await readHandwriting({ image, mode, settingsSnapshot: settings, signal, onLocalStage });
+    const { source } = await readHandwriting({ image, mode, settingsSnapshot: settings, signal, onLocalStage, useFormulaModel });
     signal.throwIfAborted();
     if (typeof source !== 'string' || !source.trim() || source.length > DEFAULTS.MAX_TEXT_LENGTH) {
       throw new Error('handwriting-incomplete');
@@ -25,7 +25,7 @@ function createHandwritingCards({ readHandwriting, handwritingAvailable, nativeI
   // comparison behind another card, wake a model or replace the first draft.
   async function alternative(source, { mode, image, settings, signal }) {
     if (mode !== 'formula' || !nativeImage?.createFromDataURL || !accepts(mode, settings)
-      || signal.aborted || !isMathOnly(source) || source.length > 512) return null;
+      || signal.aborted || !comparable(source)) return null;
     try {
       const original = nativeImage.createFromDataURL(image);
       const { width, height } = original.getSize();
@@ -39,6 +39,16 @@ function createHandwritingCards({ readHandwriting, handwritingAvailable, nativeI
   }
 
   return { accepts, available, draft, alternative };
+}
+
+function comparable(source) {
+  return Boolean(singleDisplay(source));
+}
+
+function comparison(source, other) {
+  if (!comparable(other)) return { handwritingComparison: 'failed' };
+  if (!distinct(source, other)) return { handwritingComparison: 'same' };
+  return { handwritingComparison: '', handwritingAlternate: other };
 }
 
 function review(source, edgeNotice, issue) {
@@ -65,4 +75,5 @@ function failure(error) {
   return '这次没能转写完整。原图已保留，请重试，或只选一条公式、几行笔记。';
 }
 
-module.exports = { createHandwritingCards, review, failure, correctionNotice, localDestination, switchNotice };
+module.exports = { createHandwritingCards, review, failure, correctionNotice, localDestination, switchNotice,
+  comparable, comparison };

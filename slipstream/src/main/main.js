@@ -1144,6 +1144,7 @@ function getSafeSettings() {
     localReaderSupported: !uiFixtureMode.enabled && require('./local-reader/pack').supported,
     hasLocalReader: !uiFixtureMode.enabled && require('./local-reader/pack').packPresent(),
     hasHandwriting: !uiFixtureMode.enabled && require('./local-reader/pack').handwritingPresent(),
+    hasFormulaInk: !uiFixtureMode.enabled && require('./local-reader/pack').formulaPresent(),
     runtimeStatus: { ...persistentRuntimeStatus },
   };
 }
@@ -3054,6 +3055,7 @@ app.on('ready', () => {
     nativeImage,
     readHandwriting: input => require('./local-reader/reader').readHandwriting(input),
     handwritingAvailable: () => !uiFixtureMode.enabled && require('./local-reader/pack').handwritingPresent(),
+    formulaInkAvailable: () => !uiFixtureMode.enabled && require('./local-reader/pack').formulaPresent(),
     recognizeReadingFormulas: LLMService.recognizeReadingFormulas,
     requestCapturePermission: requestScreenRecordingAccessForCapture,
     canCapture: () => !app.isQuitting && !captureRequestInFlight

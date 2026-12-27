@@ -393,9 +393,11 @@ function renderSegments(segments, { waitingForText, compareFormula }) {
     node.translation.setAttribute('aria-busy', String(segment.status === 'translating'));
     window.renderReadingMath(node.translation, value, { append: Boolean(segment.preview), imageMath: imageMath(segment),
       annotation: segment.status === 'done' ? state.formulaAreas?.annotation : undefined });
+    const answer = state.lookupStatus === 'done' && state.lookup?.formulaFact && state.lookup?.formulaPart
+      && state.lookup.sourceQuote === value ? { sequence: state.lookupSequence, label: state.lookup.formulaPart } : null;
     window.updateFormulaParts(node, segments.length === 1 && segment.status === 'done' && state.phase === 'done'
       && segment.source === value && !node.check && !segment.code && !segment.sourceVisible
-      && !state.captionOnly && state.formulaStatus !== 'uncertain' && window.readingMath.isMathOnly(value));
+      && !state.captionOnly && state.formulaStatus !== 'uncertain' && window.readingMath.isMathOnly(value), answer);
     limits.checkTranslation(node, state, segment);
     node.times.hidden = segment.status !== 'done' || !segment.times?.length;
     if (!node.times.hidden && node.timesFor !== segment.translation) {
@@ -688,6 +690,7 @@ function render(next) {
   byId('reading-hint').textContent = '选中英文词句可单独翻译。解释术语需要配置模型。';
   byId('recovery').hidden = !['error', 'partial', 'stopped'].includes(state.phase);
   byId('settings').hidden = state.phase === 'stopped';
+  byId('ink-fallback').hidden = state.phase !== 'error' || state.handwritingComparison !== 'fallback';
   byId('retry').hidden = !state.sourceText && !state.imageReading;
   const retryText = state.phase === 'stopped' ? '继续翻译' : '重试这段文字';
   byId('retry').lastChild.textContent = !state.imageReading ? '重试未完成段落'
@@ -754,6 +757,7 @@ function render(next) {
     byId('clarify-compare').hidden = !clarification;
     byId('lookup-panel').toggleAttribute('data-question', clarification && state.lookupStatus !== 'error');
     byId('lookup-panel').toggleAttribute('data-asked', Boolean(clarification && lookup.question));
+    byId('lookup-panel').toggleAttribute('data-formula-fact', Boolean(clarification && lookup.formulaFact));
     const basis = state.captionOnly ? ' · 仅依据图注' : state.handwriting ? ' · 依据确认稿' : state.image ? ' · 依据识别文字' : '';
     const composing = state.lookupStatus === 'composing';
     const scope = lookup?.originalRange ? '问选中的英文' : lookup?.quote ? '问选中的中文'
@@ -948,6 +952,8 @@ for (const button of byId('ink-choices').querySelectorAll('[data-ink]')) {
     }
   };
 }
+byId('ink-fallback').onclick = byId('ink-compare').onclick = () =>
+  act('compare-handwriting', { revision: state.revision, cancel: state.handwritingComparison === 'pending' });
 byId('retake').onclick = () => act('retake');
 for (const id of ['settings', 'footer-settings', 'lookup-settings']) byId(id).onclick = () => act('settings');
 byId('edit-source').onclick = async () => {

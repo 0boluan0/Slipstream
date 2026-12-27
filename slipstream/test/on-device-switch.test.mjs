@@ -227,3 +227,23 @@ test('a failed optional model does not disable ordinary reading and never falls 
   assert.equal(await normal, 'regular');
   assert.deepEqual(profiles, ['handwriting', 'reader']);
 });
+
+test('a specialised formula, a mixed note and an explanation use one worker at a time', async t => {
+  const { engine, starts, departures, ink } = rig(t);
+  const formula = (onlyIfIdle = false) => engine.use(read, undefined, undefined, 'ink-formula', { onlyIfIdle });
+  assert.equal(await formula(true), null);
+  assert.equal(await formula(), 1);
+  assert.equal(await formula(true), 1);
+  const note = ink();
+  await tick();
+  assert.deepEqual(starts, ['ink-formula']);
+  departures[0].resolve();
+  assert.equal(await note, 2);
+  assert.equal(await formula(true), null);
+  const explain = engine.use(read, undefined, undefined, 'text');
+  await tick();
+  assert.deepEqual(starts, ['ink-formula', 'handwriting']);
+  departures[1].resolve();
+  assert.equal(await explain, 3);
+  assert.deepEqual(starts, ['ink-formula', 'handwriting', 'text']);
+});

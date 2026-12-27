@@ -113,7 +113,9 @@
   }
 }
 @container correction (width < 330px) {
-  #review #ink-check:has(#ink-versions:not([hidden])) #ink-point { display: none; }
+  /* The two draft buttons already signal a difference. Keep the jump
+     to the first changed symbol in reach, even on the smallest card. */
+  #review #ink-check:has(#ink-versions:not([hidden])):has(#ink-point:not([hidden])) #ink-title { display: none; }
 }
 @container correction (width < 306px) {
   #review[data-compare-ink] {
