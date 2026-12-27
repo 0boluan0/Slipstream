@@ -730,3 +730,125 @@ test('a legacy OCR capture still gets a private file until the device reader fin
   assert.deepEqual(received, [[file, true]]);
   assert.equal(existsSync(file), false);
 });
+
+const noteLine = 'For \\(p = \\sqrt{r}\\), use this rule.';
+const noteRect = { x: 115, y: 17, width: 72, height: 53 };
+
+async function noteSetup(t, extra = {}) {
+  const full = selection(370, 151);
+  const original = { ...full, resize: ({ width, height, quality }) => {
+    assert.deepEqual([width, height, quality], [266, 109, 'best']);
+    return selection(width, height);
+  } };
+  const { photos, ...ref } = setup(t, {
+    nativeImage: {
+      createFromBuffer: () => original,
+      createFromDataURL: image => {
+        assert.equal(image, original.toDataURL());
+        return original;
+      },
+    },
+    formulaInkAvailable: () => true,
+    readHandwriting: async data => {
+      photos.push(data);
+      return { source: data.mode === 'formula' ? correction : photos.length === 1 ? noteLine : noteLine.replace('use', 'see') };
+    },
+    ...extra,
+  });
+  const card = ref.open({ destination, image: full.toDataURL(), handwriting: 'note' });
+  await tick();
+  const revision = card.state.revision;
+  const prepare = () => card.act('prepare-crop', { revision, forFormula: true });
+  const apply = (ticket, region = noteRect) => card.act('apply-crop', { ticket, region });
+  return { ...ref, card, photos, prepare, apply, revision };
+}
+
+test('a handwritten note gets a second pass only on request using the same model and the full extent', async t => {
+  const { photos, card, translations, revision } = await noteSetup(t, { formulaInkAvailable: () => false });
+  assert.equal(photos.length, 1);
+  assert.equal(card.state.handwritingComparison, 'ready');
+  assert.equal(await card.act('compare-handwriting', { revision }), true);
+  assert.equal(photos.length, 2);
+  assert.equal(photos[1].mode, 'note');
+  assert.equal(photos[1].useFormulaModel, false);
+  assert.equal(photos[1].image, selection(266, 109).toDataURL());
+  assert.equal(card.state.handwritingAlternate, noteLine.replace('use', 'see'));
+  assert.equal(card.state.sourceText, noteLine);
+  assert.equal(card.state.correctionText, noteLine);
+  assert.equal(translations.length, 0);
+});
+
+test('only a one-use local crop may suggest a formula inside a note and the user must confirm', async t => {
+  const { card, photos, cards, prepare, apply, translations } = await noteSetup(t);
+  assert.equal(card.state.canRecheckFormula, true);
+  const { ticket } = prepare();
+  assert(ticket);
+  assert.equal((await apply(ticket, { ...noteRect, x: 335 })).errorCode, 'reading-invalid-crop');
+  assert.equal(photos.length, 1);
+  const next = prepare();
+  assert.equal((await apply(ticket)).success, false);
+  const read = await apply(next.ticket);
+  const small = selection(noteRect.width, noteRect.height).toDataURL();
+  assert.deepEqual(read, { success: true, source: correction, image: small });
+  assert.equal(photos[1].image, small);
+  assert.equal(photos[1].mode, 'formula');
+  assert.equal(photos[1].useFormulaModel, true);
+  assert.equal((await apply(next.ticket)).success, false);
+  assert.equal(cards.length, 1);
+  assert.equal(card.state.sourceText, noteLine);
+  assert.equal(card.state.correctionText, noteLine);
+  assert.equal(translations.length, 0);
+  assert.equal(photos.length, 2);
+});
+
+test('a note stays local when the enhanced model goes away or a request outlives the original', async t => {
+  let enabled = false;
+  const calls = [];
+  const { card, manager, settings, prepare, apply, translations } = await noteSetup(t, {
+    formulaInkAvailable: () => enabled,
+    readHandwriting: data => {
+      if (data.mode === 'note') { enabled = true; return { source: noteLine }; }
+      const gate = Promise.withResolvers();
+      calls.push({ gate, signal: data.signal });
+      return gate.promise;
+    },
+  });
+  const armed = prepare();
+  enabled = false;
+  assert.equal((await apply(armed.ticket)).success, false);
+  assert.equal(prepare().success, false);
+  enabled = true;
+  assert.equal(calls.length, 0);
+  for (const reason of ['cancel', 'switch']) {
+    const { ticket } = prepare();
+    const job = apply(ticket);
+    await tick();
+    const pending = calls.at(-1);
+    assert.equal((await apply(ticket)).success, false);
+    if (reason === 'cancel') card.act('cancel-crop', { ticket });
+    else {
+      manager.invalidateProcessing();
+      settings.activeBackend = 'openai';
+    }
+    assert.equal(pending.signal.aborted, true);
+    pending.gate.resolve({ source: correction });
+    assert.equal((await job).success, false);
+    assert.equal(card.state.correctionText, noteLine);
+  }
+  assert.equal(calls.length, 2);
+  assert.equal(translations.length, 0);
+});
+
+test('a note fits its typeset contents only on first display and respects user resizing', async t => {
+  const { card, revision } = await noteSetup(t);
+  const resize = { revision, note: true, height: 381 };
+  assert.equal(card.act('fit', { ...resize, revision: revision + 1 }), false);
+  assert.equal(card.act('fit', { ...resize, note: false }), false);
+  assert.equal(card.act('fit', resize), true);
+  assert.equal(card.getBounds().height, 381);
+  assert.equal(card.act('fit', { ...resize, height: 491 }), false);
+  assert.equal(card.getBounds().height, 381);
+  const reader = await noteSetup(t);
+  reader.card.emit('will-resize');
+  assert.equal(reader.card.act('fit', { ...resize, revision: reader.revision }), false);
+});

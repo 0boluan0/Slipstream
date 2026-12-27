@@ -141,6 +141,29 @@ app.whenReady().then(async () => {
   await send('mouseUp', 501, 308);
   await until(() => calls.length === 5, 'submit note');
   assert.deepEqual(calls.at(-1).value, { x: 10, y: 273, width: 491, height: 35, mode: 'note' });
+  // Coalesced mouse moves can carry no buttons just before the actual
+  // release. Only the release may commit. An abandoned drag must expire.
+  await until(clear, 'ready for fast release');
+  const releasedMove = () => win.webContents.sendInputEvent({ type: 'mouseMove', x: 60, y: 175 });
+  await send('mouseDown', 22, 161);
+  releasedMove();
+  win.webContents.sendInputEvent({ type: 'mouseUp', x: 194, y: 200, button: 'left', clickCount: 1 });
+  await until(() => calls.length === 6 || clear(), 'quick release');
+  assert.deepEqual(calls[5]?.value, { x: 22, y: 161, width: 172, height: 39, mode: 'note' });
+  await until(clear, 'ready for missing release');
+  await send('mouseDown', 22, 161);
+  releasedMove();
+  await until(clear, 'discard an unpaired mouse press');
+  await send('mouseUp', 194, 200);
+  assert.equal(calls.length, 6);
+  for (const type of ['pointerleave', 'pointercancel']) {
+    await run("document.addEventListener('pointerdown', e => { window.dragId = e.pointerId; }, { once: true })");
+    await send('mouseDown', 22, 161);
+    await run(`document.dispatchEvent(new PointerEvent('${type}', { pointerId: window.dragId, pointerType: 'mouse' }))`);
+    assert(await clear());
+    await send('mouseUp', 295, 242);
+    assert.equal(calls.length, 6, 'interrupted drags must never submit');
+  }
   console.log('Capture gestures passed');
   win.destroy();
   app.quit();

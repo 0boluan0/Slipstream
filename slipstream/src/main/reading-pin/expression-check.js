@@ -20,6 +20,7 @@ window.createExpressionCheck = function createExpressionCheck() {
 
   function setZoom(enlarge) {
     frame.classList.toggle('zoomed', enlarge);
+    if (!enlarge && handwriting === 'note') arrange();
     zoom.setAttribute('aria-pressed', String(enlarge));
     zoom.textContent = enlarge ? (comparing() ? '回到核对' : '看全') : '放大';
   }
@@ -61,6 +62,40 @@ window.createExpressionCheck = function createExpressionCheck() {
       more.textContent = end ? '回到开头 ↑' : '继续向下 ↓';
     }
   }
+
+  // Size a note from the displayed pixels and typeset lines. A single
+  // symbol can contain many source characters and still need one line.
+  let fitRevision = null;
+  const area = get('scroll-area');
+  function layoutNote() {
+    if (handwriting !== 'note' || !comparing() || !preview.clientWidth || !frame.clientWidth
+      || !original.naturalWidth || frame.classList.contains('zoomed')) return;
+    const visibleEnd = area.getBoundingClientRect().bottom - area.scrollTop;
+    const buttons = get('confirm').parentElement.getBoundingClientRect().bottom;
+    const available = Math.floor(frame.offsetHeight + preview.offsetHeight + visibleEnd - buttons - 10);
+    const ratio = Math.min(1, (frame.clientWidth - 2) / (original.naturalWidth + 22));
+    const imageHeight = Math.max(80, Math.min(205, Math.ceil((original.naturalHeight + 12) * ratio) + 7));
+    const text = document.createRange();
+    text.selectNodeContents(preview);
+    const lines = Math.max(74, Math.min(330, Math.ceil(text.getBoundingClientRect().height) + 32));
+    const room = Math.max(96, available);
+    const share = imageHeight / (imageHeight + lines);
+    const upper = Math.max(48, Math.min(room - 48, Math.round(share * room)));
+    review.style.setProperty('--note-image', upper + 'px');
+    review.style.setProperty('--note-lines', (room - upper) + 'px');
+    if (fitRevision !== null && document.fonts.status !== 'loading') {
+      const height = innerHeight - available + imageHeight + lines;
+      window.readingPin.act('fit', { revision: fitRevision, note: true, height });
+      fitRevision = null;
+    }
+  }
+
+  function arrange() {
+    requestAnimationFrame(layoutNote);
+  }
+  new ResizeObserver(arrange).observe(area);
+  original.addEventListener('load', arrange);
+  document.fonts.addEventListener('loadingdone', arrange);
 
   function center() {
     const { naturalWidth: width, naturalHeight: height } = original;
@@ -133,7 +168,10 @@ window.createExpressionCheck = function createExpressionCheck() {
     button.hidden = !option;
     if (option) {
       button.textContent = option[0];
-      button.title = option[1];
+      button.title = handwriting !== 'note' ? option[1] : ({
+        ready: '把同一选区缩小，在本机再认一次。保留当前稿子。', pending: '停止识别，保留原稿。',
+        failed: '未能读出第二稿。请重试或手动修改。', same: '没有查出明显差异，仍请对照原图。',
+      })[state.handwritingComparison];
       button.dataset.state = state.handwritingComparison;
       button.disabled = state.handwritingComparison === 'same';
     }
@@ -160,7 +198,8 @@ window.createExpressionCheck = function createExpressionCheck() {
       handwriting = active && state.handwriting || '';
       review.toggleAttribute('data-ink', Boolean(handwriting));
       draft = active && state.handwritingDraft ? state.correctionText : null;
-      symbols.begin(handwriting === 'formula' ? draft : null);
+      symbols.begin(draft, handwriting);
+      fitRevision = handwriting === 'note' && draft !== null && !state.rendererRestored ? state.revision : null;
       compareDraft(draft !== null);
       if (active) {
         const notes = handwriting === 'note';
@@ -176,7 +215,9 @@ window.createExpressionCheck = function createExpressionCheck() {
         preview.removeAttribute('data-math-source');
       }
     }
-    if (active) symbols.offer(state.handwritingAlternate);
+    if (active) symbols.offer(state.handwritingAlternate,
+      state.canRecheckFormula && state.handwritingComparison !== 'pending' ? state.revision : null);
+    if (handwriting === 'note') arrange();
     showComparison(state);
     return compare;
   }
@@ -185,6 +226,7 @@ window.createExpressionCheck = function createExpressionCheck() {
     if (!editing()) return false;
     window.renderReadingMath(preview, text, { imageMath: true });
     if (comparing()) requestAnimationFrame(showMore);
+    if (handwriting === 'note') arrange();
     const broken = math.firstInvalidMathDelimiter(text) || math.firstBareFontCommand(text)
       || preview.querySelector('.math-fallback');
     typeset.textContent = broken ? '检查排版' : '排版';

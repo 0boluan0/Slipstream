@@ -38,14 +38,43 @@ function createHandwritingCards({ readHandwriting, handwritingAvailable, nativeI
     } catch { return null; } // A failed comparison must not invalidate usable work.
   }
 
-  return { accepts, available, draft, alternative };
+  function resizable({ width, height }) {
+    return width >= 96 && height >= 54 && width * height <= 1500000 && Math.max(width, height) <= 2400;
+  }
+
+  function canReduce(image) {
+    if (!nativeImage?.createFromDataURL || !image?.startsWith('data:image/png;base64,')) return false;
+    // The selection is already a validated PNG. Read only its header
+    // to decide whether to offer a second pass without decoding it twice.
+    const header = Buffer.from(image.slice(22, 54), 'base64');
+    return header.length === 24 && header.toString('ascii', 12, 16) === 'IHDR'
+      && resizable({ width: header.readUInt32BE(16), height: header.readUInt32BE(20) });
+  }
+
+  // A second reading of a note is always explicit. Use the same local
+  // transcription model, preserving the entire extent of the selection.
+  function reducedNote(image) {
+    const pixels = nativeImage?.createFromDataURL?.(image);
+    if (!pixels || pixels.isEmpty() || !resizable(pixels.getSize())) throw new Error('handwriting-incomplete');
+    const { width, height } = pixels.getSize();
+    const resized = pixels.resize({ width: Math.round(width * .72), height: Math.round(height * .72), quality: 'best' });
+    if (resized.isEmpty()) throw new Error('handwriting-incomplete');
+    return resized.toDataURL();
+  }
+
+  return { accepts, available, draft, alternative, canReduce, reducedNote };
 }
 
 function comparable(source) {
   return Boolean(singleDisplay(source));
 }
 
-function comparison(source, other) {
+function comparison(source, other, mode) {
+  if (mode === 'note') {
+    const { same } = require('../shared/ink-note.cjs').compare(source, other);
+    return same || source === other ? { handwritingComparison: 'same' }
+      : { handwritingComparison: '', handwritingAlternate: other };
+  }
   if (!comparable(other)) return { handwritingComparison: 'failed' };
   if (!distinct(source, other)) return { handwritingComparison: 'same' };
   return { handwritingComparison: '', handwritingAlternate: other };

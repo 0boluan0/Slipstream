@@ -361,6 +361,9 @@
     </div>
     <div class="crop-body">
       <p id="crop-help" class="muted" aria-live="polite">拖框或聚焦原图后按回车。拖边微调，选区另开一张卡。</p>
+      <div id="crop-which" hidden>
+        <span class="muted">原稿</span><div id="crop-target" tabindex="0"></div>
+      </div>
       <div id="crop-scroll" class="image-stage" tabindex="0" role="group"
         aria-label="原图，可滚动查看，按回车调整选区" aria-keyshortcuts="Enter">
         <div id="crop-stage" class="image-surface">
@@ -380,7 +383,12 @@
         </div>
         <p id="crop-pixels" class="muted"></p>
       </details>
-      <p id="crop-destination" class="muted"></p>
+      <section id="crop-check" aria-label="对照手写公式" hidden>
+        <img id="crop-sample" alt="刚才框选的手写公式">
+        <div class="crop-line"><b>原稿</b><div id="crop-before" tabindex="0"></div></div>
+        <div class="crop-line"><b>重认</b><div id="crop-after" tabindex="0"></div></div>
+      </section>
+      <p id="crop-destination" class="muted" role="status"></p>
       <p id="crop-error" role="alert" hidden></p>
     </div>
     <div class="crop-actions">
@@ -409,10 +417,12 @@
 <script src="./formula-viewer.js"></script>
 <script src="./progress.js"></script>
 <script src="../../shared/ink-symbols.cjs"></script>
+<script src="../../shared/ink-note.cjs"></script>
 <script src="./formula-glyphs.js"></script>
 <script src="./matrix-position.js"></script>
 <script src="./formula-parts.js"></script>
 <script src="./ink-palette.js"></script>
+<script src="./ink-note-preview.js"></script>
 <script src="./ink-editor.js"></script>
 <script src="./expression-check.js"></script>
 <script src="./view.js"></script>

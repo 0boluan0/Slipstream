@@ -9,6 +9,7 @@ const submit = element('submit'), cancel = element('cancel'), zoom = element('zo
 const fit = element('fit'), shrink = element('shrink');
 const box = element('box'), fields = [...element('exact').querySelectorAll('input')];
 const errors = {
+  'formula-recheck-failed': '这次没能读清公式。请取消后重选，或手动修改。',
   'handwriting-unavailable': '手写识别包不可用。请先检查本机阅读设置。',
   'reading-destination-changed': '处理方式或原图有变化。请取消后重新打开，确认处理位置。',
   'reading-card-limit': '请先关闭几张不用的阅读卡片，再试一次。',
@@ -21,7 +22,8 @@ const act = (action, payload) => window.readingPin.act(action, payload);
 const discard = ticket => act('cancel-crop', { ticket }).catch(() => {});
 let current;
 const help = element('help');
-const defaultHelp = help.textContent;
+const originalHelp = help.textContent;
+let defaultHelp = originalHelp;
 for (const edge of cropHandles) {
   const grip = document.createElement('span');
   grip.className = 'crop-grip';
@@ -75,7 +77,7 @@ function message(text = '') {
 function sync() {
   const ready = Boolean(current?.ticket && !current.busy);
   submit.disabled = !ready || !current.region || Boolean(current.drag);
-  cancel.disabled = Boolean(current?.busy);
+  cancel.disabled = Boolean(current?.busy && !current.target);
   fit.disabled = !ready || Boolean(current?.drag);
   zoom.disabled = fit.disabled || current.zoom >= zoomFactors.length - 1;
   shrink.disabled = fit.disabled || !current.zoom;
@@ -101,10 +103,17 @@ function select(area, editing = false) {
   sync();
 }
 
-async function open(trigger) {
+window.reselectNoteFormula = (trigger, target) => open(trigger, target);
+async function open(trigger, target) {
   if (current || dialog.open) return;
-  const revision = Number(trigger.dataset.revision);
-  const request = current = { trigger, zoom: 0 };
+  const revision = target ? target.revision : Number(trigger.dataset.revision);
+  const request = current = { trigger, zoom: 0, target };
+  defaultHelp = target ? '只框这一条公式，留全上下标和两侧符号。' : originalHelp;
+  help.textContent = defaultHelp;
+  element('heading').textContent = target ? '框出这条公式' : '在原图重选';
+  submit.textContent = target ? '重认公式' : '只读选区';
+  submit.hidden = false;
+  cancel.textContent = '取消';
   picture.src = document.getElementById('source-image').src;
   element('exact').open = false;
   element('destination').textContent = '正在确认处理位置…';
@@ -115,11 +124,15 @@ async function open(trigger) {
   message();
   setScale(0);
   sync();
+  element('which').hidden = !target;
+  if (target) window.renderReadingMath(element('target'), target.before);
   dialog.showModal();
+  if (target) window.fitNoteFormulas(element('target'));
   viewport.scrollTo(0, 0);
   dialog.querySelector('.crop-body').scrollTop = 0;
   try {
-    const result = await act('prepare-crop', { revision, stop: trigger.dataset.stop === 'true' });
+    const result = await act('prepare-crop', target
+      ? { revision, forFormula: true } : { revision, stop: trigger.dataset.stop === 'true' });
     if (current !== request) {
       if (result?.ticket) discard(result.ticket);
       return;
@@ -147,23 +160,100 @@ async function open(trigger) {
   }
 }
 function close() {
-  if (!current || current.busy) return;
+  if (!current || (current.busy && !current.target)) return;
+  const formula = Boolean(current.target);
   const trigger = current.trigger;
   if (current.ticket) discard(current.ticket);
   current = null;
   picture.removeAttribute('src');
   dialog.close();
-  if (!trigger.offsetWidth) document.getElementById('retry').focus();
+  dialog.removeAttribute('data-checking');
+  check.hidden = panning.bar.hidden = true;
+  element('which').hidden = true;
+  element('target').replaceChildren();
+  delete element('target').dataset.mathSource;
+  element('sample').removeAttribute('src');
+  for (const row of ['before', 'after']) {
+    element(row).replaceChildren();
+    delete element(row).dataset.mathSource;
+  }
+  if (formula && !trigger.offsetWidth) document.getElementById('expression-preview').focus();
+  else if (!trigger.offsetWidth) document.getElementById('retry').focus();
 }
+const check = element('check');
+const panning = window.createReadingMathControls([check], '重认', null, true);
+check.after(panning.bar);
+function fitComparison() {
+  window.fitNoteFormulas(check);
+  panning.refresh();
+}
+new ResizeObserver(fitComparison).observe(check);
+document.fonts.addEventListener('loadingdone', () => { if (!check.hidden) fitComparison(); });
+
+function showFormula(result) {
+  const { source, start } = current.target;
+  const patch = window.inkNote.patch(source, start, result.source);
+  submit.disabled = true;
+  if (!patch || !result.image?.startsWith('data:image/png;base64,')) {
+    return message('没有读出一条完整公式。请取消后重新框选，或手动修改。');
+  }
+  for (const row of ['before', 'after']) {
+    window.renderReadingMath(element(row), patch[row]);
+    element(row).scrollLeft = 0;
+  }
+  dialog.toggleAttribute('data-checking', true);
+  element('which').hidden = true;
+  check.hidden = false;
+  fitComparison();
+  element('heading').textContent = '对照公式';
+  cancel.textContent = '保留原稿';
+  element('sample').src = result.image;
+  const broken = element('after').querySelector('.math-fallback') || !element('after').querySelector('.katex');
+  if (!patch.same && !broken) {
+    current.patch = patch;
+    submit.textContent = '替换公式';
+    submit.disabled = false;
+  } else submit.hidden = true;
+  element('destination').textContent = broken ? '新公式无法排版，已保留原稿。'
+    : patch.same ? '两次读到的公式相同，请再核对原图。' : '只改这一处，回到草稿后还能撤销。';
+  dialog.querySelector('.crop-body').scrollTop = 0;
+  cancel.focus({ preventScroll: true });
+}
+
 async function apply() {
   if (submit.disabled || !current?.region || current.busy) return;
+  if (current.patch) {
+    if (!current.target.replace(current.patch.next)) {
+      submit.disabled = true;
+      return message('原稿已变动，请先回到草稿。');
+    }
+    return close();
+  }
+  const request = current;
+  if (request.target) {
+    element('destination').textContent = '正在本机重认公式，按 Esc 可停止…';
+    cancel.textContent = '停止';
+    cancel.focus({ preventScroll: true });
+  }
   current.busy = true;
   sync();
   const { ticket, region } = current;
   let result;
   try { result = await act('apply-crop', { ticket, region }); }
-  catch { message(failure); }
+  catch { if (current === request) message(failure); }
+  if (current !== request) return;
   current.busy = false;
+  if (request.target) {
+    cancel.textContent = '返回草稿';
+    element('destination').textContent = '';
+    if (!result?.success) {
+      if (current.ticket) discard(current.ticket);
+      current.ticket = null;
+      return message(errors[result?.errorCode] || failure);
+    }
+    current.ticket = null;
+    return showFormula(result);
+  }
   if (result?.success) {
     current.ticket = null;
     return close();

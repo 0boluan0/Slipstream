@@ -164,23 +164,50 @@ document.addEventListener('keyup', event => {
   if (event.key === 'Shift') { magnify = false; render(); }
 });
 document.addEventListener('contextmenu', event => { event.preventDefault(); cancel(); });
+function capture(event) {
+  try {
+    document.body.setPointerCapture(event.pointerId);
+    origin.captured = true;
+    return true;
+  } catch {
+    interruptDrag();
+    return false;
+  }
+}
+
 document.addEventListener('pointerdown', event => {
   if (event.target.closest?.('#guide button')) return;
-  if (event.button !== 0 || submitted || origin || !imageSize) return;
+  if (event.button !== 0 || submitted || !imageSize) return;
+  if (origin?.id === event.pointerId) interruptDrag();
+  if (origin) return;
   cursor = point(event);
   origin = { ...cursor, id: event.pointerId, mode };
   magnify = event.shiftKey;
-  try { document.body.setPointerCapture(event.pointerId); }
-  catch { interruptDrag(); return; }
+  if (event.pointerType !== 'mouse' && !capture(event)) return;
   render();
 });
 document.addEventListener('pointermove', event => {
   if (submitted || (origin && origin.id !== event.pointerId)) return;
+  if (origin && event.pointerType === 'mouse') {
+    // The overlay fills the display. Capture only once we see a held
+    // mouse button. On macOS a fast release can produce moves showing
+    // no buttons before pointerup, revoking capture from pointerdown.
+    if (origin.captured && !document.body.hasPointerCapture(event.pointerId)) return interruptDrag();
+    if (event.buttons & 1) {
+      if (origin.expiring) return interruptDrag();
+      if (!origin.captured && !capture(event)) return;
+    } else if (!origin.expiring) {
+      const drag = origin;
+      drag.expiring = true;
+      setTimeout(() => { if (origin === drag) interruptDrag(); }, 100);
+    }
+  }
   cursor = point(event);
   magnify = event.shiftKey;
   render();
 });
-document.addEventListener('pointerleave', () => {
+document.addEventListener('pointerleave', event => {
+  if (origin?.id === event.pointerId && event.pointerType === 'mouse') interruptDrag();
   if (!origin && !submitted) { cursor = null; render(); }
 });
 for (const type of ['pointercancel', 'lostpointercapture']) document.addEventListener(type, event => {

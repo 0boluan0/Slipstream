@@ -1,0 +1,106 @@
+'use strict';
+
+// Compare only the two drafts of this one selection. Offsets always
+// refer to the unmodified source, including punctuation and delimiters.
+(function expose(root) {
+  const math = typeof module === 'object' ? require('./reading-math.cjs') : root.readingMath;
+  const limit = 256;
+
+  function split(source) {
+    const tokens = [];
+    let offset = 0;
+    const prose = end => {
+      for (const m of source.slice(offset, end).matchAll(/[A-Za-z]+|\d+|[^\s]/gu)) {
+        const start = offset + m.index;
+        tokens.push({ start, end: start + m[0].length, key: m[0] });
+        if (tokens.length > limit) return;
+      }
+    };
+    for (const { start, end, tex, display } of math.imageMathRanges(source)) {
+      prose(start);
+      if (tokens.length >= limit) return null;
+      // Ignore TeX spacing only when commands remain separate and there
+      // are no literal text runs. Never normalise the actual source.
+      const body = /\\(?:text|operatorname|mbox)/u.test(tex)
+        ? tex : tex.match(/\\[a-zA-Z]+|\\.|[^\s]/gu);
+      tokens.push({ start, end, math: Array.isArray(body) && body, key: JSON.stringify([display, body]) });
+      offset = end;
+    }
+    prose(source.length);
+    return tokens.length <= limit ? tokens : null;
+  }
+
+  function ranges(tokens, changed) {
+    const spans = [];
+    for (const i of changed) {
+      if (i && changed.has(i - 1)) spans.at(-1).end = tokens[i].end;
+      else spans.push({ start: tokens[i].start, end: tokens[i].end });
+    }
+    return spans;
+  }
+
+  // Only name a specific symbol if both corresponding expressions
+  // differ by exactly one replaceable token. Highlight all other changes
+  // at word or expression level, including insertions and missing text.
+  function contrast(a, b) {
+    if (!a || !b || a.length !== b.length) return null;
+    let found = null;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] === b[i]) continue;
+      if (found) return null;
+      found = [a[i], b[i]];
+    }
+    return found;
+  }
+
+  function compare(source, other) {
+    if (source === other) return { same: true, first: [], second: [] };
+    const unmarked = { same: false, first: [], second: [] };
+    if (typeof source !== 'string' || typeof other !== 'string' || source.length > 1800 || other.length > 1800) return unmarked;
+    const a = split(source), b = split(other);
+    if (!a || !b) return unmarked;
+    const table = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+    for (let i = a.length - 1; i >= 0; i--) {
+      for (let j = b.length - 1; j >= 0; j--) {
+        table[i][j] = a[i].key === b[j].key ? 1 + table[i + 1][j + 1]
+          : Math.max(table[i][j + 1], table[i + 1][j]);
+      }
+    }
+    const first = new Set(), second = new Set();
+    for (let i = 0, j = 0; i < a.length || j < b.length;) {
+      if (i < a.length && j < b.length && a[i].key === b[j].key) { i++; j++; }
+      else if (i < a.length && (j === b.length || table[i + 1][j] >= table[i][j + 1])) first.add(i++);
+      else second.add(j++);
+    }
+    const result = { same: !first.size && !second.size, first: ranges(a, first), second: ranges(b, second) };
+    if (first.size === 1 && second.size === 1) {
+      const i = first.values().next().value, j = second.values().next().value;
+      if (i === j) result.contrast = contrast(a[i].math, b[j].math);
+    }
+    return result;
+  }
+
+  // Preserve the source spelling outside one explicit range, even
+  // when it has an attached equation number or repeats elsewhere.
+  function patch(source, start, candidate) {
+    if (typeof source !== 'string' || source.length > 10000 || !Number.isInteger(start)
+      || typeof candidate !== 'string' || candidate.length > 512) return null;
+    const row = math.mathRanges(source).find(r => r.start === start);
+    const parts = math.mathRanges(candidate);
+    const part = parts[0];
+    if (!row || parts.length !== 1 || !part.display || candidate.trim() !== candidate.slice(part.start, part.end)
+      || /\\(?:tag|eqno|label|href|html\w*|url|includegraphics)\b/u.test(part.tex + ' ' + row.tex)) return null;
+    const before = source.slice(start, row.end);
+    const size = (before.length - row.tex.length) / 2;
+    const tex = part.tex.trim();
+    const after = before.slice(0, size) + tex + before.slice(-size);
+    const next = source.slice(0, start) + after + source.slice(row.end);
+    if (next.length > 10000) return null;
+    const edited = math.mathRanges(next).find(r => r.start === start);
+    if (edited?.end !== start + after.length || edited.tex !== tex) return null;
+    return { next, before, after, same: row.tex.trim() === tex };
+  }
+
+  if (typeof module === 'object') module.exports = { compare, patch };
+  else root.inkNote = { compare, patch };
+})(typeof window === 'undefined' ? globalThis : window);

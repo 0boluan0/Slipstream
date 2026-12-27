@@ -1104,6 +1104,8 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     if (byId('processing-info').open) byId('processing-info').open = false;
     else if (expressionCheck.cancelSymbol() || expressionCheck.exitZoom()) return;
+    else if (state?.handwritingDraft && !byId('review').hidden && !expressionCheck.comparing()
+      && !byId('review-cancel').hidden) byId('review-cancel').click();
     else if (!byId('selection-bar').hidden) clearSelection();
     else if (state?.lookup || state?.lookupNotice) dismissLookup();
     else if (!formulaViewer.escape()) act('close');

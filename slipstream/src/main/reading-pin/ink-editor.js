@@ -3,6 +3,7 @@
 window.createInkEditor = function createInkEditor(commit, onFit) {
   const get = id => document.getElementById(id);
   const review = get('review'), preview = get('expression-preview'), input = get('ink-input');
+  new ResizeObserver(() => { if (notes && original) fit(); }).observe(preview);
   const keys = get('ink-keys'), versions = get('ink-versions'), symbols = window.inkSymbols;
   const mark = get('ink-mark');
   const levels = [...get('ink-level').querySelectorAll('button')];
@@ -13,7 +14,16 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
   let original = null, other = null, current = null, parsed = null;
   let index = -1, level = 'base';
 
-  function begin(source) {
+  let notes = false, revision = null, differences = null;
+  const markNotes = window.createNotePreview(get, (source, expected, next) => {
+    if (!notes || current !== source || revision !== expected) return false;
+    saveDraft(next);
+    return true;
+  });
+  function begin(source, mode) {
+    revision = null;
+    notes = mode === 'note';
+    differences = null;
     dismiss(false);
     original = current = source;
     other = parsed = null;
@@ -21,9 +31,14 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     controls();
   }
 
-  function offer(alternative) {
-    if (!original || !alternative || alternative === other) return;
-    other = alternative;
+  function offer(alternative, recheck) {
+    if (!original) return;
+    const changed = notes && recheck !== revision;
+    revision = recheck;
+    if (alternative && alternative !== other) {
+      other = alternative;
+      if (notes) differences = window.inkNote.compare(original, other);
+    } else if (!changed) return;
     controls();
   }
 
@@ -43,6 +58,8 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     firstChange = 0;
     const point = get('ink-point');
     point.textContent = '点符号修改';
+    if (notes) return markNotes({ hasChoice, original, current, revision, differences, modified: history.length > 0 });
+    get('ink-label').removeAttribute('data-symbol-pair');
     if (!parsed || !hasChoice) return;
     const alt = symbols.editable(current === original ? other : original);
     if (!alt) return;
@@ -59,6 +76,11 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
   // shrink a wide expression below the reader's selected text size.
   function fit() {
     if (!original || !review.hasAttribute('data-compare-ink') || !preview.clientHeight) return;
+    if (notes) {
+      window.fitNoteFormulas(preview);
+      onFit();
+      return;
+    }
     const display = preview.querySelector('.math-block .katex-display');
     if (!display) return;
     const { width, height } = display.getBoundingClientRect();
@@ -74,9 +96,9 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
   function show(text, valid) {
     if (!original) return;
     current = text;
-    const result = valid && symbols.editable(text);
+    const result = !notes && valid && symbols.editable(text);
     parsed = result && (preview.querySelector('[data-symbol]') || window.traceReadingSymbols(preview, result)) ? result : null;
-    preview.setAttribute('aria-label', parsed ? '公式草稿。按回车修改符号。' : '公式草稿');
+    if (!notes) preview.setAttribute('aria-label', parsed ? '公式草稿。按回车修改符号。' : '公式草稿');
     controls();
     fit();
     if (document.fonts.status === 'loading') document.fonts.ready.then(fit);

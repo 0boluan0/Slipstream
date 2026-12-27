@@ -2,7 +2,7 @@
 
 // Share the same pan controls between the reading card and a quoted excerpt.
 // A tagged equation scrolls beside its number, never underneath it.
-window.createReadingMathControls = (paragraphs, name, excerpt = null) => {
+window.createReadingMathControls = (paragraphs, name, excerpt = null, includeInline = false) => {
   const bar = document.createElement('div');
   bar.className = 'muted math-scroll-hint';
   bar.hidden = true;
@@ -17,7 +17,7 @@ window.createReadingMathControls = (paragraphs, name, excerpt = null) => {
   bar.append(label, left, right);
 
   function equations() {
-    return paragraphs.flatMap(p => [...p.querySelectorAll('.math-block')])
+    return paragraphs.flatMap(p => [...p.querySelectorAll(includeInline ? '.math-block, .math-inline' : '.math-block')])
       .map(block => block.querySelector('.math-scroll') || block);
   }
 
