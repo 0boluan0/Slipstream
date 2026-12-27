@@ -100,6 +100,7 @@ p { margin: 0; }
 .segment:only-child > * { min-width: 0; }
 .segment-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; color: var(--muted); font-size: 11px; }
 .segment-tools > span:first-child { font: 600 12px/1.4 ui-monospace, monospace; margin-right: 6px; }
+.segment-activity { font-size: 12px; color: var(--muted); }
 /* Swapping equal margins keeps the observed height stable. */
 #translation[data-brief] .segment:only-child:is([data-status="done"], [data-preview]) {
   & > :is(.source-paragraph, .sentence-notes, .translation-paragraph, .source-times) { order: -1; }

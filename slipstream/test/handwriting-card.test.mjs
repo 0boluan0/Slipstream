@@ -28,6 +28,65 @@ function selection(width = 75, height = 25) {
 const input = { image: selection().toDataURL(), destination };
 const handwriting = { ...input, handwriting: 'formula' };
 
+test('local warm-up only sends stage names to the active image card and cannot overwrite a correction', async t => {
+  const hold = Promise.withResolvers();
+  const { open, photos } = setup(t, { readHandwriting: async data => {
+    photos.push(data);
+    data.onLocalStage?.('verifying');
+    return hold.promise;
+  } });
+  const card = open();
+  await tick();
+  assert.equal(card.act('ready').state.localStage, 'verifying');
+  const events = [];
+  card.on('message', (name, value) => { if (name === 'reading-pin:stage') events.push(value); });
+  const report = photos[0].onLocalStage;
+  report('verifying');
+  report('private diagnostic');
+  report('starting');
+  const revision = card.state.revision;
+  assert.deepEqual(events, [{ revision, stage: 'starting' }]);
+  report('ready');
+  hold.resolve({ source: draft });
+  await tick();
+  assert.equal(card.state.phase, 'review');
+  assert(card.act('translate', { revision: card.state.revision, text: correction }));
+  await tick();
+  report('queued');
+  assert.equal(events.length, 2);
+  assert.equal(card.state.sourceText, correction);
+  assert.equal(card.act('ready').state.localStage, '');
+});
+
+test('an explanation has a separate stage, protected against late updates from dismissed lookups', async t => {
+  const hold = Promise.withResolvers();
+  let report;
+  const { cards, manager } = setup(t, { processReadingText: service.createReadingProcessor(async (...args) => {
+    const options = args[9];
+    if (options.task !== 'clarify') return JSON.stringify({ translation: '这条规则适用于每个样本。', terms: [] });
+    report = options.onLocalStage;
+    report?.('starting');
+    return hold.promise;
+  }) });
+  assert(manager.openText(plain).pinned);
+  const card = cards[0];
+  card.act('ready');
+  await tick();
+  assert.equal(card.state.phase, 'done');
+  const request = { revision: card.state.revision, segmentId: 0, target: 'paragraph', question: '哪些样本适用？' };
+  const answer = card.act('lookup', request);
+  await tick();
+  const pending = card.act('ready').state;
+  assert.equal(pending.localStage, '');
+  assert.equal(pending.localLookupStage, 'starting');
+  assert(card.act('dismiss-lookup'));
+  report('verifying');
+  hold.resolve(JSON.stringify({ answer: '每个样本。' }));
+  await answer;
+  assert.equal(card.act('ready').state.localLookupStage, '');
+  assert(!card.state.lookup);
+});
+
 test('an exact symbol alone stays an incomplete answer, does not become context, and can be asked again', async t => {
   let calls = 0;
   const { open } = setup(t, { processReadingText: service.createReadingProcessor(async (...args) => {

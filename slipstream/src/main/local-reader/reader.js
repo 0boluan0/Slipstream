@@ -124,7 +124,7 @@ async function readOnDevice({ systemPrompt, userMessage, structuredOutput, signa
       onText: options.onText || (() => {}), onUsage: options.onUsage,
     });
     return finish ? finish(raw) : raw;
-  }, parent, prepare);
+  }, parent, prepare, prepare ? 'reader' : 'text', { onStage: options.onLocalStage });
 }
 
 // Handwriting stops at a draft. It shares process ownership, never the

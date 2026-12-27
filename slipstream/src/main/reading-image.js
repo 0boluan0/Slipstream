@@ -69,7 +69,7 @@ function prepareReadingImage(image, nativeImage) {
 function createImageReader(processBackend, { nativeImage = require('electron').nativeImage } = {}) {
   return async ({ image, settingsSnapshot, withReferences = true, signal, onUsage, onTranslation, onPreview, onResponse,
     transcribedText, transcribedUncertain = [], transcribedCaption = false, transcribedSingleFormula = false,
-    onTranscription, onFormulaAreas, onTranslationStart }) => {
+    onTranscription, onFormulaAreas, onTranslationStart, onLocalStage }) => {
     if (!imageReadingAvailable(settingsSnapshot)) throw new Error('reading-image-provider-unavailable');
     validateReadingImage(image);
     if (signal?.aborted) throw new Error('reading-cancelled');
@@ -78,7 +78,7 @@ function createImageReader(processBackend, { nativeImage = require('electron').n
     let requestIndex = 0;
     const request = async (...args) => {
       const index = requestIndex++;
-      args[9] = { ...args[9], onUsage };
+      args[9] = { ...args[9], onUsage, ...(backend === 'on_device' && onLocalStage ? { onLocalStage } : {}) };
       const raw = await processBackend(...args);
       if (signal?.aborted) throw new Error('reading-cancelled');
       onResponse?.(raw, { stage: transcribedText === undefined && index === 0 ? 'transcription' : 'text', index });

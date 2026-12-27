@@ -343,7 +343,7 @@ function protectedTranslationMath(text, allowVariables) {
 }
 
 function createReadingProcessor(processBackend) {
-  return async function processReadingText({ text, kind = 'translate', selection, selectionRange, focus, question, previous, captionOnly = false, imageReading = false, withTerms = false, withReferences = false, preserveMath = false, settingsSnapshot, signal, onTranslation, onPreview, deferTermReview = false }) {
+  return async function processReadingText({ text, kind = 'translate', selection, selectionRange, focus, question, previous, captionOnly = false, imageReading = false, withTerms = false, withReferences = false, preserveMath = false, settingsSnapshot, signal, onTranslation, onPreview, onLocalStage, deferTermReview = false }) {
     if (typeof text !== 'string' || !text.trim() || text.length > DEFAULTS.MAX_TEXT_LENGTH
       || !['translate', 'explain', 'lookup', 'references', 'clarify'].includes(kind)) throw new Error('reading-invalid-input');
     if (kind === 'lookup' && (typeof selection !== 'string' || !selection.trim()
@@ -354,6 +354,7 @@ function createReadingProcessor(processBackend) {
     }
     const settings = { ...settingsSnapshot };
     const backend = settings.activeBackend;
+    const progress = backend === 'on_device' && onLocalStage ? { onLocalStage } : {};
     if (['explain', 'references', 'clarify'].includes(kind) && backend === 'free_translate') throw new Error('reading-model-required');
     if (signal?.aborted) throw new Error('reading-cancelled');
     if (kind === 'clarify') {
@@ -364,7 +365,7 @@ function createReadingProcessor(processBackend) {
         if (preview) onPreview(preview);
       } : undefined;
       const raw = await processBackend(settings, backend, settings.activeModel, task.systemPrompt,
-        task.userMessage, 'en', text, signal, true, { maxTokens: 1200, onText, task: task.task || 'clarify' });
+        task.userMessage, 'en', text, signal, true, { maxTokens: 1200, onText, ...progress, task: task.task || 'clarify' });
       if (signal?.aborted) throw new Error('reading-cancelled');
       if (typeof raw !== 'string' || raw.length > 8000) throw new Error('reading-invalid-output');
       return task.finish(parseReadingJson(raw));
@@ -416,7 +417,7 @@ function createReadingProcessor(processBackend) {
       messages.systemPrompt, userMessage,
       'en', kind === 'lookup' ? selection : text,
       signal, structuredTranslation || ['explain', 'references'].includes(kind) || (kind === 'lookup' && backend !== 'free_translate'),
-      { maxTokens: ['translate', 'references'].includes(kind) ? 8192 : 2400, ...(onText ? { onText } : {}),
+      { maxTokens: ['translate', 'references'].includes(kind) ? 8192 : 2400, ...progress, ...(onText ? { onText } : {}),
         ...(backend === 'on_device' && (structuredTranslation || kind !== 'translate') ? { task: kind, withReferences } : {}),
         ...(variables ? { literalVariables: true } : {}) });
     if (signal?.aborted) throw new Error('reading-cancelled');

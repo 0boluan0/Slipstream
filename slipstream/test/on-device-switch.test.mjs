@@ -6,6 +6,118 @@ import { createEngine } from '../src/main/local-reader/engine.js';
 const never = () => assert.fail('cancelled operation reached the worker');
 const read = server => server.id;
 
+test('an image upgrades a text worker once and later paragraphs share it, respecting the queue', async t => {
+  const { engine, starts, departures, ink } = rig(t);
+  const finish = Promise.withResolvers();
+  const text = (operation = read) => engine.use(operation, undefined, undefined, 'text');
+  const busy = text(() => finish.promise);
+  assert.equal(await text(), 1);
+  const steps = [];
+  const image = engine.use(read, undefined, () => steps.push('prepare'), 'reader', { onStage: step => steps.push(step) });
+  const paragraph = text();
+  await tick();
+  assert.deepEqual(steps, ['queued']);
+  assert.deepEqual(starts, ['text']);
+  assert.equal(await engine.use(read, undefined, undefined, 'reader', { onlyIfIdle: true }), null);
+  finish.resolve('ok');
+  assert.equal(await busy, 'ok');
+  await tick();
+  assert.equal(departures.length, 1);
+  assert.ok(steps.includes('prepare'), 'OCR can start while the text worker exits');
+  departures[0].resolve();
+  assert.deepEqual(await Promise.all([image, paragraph]), [2, 2]);
+  assert.equal(await text(), 2);
+  assert.equal(await engine.use(read, undefined, undefined, 'text', { onlyIfIdle: true }), 2);
+  const handwriting = ink();
+  await tick();
+  departures[1].resolve();
+  assert.equal(await handwriting, 3);
+  assert.deepEqual(starts, ['text', 'reader', 'handwriting']);
+});
+
+test('two cold cards see only their own loading progress and cancellation detaches the first', async t => {
+  const start = Promise.withResolvers(), loaded = Promise.withResolvers();
+  let verified, starts = 0;
+  const engine = createEngine({
+    start: async (_signal, profile, onVerified) => {
+      starts++;
+      assert.equal(profile, 'text');
+      verified = onVerified;
+      await start.promise;
+      onVerified();
+      await loaded.promise;
+      return { id: 23, close() {} };
+    },
+  });
+  t.after(() => engine.close());
+  const stages = [[], [], []], cancel = new AbortController();
+  const run = (id, signal) => engine.use(read, signal, undefined, 'text', {
+    onStage: stage => stages[id].push(stage),
+  });
+  const one = run(0, cancel.signal);
+  await tick();
+  assert.equal(typeof verified, 'function');
+  assert.deepEqual(stages[0], ['verifying']);
+  const two = run(1);
+  cancel.abort();
+  await assert.rejects(one, { name: 'AbortError' });
+  start.resolve();
+  await tick();
+  const three = run(2);
+  loaded.resolve();
+  assert.deepEqual(await Promise.all([two, three]), [23, 23]);
+  assert.deepEqual(stages, [['verifying'], ['verifying', 'starting', 'ready'], ['starting', 'ready']]);
+  assert.equal(starts, 1);
+});
+
+test('closing the last waiting card stops a cold start and a late process must exit before a new request', async t => {
+  const launch = Promise.withResolvers(), stopped = Promise.withResolvers();
+  let starts = 0, exits = 0, running;
+  const engine = createEngine({
+    async start(signal) {
+      if (++starts === 1) {
+        running = signal;
+        await launch.promise;
+        return { close() { exits++; return stopped.promise; } };
+      }
+      return { id: 9, close() {} };
+    },
+  });
+  t.after(() => engine.close());
+  const cancel = new AbortController();
+  const first = engine.use(never, cancel.signal, undefined, 'text');
+  cancel.abort();
+  await assert.rejects(first, { name: 'AbortError' });
+  assert(running.aborted);
+  const next = engine.use(read, undefined, undefined, 'text');
+  launch.resolve();
+  await tick();
+  assert.equal(exits, 1);
+  assert.equal(starts, 1);
+  stopped.resolve();
+  assert.equal(await next, 9);
+});
+
+test('a cancelled queued upgrade neither starts OCR nor unloads a shared text worker', async t => {
+  const { engine, starts, departures } = rig(t);
+  const finish = Promise.withResolvers(), cancel = new AbortController();
+  const current = engine.use(() => finish.promise, undefined, undefined, 'text');
+  await tick();
+  const stages = [];
+  const queued = engine.use(never, cancel.signal, never, 'reader', { onStage: stage => stages.push(stage) });
+  const resumed = [];
+  const text = engine.use(read, undefined, undefined, 'text', { onStage: stage => resumed.push(stage) });
+  cancel.abort();
+  await assert.rejects(queued, { name: 'AbortError' });
+  assert.equal(await text, 1);
+  finish.resolve();
+  await current;
+  assert.deepEqual(stages, ['queued']);
+  assert.deepEqual(resumed, ['queued', 'ready']);
+  assert.deepEqual(starts, ['text']);
+  assert.equal(departures.length, 0);
+});
+
 test('optional checks cannot launch or change models, compete with a user request, or run under memory pressure', async t => {
   const { engine, starts, ink } = rig(t);
   const extra = () => engine.use(read, undefined, undefined, 'handwriting', { onlyIfIdle: true });

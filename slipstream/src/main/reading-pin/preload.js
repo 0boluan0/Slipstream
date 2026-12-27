@@ -17,6 +17,11 @@ contextBridge.exposeInMainWorld('readingPin', {
     ipcRenderer.on('reading-pin:position', listener);
     return () => ipcRenderer.removeListener('reading-pin:position', listener);
   },
+  onStage(callback) {
+    const listener = (_event, stage) => callback(stage);
+    ipcRenderer.on('reading-pin:stage', listener);
+    return () => ipcRenderer.removeListener('reading-pin:stage', listener);
+  },
   subscribe(callback) {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on('reading-pin:state', listener);

@@ -62,16 +62,18 @@ const RUN_UNTIL_EOF = [
   '/bin/rmdir "$PWD" 2>/dev/null || :',
 ].join('\n');
 
-async function startServer(signal, profile) {
+async function startServer(signal, profile, onVerified) {
   const ink = profile === 'handwriting';
   const verify = ink ? verifyHandwriting : verifyPack;
   const { executable, weights, vision } = await verify(undefined, { signal });
   signal.throwIfAborted();
+  onVerified();
   const dir = await fs.mkdtemp('/tmp/slipstream-');
   const socketPath = dir + '/model.sock';
   const child = spawn('/bin/sh', ['-c', RUN_UNTIL_EOF, 'slipstream-local', executable,
     '--host', socketPath, '--offline', '--no-ui', '--log-disable', '--no-chat-input-special',
-    '--alias', ink ? handwriting.model : manifest.model, '--parallel', '1', '--ctx-size', '8192', '-m', weights, '--mmproj', vision,
+    '--alias', ink ? handwriting.model : manifest.model, '--parallel', '1', '--ctx-size', '8192', '-m', weights,
+    ...(profile === 'text' ? [] : ['--mmproj', vision]),
     '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0', '--flash-attn', 'on',
     '--reasoning', 'off', '--cache-ram', '0', '--no-cache-prompt', '--no-cache-idle-slots',
     '--no-warmup', '--threads', '4',
@@ -128,8 +130,14 @@ function waitForServer(ready, signal) {
   });
 }
 
-// One process holds the weights. Cards using the same model may share a
-// boot. A request for the other model waits its turn, including process exit.
+// The full reader can answer text too. A text-only worker has no vision
+// projector. Handwriting uses a different model and shares neither profile.
+function supports(worker, profile) {
+  return worker.profile === profile || (worker.profile === 'reader' && profile === 'text');
+}
+
+// One process holds the weights. Compatible cards share a boot. Other
+// requests wait their turn, including actual exit of the previous process.
 function createEngine({ start = startServer, idleMs = 45000 } = {}) {
   let current = null, retiring = null;
   const memory = modelMemory(() => { if (current?.users === 0) retire(); });
@@ -141,8 +149,10 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
     current = null;
     memory.cancel();
     if (abort) state.controller.abort();
-    retiring = state.instance ? Promise.resolve(state.instance.close())
+    const stopped = state.instance ? Promise.resolve(state.instance.close())
       : state.ready.then(server => server.close(), () => {});
+    retiring = stopped;
+    stopped.then(() => { if (retiring === stopped) retiring = null; }, () => {});
   }
 
   function close() {
@@ -154,14 +164,21 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
   }
 
   function boot(profile) {
-    const state = { profile, controller: new AbortController(), users: 0 };
+    const state = { profile, controller: new AbortController(), users: 0, stage: 'queued', listeners: new Set() };
     current = state;
+    const report = stage => {
+      if (current !== state || stage === state.stage) return;
+      state.stage = stage;
+      for (const listener of state.listeners) listener(stage);
+    };
     const launch = async () => {
       state.controller.signal.throwIfAborted();
-      return start(state.controller.signal, profile);
+      report('verifying');
+      return start(state.controller.signal, profile, () => report('starting'));
     };
     state.ready = (retiring ? retiring.then(launch) : launch()).then(instance => {
       state.instance = instance;
+      report('ready');
       return instance;
     }, error => {
       if (current === state) current = null;
@@ -175,7 +192,7 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
   function drain() {
     while (pending.length) {
       const job = pending[0];
-      if (current && current.profile !== job.profile) {
+      if (current && !supports(current, job.profile)) {
         if (current.users) break;
         retire();
       }
@@ -185,13 +202,19 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
     }
   }
 
-  async function use(operation, signal, prepare, profile = 'reader', { onlyIfIdle = false } = {}) {
+  async function use(operation, signal, prepare, profile = 'reader', { onlyIfIdle = false, onStage } = {}) {
     signal?.throwIfAborted();
-    if (profile !== 'reader' && profile !== 'handwriting') throw new Error('local-reader-unsupported');
+    if (!['reader', 'text', 'handwriting'].includes(profile)) throw new Error('local-reader-unsupported');
     if (onlyIfIdle && (memory.urgent() || pending.length || !current?.instance
-      || current.profile !== profile || current.users)) return null;
+      || !supports(current, profile) || current.users)) return null;
     return new Promise((resolve, reject) => {
-      const job = { operation, signal, prepare, profile, resolve, reject };
+      let last;
+      const report = stage => {
+        if (!onStage || signal?.aborted || stage === last || (!last && stage === 'ready')) return;
+        last = stage;
+        try { onStage(stage); } catch { /* an observer cannot block other cards */ }
+      };
+      const job = { operation, signal, prepare, profile, resolve, reject, report };
       const cancel = () => {
         const index = pending.indexOf(job);
         if (index < 0) return;
@@ -203,10 +226,11 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
       signal?.addEventListener('abort', cancel, { once: true });
       pending.push(job);
       drain();
+      if (pending.includes(job)) report('queued');
     });
   }
 
-  async function run({ profile, operation, signal, prepare }) {
+  async function run({ profile, operation, signal, prepare, report }) {
     const state = current || boot(profile);
     const preparation = prepare && new AbortController();
     const requestSignal = AbortSignal.any([signal, state.controller.signal, preparation?.signal].filter(Boolean));
@@ -214,6 +238,8 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
     state.users++;
     memory.cancel();
     try {
+      if (!state.instance) state.listeners.add(report);
+      report(state.stage);
       // Prepare the selected image during boot. If either side fails, release
       // this card's work without destroying a server being used by other cards.
       const [server, input] = await Promise.all([
@@ -240,13 +266,15 @@ function createEngine({ start = startServer, idleMs = 45000 } = {}) {
       }
       throw error;
     } finally {
+      state.listeners.delete(report);
       preparation?.abort();
       state.users--;
       if (pending.length) drain();
       if (!state.users && current === state) {
         // Even under pressure leave one short handoff between transcription
         // and translation. Never abort another card, including during boot.
-        memory.idle(idleMs);
+        if (state.instance) memory.idle(idleMs);
+        else retire(); // No card is waiting for this cold start anymore.
       }
     }
   }

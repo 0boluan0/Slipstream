@@ -382,10 +382,33 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       && pin.controller && !pin.controller.signal.aborted && pin.view.imageReading && pin.view.image
       && ['recognizing', 'translating'].includes(pin.view.phase) && !pin.view.segments.length && !pin.view.sourceText);
   }
+  // Progress is independent for text and a simultaneous lookup. Keep the
+  // current stage for late windows without resending the screenshot on every
+  // transition. Only the fixed stage name and request identity cross IPC.
+  function localStage(pin, lookup = false) {
+    const status = lookup ? pin.lookupProgress : pin.readingProgress;
+    if (status?.revision !== pin.revision) return '';
+    if (lookup ? status.sequence !== pin.lookupSequence || pin.view.lookupStatus !== 'loading'
+      : !['recognizing', 'translating', 'explaining'].includes(pin.view.phase)) return '';
+    return status.stage === 'ready' ? '' : status.stage;
+  }
+  function trackLocal(pin, active, lookup = false) {
+    const revision = pin.revision;
+    const identity = lookup ? { revision, sequence: pin.lookupSequence } : { revision };
+    return stage => {
+      if (!active() || !['queued', 'verifying', 'starting', 'ready'].includes(stage)) return;
+      const key = lookup ? 'lookupProgress' : 'readingProgress';
+      const previous = pin[key];
+      if (previous?.revision === revision && previous.sequence === identity.sequence && previous.stage === stage) return;
+      pin[key] = { ...identity, stage };
+      if (pin.ready) pin.window.webContents.send('reading-pin:stage', pin[key]);
+    };
+  }
   const state = (pin) => {
     const paper = paperFor(pin);
     const entries = paper?.entries || [];
     return { ...pin.view, revision: pin.revision, canEditSource: Boolean(editableSource(pin)), canStopForCrop: canStopForCrop(pin),
+      localStage: localStage(pin), localLookupStage: localStage(pin, true),
       homeShortcut: onOpenHome && !pin.view.referenceOnly ? (process.platform === 'darwin' ? '⌘1' : 'Ctrl+1') : '',
       lookupSequence: pin.lookupSequence, canReturnToComparison: Boolean(comparison.current(pin, generation)),
       segments: deduplicateReadingTerms(pin.view.segments).map((segment) => {
@@ -995,7 +1018,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
             report();
             try {
               const result = await processReadingText({ text: segment.source, kind: 'translate', withTerms: true,
-                deferTermReview: true,
+                deferTermReview: true, onLocalStage: trackLocal(pin, active),
                 withReferences: Boolean(referenceStore && requestPaperId),
                 settingsSnapshot: configuration.settings, signal: controller.signal,
                 onPreview: early => {
@@ -1194,7 +1217,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       }
       if (cached) { update(pin, { lookup: complete(cached), lookupStatus: 'done', lookupNotice: localNotice, saveStatus: localStatus }); return; }
       const result = await processReadingText({ ...(task || { text: requestSource, kind: 'lookup', selection: quote, selectionRange }),
-        settingsSnapshot: configuration.settings, signal: controller.signal,
+        settingsSnapshot: configuration.settings, signal: controller.signal, onLocalStage: trackLocal(pin, active, true),
         onPreview: early => { if (active()) update(pin, { lookupPreview: early.lookup }); } });
       if (!active()) return;
       // Keep the completed result's type tied to this request, including legacy processor replies.
@@ -1728,7 +1751,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     try {
       if (draft) {
         const input = { mode: handwriting, image: pin.view.image, settings: configuration.settings, signal: controller.signal };
-        const source = await handwritingCards.draft(input);
+        const source = await handwritingCards.draft({ ...input, onLocalStage: trackLocal(pin, active) });
         if (!active()) return false;
         if (looksLikeOwnReadingUi(source)) throw new Error('handwriting-incomplete');
         const issue = sourceMathNotice(source) || ink.correctionNotice(handwriting, source);
@@ -1742,6 +1765,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         return true;
       }
       const result = await readScreenshot({ image: pin.view.image, settingsSnapshot: configuration.settings, transcribedText, transcribedUncertain,
+        onLocalStage: trackLocal(pin, active),
         transcribedCaption: pin.view.captionOnly, transcribedSingleFormula: formulaAreas?.boxes.length === 1,
         withReferences: Boolean(referenceStore && paperId), signal: controller.signal,
         onFormulaAreas: areas => {

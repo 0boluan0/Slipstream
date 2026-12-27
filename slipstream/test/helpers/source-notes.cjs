@@ -32,7 +32,7 @@ app.whenReady().then(async () => {
   let text = String.raw`Service credits. $$p(t) = \begin{cases} t/2 & t \le 8 \\ 10 & t > 8 \end{cases}$$`;
   let translation = text.replace('Service credits.', '服务积分。');
   let reply = '按第一行算。';
-  let pendingTranslation;
+  let pendingTranslation, pendingSecond, reportStage;
   const calls = [], copies = [];
   manager = createReadingPins({ BrowserWindow: Hidden, ipcMain, screen, getMainWindow: () => null,
     getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'test' }),
@@ -45,7 +45,11 @@ app.whenReady().then(async () => {
         const quote = focus ? focus.translation.slice(focus.start, focus.end) : '';
         return { lookup: { kind: 'clarification', quote, sourceQuote: text, meaning: reply, question } };
       }
-      if (pendingTranslation) await pendingTranslation;
+      if (pendingTranslation) {
+        reportStage = options.onLocalStage;
+        reportStage('verifying');
+        await (options.text === 'A second paragraph is pending.' ? pendingSecond : pendingTranslation);
+      }
       return { translation, terms: [] };
     },
   });
@@ -281,7 +285,28 @@ app.whenReady().then(async () => {
   manager.clear();
 
   // The last sentence can finish while the reader is selecting its subject.
-  let finish;
+  let finish, finishSecond;
+  pendingTranslation = new Promise(resolve => { finish = resolve; });
+  pendingSecond = new Promise(resolve => { finishSecond = resolve; });
+  const stage = () => run('document.getElementById("reading-stage").innerText');
+  assert.ok(manager.openText(text + '\n\nA second paragraph is pending.').success);
+  await until(async () => await stage() === '正在校验本机阅读包', 'checking local reader');
+  assert(await run('document.querySelectorAll(".source-paragraph:not([hidden])").length === 2'));
+  assert(await run('[...document.querySelectorAll(".translation-paragraph")].every(node => !node.offsetHeight)'));
+  reportStage('ready');
+  finish();
+  await until(() => run('document.querySelector(".translation-paragraph").offsetHeight > 0'), 'first translation');
+  assert(await run('document.querySelectorAll(".source-paragraph")[1].offsetWidth'), 'keep the pending paragraph readable');
+  await run(`(() => {
+    const node = document.querySelectorAll('.source-paragraph')[1].firstChild;
+    getSelection().setBaseAndExtent(node, 2, node, 8);
+  })()`);
+  await until(() => run('document.getElementById("selection-preview").textContent === "second"'), 'selected within next paragraph');
+  finishSecond();
+  await until(async () => await phase() === 'done', 'second translation');
+  assert.equal(await run('getSelection().toString()'), 'second');
+  assert(await run('document.querySelectorAll(".source-paragraph")[1].offsetWidth'));
+  manager.clear();
   pendingTranslation = new Promise(resolve => { finish = resolve; });
   translation = '这批设备维修前，务必先仔细核对具体部件。'.repeat(24) + '需要更换零件。';
   assert.ok(manager.openText(text).success);
@@ -294,6 +319,11 @@ app.whenReady().then(async () => {
     getSelection().setBaseAndExtent(node, 4, node, 9);
   })()`);
   await until(() => run('document.querySelector("#selection-preview").textContent === "parts"'), 'selection in progress');
+  reportStage('starting');
+  await until(async () => await stage() === '正在启动本机阅读', 'starting local reader');
+  reportStage('ready');
+  await until(async () => await stage() === '正在翻译', 'normal translation resumed');
+  assert.equal(await run('getSelection().toString()'), 'parts');
   finish();
   await until(async () => await phase() === 'done' && await tips('.segment'), 'notes after translation');
   assert.equal(await run('getSelection().toString()'), 'parts', 'translation must leave the selection intact');

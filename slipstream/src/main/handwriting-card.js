@@ -11,9 +11,9 @@ function createHandwritingCards({ readHandwriting, handwritingAvailable, nativeI
   const available = settings => Boolean(readHandwriting && localDestination(settings) && handwritingAvailable?.());
   const accepts = (mode, settings) => validateMode(mode) && available(settings);
 
-  async function draft({ mode, image, settings, signal }) {
+  async function draft({ mode, image, settings, signal, onLocalStage }) {
     if (!accepts(mode, settings)) throw new Error('handwriting-unavailable');
-    const { source } = await readHandwriting({ image, mode, settingsSnapshot: settings, signal });
+    const { source } = await readHandwriting({ image, mode, settingsSnapshot: settings, signal, onLocalStage });
     signal.throwIfAborted();
     if (typeof source !== 'string' || !source.trim() || source.length > DEFAULTS.MAX_TEXT_LENGTH) {
       throw new Error('handwriting-incomplete');

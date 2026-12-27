@@ -187,6 +187,8 @@ function createSegment(segment) {
   section.dataset.id = segment.id;
   const tools = document.createElement('div');
   tools.className = 'segment-tools';
+  const activity = document.createElement('span');
+  activity.className = 'segment-activity';
   const number = document.createElement('span');
   number.textContent = String(segment.id + 1).padStart(2, '0');
   const toggle = document.createElement('button');
@@ -243,9 +245,10 @@ function createSegment(segment) {
   if (sentenceNote) source.after(sentenceNote);
   const condition = sentenceNote && sentenceNote.querySelector('.condition-check');
   if (condition) condition.addEventListener('toggle', () => {
-    if (condition.open && !byId('loading').hidden) sourceOpen.add(segment.id);
+    if (condition.open && state.phase === 'translating' && !state.image) sourceOpen.add(segment.id);
     scheduleReadingFit();
   });
+  number.after(activity);
   const direction = window.readingConditions.create(condition, segment.id, () => {
     sourceOpen.add(segment.id);
     render(state);
@@ -254,7 +257,7 @@ function createSegment(segment) {
   if (check) section.append(check.panel);
   section.append(terms, termsNotice, referenceHits);
   byId('translation').append(section);
-  const node = { section, check, tools, number, source, sentenceNote, condition, direction, translation, boundaryNotice, times, correct,
+  const node = { section, check, tools, number, activity, source, sentenceNote, condition, direction, translation, boundaryNotice, times, correct,
     scopeNotice, math, toggle, clarify, ask, terms, termsNotice, referenceHits, hitsKey: '', termsKey: '', sourceValue: segment.source };
   segmentNodes.set(segment.id, node);
   return node;
@@ -348,16 +351,19 @@ function renderSegments(segments, { waitingForText, compareFormula }) {
     node.section.dataset.status = segment.status;
     node.section.dataset.code = segment.code ? 'true' : 'false';
     // A source kept readable after a failed translation stays open.
-    node.source.hidden = !waitingForText && mode !== 'parallel' && !sourceOpen.has(segment.id) && !segment.sourceVisible;
+    const sourceFirst = progress.waitingForSource(state, segment);
+    node.activity.hidden = !sourceFirst || waitingForText;
+    if (!node.activity.hidden) node.activity.textContent = segment.status === 'pending' ? '等待翻译' : '翻译中';
+    node.source.hidden = !sourceFirst && mode !== 'parallel' && !sourceOpen.has(segment.id) && !segment.sourceVisible;
     if (node.sentenceNote) node.sentenceNote.hidden = node.source.hidden;
     if (selected?.segmentId === segment.id && !byId('selection-bar').hidden) {
       byId('ask-selection').hidden = !state.explainSupported || segment.status !== 'done';
     }
     node.correct.hidden = !compareFormula || !state.canEditSource;
-    node.toggle.hidden = waitingForText || compareFormula || mode === 'parallel' || Boolean(segment.sourceVisible);
+    node.toggle.hidden = sourceFirst || compareFormula || mode === 'parallel' || Boolean(segment.sourceVisible);
     if (node.direction) node.direction.hidden = !node.source.hidden;
     // A paragraph number only helps when the card holds more than one.
-    node.number.hidden = segments.length < 2;
+    node.number.hidden = waitingForText || segments.length < 2;
     const explainLabel = state.captionOnly ? '讲解图注' : compareFormula ? '讲解公式' : '讲解这段';
     if (node.clarify.textContent !== explainLabel) {
       node.clarify.textContent = explainLabel;
@@ -383,7 +389,7 @@ function renderSegments(segments, { waitingForText, compareFormula }) {
       : segment.status === 'error' ? segment.error
         : segment.status === 'translating' ? segment.preview || '正在翻译这一段…' : '等待翻译…';
     node.section.toggleAttribute('data-preview', Boolean(segment.preview));
-    node.translation.hidden = waitingForText;
+    node.translation.hidden = sourceFirst;
     node.translation.setAttribute('aria-busy', String(segment.status === 'translating'));
     window.renderReadingMath(node.translation, value, { append: Boolean(segment.preview), imageMath: imageMath(segment),
       annotation: segment.status === 'done' ? state.formulaAreas?.annotation : undefined });
@@ -780,7 +786,7 @@ function render(next) {
     const lookupSegment = clarification && segments.find(segment => segment.id === lookup?.segmentId);
     limits.explanation(state, lookupSegment);
     window.renderReadingMath(byId('lookup-meaning'), state.lookupStatus === 'loading'
-      ? preview?.meaning || '正在结合这段原文解释…' : fragment ? '$' + fragment + '$' : lookup?.meaning || '', {
+      ? preview?.meaning || progress.stageLabel(state.localLookupStage) || '正在结合这段原文解释…' : fragment ? '$' + fragment + '$' : lookup?.meaning || '', {
       append: Boolean(preview), imageMath: imageMath(lookupSegment),
       quotedFrom: state.lookupStatus === 'done' ? lookupSegment?.source : undefined,
     });
@@ -886,7 +892,7 @@ function captureSelection() {
   const sourceSelection = window.readingMathSelection(paragraph, range);
   if (!sourceSelection?.text.trim() || sourceSelection.text.length > 1500) { byId('selection-bar').hidden = true; return; }
   const { start, end, text } = sourceSelection;
-  if (!translated && !inComparison && !state.image && !byId('loading').hidden) sourceOpen.add(segmentId);
+  if (!translated && !inComparison && progress.waitingForSource(state, segment)) sourceOpen.add(segmentId);
   selected = { segmentId, start, end, ...(translated ? { target: 'translation' } : {}),
     ...(inComparison ? { fromComparison: state.lookupSequence } : {}) };
   byId('selection-preview').lang = translated ? 'zh-CN' : 'en';
@@ -1074,4 +1080,11 @@ document.addEventListener('keydown', (event) => {
 });
 window.readingReferences.init(act);
 window.readingPin.subscribe(render);
+window.readingPin.onStage?.(({ revision, sequence, stage }) => {
+  if (!state || revision !== state.revision) return;
+  const lookup = sequence !== undefined;
+  if (lookup && (sequence !== state.lookupSequence || state.lookupStatus !== 'loading')) return;
+  if (!lookup && !['recognizing', 'translating', 'explaining'].includes(state.phase)) return;
+  render({ ...state, [lookup ? 'localLookupStage' : 'localStage']: stage === 'ready' ? '' : stage });
+});
 act('ready');
