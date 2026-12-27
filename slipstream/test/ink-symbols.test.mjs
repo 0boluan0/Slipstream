@@ -42,6 +42,20 @@ test('isolated symbols include numbers, Greek letters, signs, and matrix entries
   assert.equal(ink.change(d, 1, '≈'), '  $$r\\approx2.7$$  ');
 });
 
+test('large operators can be corrected without changing symbol order for reading questions', () => {
+  const source = expression(String.raw`\int_{a}^{b}g(x)\,dx`);
+  const parsed = ink.editable(source);
+  assert.equal(parsed.tokens[0].label, '∫');
+  assert.equal(ink.change(parsed, 0, '∮'), expression(String.raw`\oint_{a}^{b}g(x)\,dx`));
+  assert.equal(ink.identify(source).tokens[0].label, 'a');
+  for (const [glyph, code] of [['∬', 'iint'], ['∑', 'sum'], ['∏', 'prod'], ['⋃', 'bigcup'], ['⋂', 'bigcap']]) {
+    const next = ink.change(ink.editable(expression('Pa')), 0, glyph);
+    assert.equal(next, expression('\\' + code + ' a'));
+    assert.deepEqual(ink.editable(next).tokens.map(t => t.label), [glyph, 'a']);
+  }
+  assert.equal(ink.change(parsed, 0, '\\def'), null);
+});
+
 test('unknown markup and ambiguous edits stay in the full editor', () => {
   for (const tex of [String.raw`\href{https://example.org}{x}`, String.raw`\def\x{y}\x`, String.raw`\color{red}m`,
     String.raw`\textcolor{#9f4801}{a}`, String.raw`\htmlData{key=abc}{x}`, String.raw`\text{input}x`,

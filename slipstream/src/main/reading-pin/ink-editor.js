@@ -6,6 +6,8 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
   const keys = get('ink-keys'), versions = get('ink-versions'), symbols = window.inkSymbols;
   const levels = [...get('ink-level').querySelectorAll('button')];
   const history = [];
+  const palette = window.createInkPalette(trySymbol);
+  let firstChange = 0;
   let original = null, other = null, current = null, parsed = null;
   let index = -1, level = 'base';
 
@@ -36,10 +38,16 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     get('ink-point').hidden = !parsed || Boolean(grid?.separate);
     get('ink-edit').textContent = parsed ? '改整式' : '修改';
     preview.querySelectorAll('[data-different]').forEach(el => el.removeAttribute('data-different'));
+    firstChange = 0;
+    const point = get('ink-point');
+    point.textContent = '点符号修改';
     if (!parsed || !hasChoice) return;
-    const alt = symbols.identify(current === original ? other : original);
+    const alt = symbols.editable(current === original ? other : original);
     if (!alt) return;
-    const changed = new Set(symbols.differences(parsed, alt));
+    const diffs = symbols.differences(parsed, alt);
+    firstChange = diffs[0] ?? 0;
+    if (diffs.length) point.textContent = '查看差别';
+    const changed = new Set(diffs);
     for (const el of preview.querySelectorAll('[data-symbol]')) {
       if (changed.has(Number(el.dataset.symbol))) el.toggleAttribute('data-different', true);
     }
@@ -64,7 +72,7 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
   function show(text, valid) {
     if (!original) return;
     current = text;
-    const result = valid && symbols.identify(text);
+    const result = valid && symbols.editable(text);
     parsed = result && (preview.querySelector('[data-symbol]') || window.traceReadingSymbols(preview, result)) ? result : null;
     preview.setAttribute('aria-label', parsed ? '公式草稿。按回车修改符号。' : '公式草稿');
     controls();
@@ -73,6 +81,7 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
   }
 
   function dismiss(focus = true, restore = true) {
+    palette.close();
     if (index < 0) return false;
     index = -1;
     review.removeAttribute('data-changing-symbol');
@@ -113,17 +122,20 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     for (const value of similarSymbols(token.label)) {
       const button = document.createElement('button');
       button.textContent = value;
-      button.onclick = () => {
-        input.value = value;
-        updatePreview();
-        input.focus({ preventScroll: true });
-        input.select();
-      };
+      button.onclick = () => trySymbol(value);
       suggestions.append(button);
     }
     input.focus({ preventScroll: true });
     input.select();
     peek();
+  }
+
+  function trySymbol(value) {
+    if (index < 0) return;
+    input.value = value;
+    updatePreview();
+    input.focus({ preventScroll: true });
+    input.select();
   }
 
   function peek() {
@@ -151,7 +163,7 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     get('ink-prev').disabled = pending || index === 0;
     get('ink-next').disabled = pending || index === parsed.tokens.length - 1;
     const next = pending ? symbols.change(parsed, index, input.value, level) : current;
-    const candidate = next && symbols.identify(next);
+    const candidate = next && symbols.editable(next);
     const plan = candidate && canDisplay(next) ? candidate : parsed;
     window.renderReadingMath(preview, plan.source, { imageMath: true });
     if (!preview.querySelector('[data-symbol]')) window.traceReadingSymbols(preview, plan);
@@ -166,7 +178,7 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     if (!token) return;
     if (input.value === token.label && level === token.level) return dismiss();
     const next = symbols.change(parsed, index, input.value, level);
-    const candidate = next && symbols.identify(next);
+    const candidate = next && symbols.editable(next);
     if (!candidate || !canDisplay(next)) {
       get('ink-error').textContent = !next && level === token.level
         ? '请填一个字母、数或运算符。' : '这里不能直接替换，请用「改整式」。';
@@ -199,7 +211,8 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     const next = symbols.matrixShape(current)?.separate;
     if (next && canDisplay(next)) saveDraft(next);
   };
-  get('ink-point').onclick = () => edit(0);
+  get('ink-point').onclick = () => edit(firstChange);
+  get('ink-choose').onclick = () => palette.open(parsed.tokens[index].label);
   get('ink-prev').onclick = () => edit(index - 1);
   get('ink-next').onclick = () => edit(index + 1);
   get('ink-undo').onclick = () => choose(history.pop());
@@ -231,7 +244,7 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
   preview.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.isComposing || !parsed || index >= 0) return;
     event.preventDefault();
-    if (!event.repeat) edit(0);
+    if (!event.repeat) edit(firstChange);
   });
   new ResizeObserver(fit).observe(preview);
   return { begin, offer, show, dismiss, fit };
@@ -242,9 +255,10 @@ function similarSymbols(s) {
     'O0oθ', '1lIℓ', '2zZ', '5sS', '8Bβ', 'aα', 'bβ', 'cC', 'dδ∂', 'eϵε',
     'gqγ', 'hη', 'kκ', 'mμ', 'nη', 'pPρ', 'rρ', 'tTτ', 'uμυ', 'vVν', 'wω', 'xχ×', 'yγ',
     'ϕφΦ', 'σΣ', 'δΔ', 'θϑΘ', '≤<≥>', '=≠≈', '+−±', '×⋅÷',
+    'f∫∮', '∫∬∭∮', 'S∑Σ', 'Π∏π', 'uU∪⋃', 'n∩⋂', 'UV',
   ];
   const group = families.filter(row => row.includes(s)).join('');
-  const variants = new Set([s.toUpperCase(), s.toLowerCase(), ...group]);
+  const variants = new Set([...group, s.toUpperCase(), s.toLowerCase()]);
   variants.delete(s);
   return [...variants].filter(v => /^[A-Za-z0-9]$/u.test(v) || group.includes(v)).slice(0, 3);
 }

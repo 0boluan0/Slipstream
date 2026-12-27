@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="./expression-check.css">
   <link rel="stylesheet" href="./handwriting.css">
   <link rel="stylesheet" href="./ink-editor.css">
+  <link rel="stylesheet" href="./ink-palette.css">
   <link rel="stylesheet" href="./formula-parts.css">
   <link rel="stylesheet" href="./piecewise.css">
 <link rel="stylesheet" href="../../../node_modules/katex/dist/katex.min.css">
@@ -223,6 +224,7 @@
             <p id="ink-error" role="alert" hidden>请输入一个字母、数字或运算符。</p>
             <div class="ink-row">
               <div id="ink-suggestions" role="group" aria-label="相似符号"></div>
+              <button id="ink-choose" aria-haspopup="dialog" aria-controls="ink-palette" title="希腊字母和运算符">符号表</button>
               <button id="ink-dismiss">取消</button>
               <button id="ink-keep" class="primary">应用</button>
             </div>
@@ -317,6 +319,19 @@
       <button id="copy" class="icon-button" title="复制完整译文" aria-label="复制完整译文" disabled><img src="./icons/Copy.svg" alt=""></button>
     </div>
   </footer>
+  <dialog id="ink-palette" aria-labelledby="palette-title" aria-describedby="palette-help">
+    <header>
+      <h2 id="palette-title">更换符号 <span id="palette-from"></span></h2>
+      <button id="palette-close" class="icon-button" aria-label="关闭符号表" title="关闭符号表 · Esc">
+        <img src="./icons/X.svg" alt="">
+      </button>
+    </header>
+    <div id="palette-groups" role="group" aria-label="符号类别">
+      <button>希腊字母</button><button>大写与变体</button><button>运算符</button>
+    </div>
+    <div id="palette-choices" role="toolbar" aria-label="可用符号，用方向键选择"></div>
+    <p id="palette-help">选一个符号预览，点「应用」再修改。</p>
+  </dialog>
   <dialog id="crop-dialog" class="image-reselect" aria-labelledby="crop-heading" aria-describedby="crop-help crop-destination">
     <div class="crop-head">
       <h2 id="crop-heading">在原图重选</h2>
@@ -378,6 +393,7 @@
 <script src="./formula-glyphs.js"></script>
 <script src="./matrix-position.js"></script>
 <script src="./formula-parts.js"></script>
+<script src="./ink-palette.js"></script>
 <script src="./ink-editor.js"></script>
 <script src="./expression-check.js"></script>
 <script src="./view.js"></script>

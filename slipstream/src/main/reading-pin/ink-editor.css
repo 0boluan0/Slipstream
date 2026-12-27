@@ -1,11 +1,18 @@
 #review[data-compare-ink] {
   &:not([data-ink-note]) #expression-preview .katex-display { width: max-content; }
+  /* Fraction tails extend beyond KaTeX's line box. Leave a little room
+     inside the horizontal scroller for the underline and focus ring. */
+  &:not([data-ink-note]) #expression-preview .math-block:has([data-symbol]) {
+    padding: 9px 6px;
+    margin-block: -6px;
+  }
   & #ink-check {
     & #ink-point {
       background: transparent;
       padding-inline: 1px;
       margin: 0;
       color: var(--reader-link);
+      &:hover { text-decoration: underline; }
     }
     & #ink-title { white-space: nowrap; }
     & #ink-split { margin-left: 0; background: var(--reader-highlight); }
@@ -129,10 +136,13 @@
 }
 @container correction (height >= 276px) and (height < 390px) {
   #review[data-compare-ink]:not([data-ink-note], [data-changing-symbol]):not(:has(#correction-image-frame.zoomed)) {
-    --typeset-height: min(var(--space) - 60px, max(109px, var(--space) * .44));
+    --typeset-height: max(78px, var(--space) * .45);
+    &:has(.mfrac .mfrac, .mtable) {
+      --typeset-height: min(var(--space) - 60px, max(109px, var(--space) * .44));
+    }
     & #correction-image-frame { height: calc(var(--space) - var(--typeset-height)); }
     & #expression-preview { height: var(--typeset-height); padding-block: 1px; }
-    & #expression-preview .math-block { padding-block: 1px; }
+    & #expression-preview .math-block:not(:has([data-symbol])) { padding-block: 1px; }
   }
 }
 @container correction (height < 276px) {
@@ -140,7 +150,7 @@
      stays in view even when the reader has requested larger text. */
   #review[data-compare-ink]:not([data-ink-note], [data-changing-symbol]):not(:has(#correction-image-frame.zoomed)) {
     --ink-height: clamp(42px, 100cqh - 152px, 82px);
-    & #expression-preview .math-block { padding-block: 1px; }
+    & #expression-preview .math-block:not(:has([data-symbol])) { padding-block: 1px; }
     & #correction-reference { position: relative; }
     & #correction-reference .source-caption {
       position: absolute;

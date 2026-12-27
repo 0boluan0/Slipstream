@@ -36,9 +36,13 @@ window.traceReadingSymbols = function traceReadingSymbols(host, parsed, identify
     const index = match ? Number(match[1]) - 1 : -1;
     if (index >= expected.length) return false;
     if (index >= 0) expected[index] += node.data;
-    for (let i = 0; i < node.length; i++) map.push(index);
+    // KaTeX draws \neq with a zero-width slash over an equals sign. Keep
+    // the slash in the visual comparison and use just one focus ring.
+    const overlay = node.data === '\ue020' && parsed.tokens[index]?.label === '≠';
+    for (let i = 0; i < node.length; i++) map.push(overlay ? -1 : index);
   }
-  if (!expected.every((found, i) => found === parsed.tokens[i].label)) return false;
+  if (!expected.every((found, i) => found === parsed.tokens[i].label
+    || (found === '\ue020=' && parsed.tokens[i].label === '≠'))) return false;
 
   // Complete all checks before touching the original layout.
   const parts = identifyParts?.(reference.querySelector('math semantics')?.firstElementChild, parsed);

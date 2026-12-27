@@ -1065,7 +1065,7 @@ function questionKey(event) {
   byId('ask-selection').click();
 }
 document.addEventListener('keydown', (event) => {
-  if (event.isComposing || event.keyCode === 229 || event.defaultPrevented || byId('crop-dialog').open) return;
+  if (event.isComposing || event.keyCode === 229 || event.defaultPrevented || byId('crop-dialog').open || byId('ink-palette').open) return;
   if (window.readingReferences.handleKey(event)) { event.preventDefault(); return; }
   if (event.key === 'Enter') return questionKey(event);
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'w') { event.preventDefault(); act('close'); }

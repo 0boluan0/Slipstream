@@ -404,6 +404,46 @@ app.whenReady().then(async () => {
   })()`);
   assert.deepEqual(position, [['第 2 行 第 1 列　4', '4'], ['第 2 行 第 2 列　5', '5'], false]);
   assert.equal(calls.length, 11);
+  manager.clear();
+  draft = second = String.raw`$$\int_{0}^{b}t\,dt$$`;
+  assert(manager.openImage({ ...input, image: small.toDataURL(), handwriting: 'formula' }).success);
+  await until(() => !card.webContents.isLoadingMainFrame() && compareDraft(), 'inspect the integral');
+  await click('ink-point');
+  assert.equal(await run("document.getElementById('ink-input').value"), '∫');
+  await click('ink-choose');
+  await until(() => run("document.getElementById('ink-palette').open"), 'pick an operator');
+  assert.equal(await run("document.querySelector('#palette-groups [aria-pressed=true]').textContent"), '运算符');
+  // KaTeX may render a single character as multiple glyphs. Each choice
+  // must still map back to a single, editable source position.
+  const checked = await run(`(() => {
+    const api = window.inkSymbols;
+    const initial = api.editable(document.getElementById('source-editor').value);
+    const seen = new Set();
+    const failures = [];
+    for (const group of document.querySelectorAll('#palette-groups button')) {
+      group.click();
+      for (const button of document.querySelectorAll('#palette-choices button')) {
+        const key = button.textContent;
+        const next = api.change(initial, 0, key);
+        const host = document.createElement('div');
+        window.renderReadingMath(host, next, { imageMath: true });
+        if (seen.has(key) || !window.traceReadingSymbols(host, api.editable(next))
+          || host.querySelectorAll('[data-symbol="0"]').length !== 1) failures.push(key);
+        seen.add(key);
+      }
+    }
+    return { count: seen.size, failures };
+  })()`);
+  assert.deepEqual(checked, { count: 70, failures: [] });
+  await run("[...document.querySelectorAll('#palette-choices button')].find(b => b.textContent === '∮').click()");
+  const changed = String.raw`$$\oint_{0}^{b}t\,dt$$`;
+  assert.equal(await run("document.getElementById('expression-preview').dataset.mathSource"), changed);
+  assert.equal(await run("document.getElementById('source-editor').value"), draft);
+  await click('ink-keep');
+  assert.equal(await run("document.getElementById('source-editor').value"), changed);
+  await click('ink-undo');
+  assert.equal(await run("document.getElementById('source-editor').value"), draft);
+  assert.equal(calls.length, 11);
   manager.dispose();
   console.log('Formula close-ups passed');
   app.exit(0);

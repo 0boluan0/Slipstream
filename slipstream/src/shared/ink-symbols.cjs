@@ -15,6 +15,8 @@
     ['infty', '∞'], ['partial', '∂'], ['nabla', '∇'], ['ell', 'ℓ'],
     ['leq', '≤'], ['geq', '≥'], ['neq', '≠'], ['approx', '≈'], ['equiv', '≡'], ['pm', '±'],
     ['mp', '∓'], ['cdot', '⋅'], ['times', '×'], ['div', '÷'], ['in', '∈'], ['to', '→'],
+    ['int', '∫'], ['iint', '∬'], ['iiint', '∭'], ['oint', '∮'], ['sum', '∑'], ['prod', '∏'],
+    ['cup', '∪'], ['cap', '∩'], ['bigcup', '⋃'], ['bigcap', '⋂'],
   ];
   const spellings = new Map(pairs.map(([code, label]) => [label, '\\' + code]));
   spellings.set('−', '-');
@@ -38,7 +40,12 @@
       && !text.slice(parts[0].end).trim() ? parts[0] : null;
   }
 
-  function identify(source) {
+  // Questions index variables and operands. The handwriting editor can
+  // also target an integral sign or other operator on its own.
+  function identify(source) { return scan(source, false); }
+  function editable(source) { return scan(source, true); }
+
+  function scan(source, operators) {
     const part = formula(source);
     if (!part) return null;
     const { tex } = part;
@@ -64,7 +71,7 @@
       if (/^[_^]$/u.test(raw) && /^\s+/u.test(after)) return null;
       if (/^(?:[ \t\n,;.:/()[\]|!_^&]|\\[\\,;!{} :]|\\(?:begin|end)\{[bpvVB]?matrix\})$/u.test(raw)) continue;
       if (raw.startsWith('\\')) {
-        if (functions.has(raw.slice(1))) continue;
+        if (functions.has(raw.slice(1)) && !(operators && labels.has(raw))) continue;
         if (groups.has(raw.slice(1))) {
           if (!/^\s*\{/u.test(after)) return null;
           continue;
@@ -86,7 +93,10 @@
       if (tokens.length > 64) return null;
       // Render this copy only into a detached element, with trust disabled.
       // The actual formula and all visible content use the ordinary renderer.
-      tagged += tex.slice(start, index) + '{\\textcolor{#9f48' + tokens.length.toString(16).padStart(2, '0') + '}{' + raw + '}}';
+      // A colour group alone moves display limits to the side. Preserve
+      // KaTeX's lower/operator/upper glyph order, including in fractions.
+      const limits = /^\\(?:sum|prod|bigcup|bigcap)$/u.test(raw) ? '\\operatorname*' : '';
+      tagged += tex.slice(start, index) + limits + '{\\textcolor{#9f48' + tokens.length.toString(16).padStart(2, '0') + '}{' + raw + '}}';
       start = index + raw.length;
     }
     return groupsOpen.length || !tokens.length ? null : { source, tokens, tagged: tagged + tex.slice(start) };
@@ -169,7 +179,7 @@
     return { rows: rows.length, columns, separate };
   }
 
-  const api = { identify, change, distinct, differences, matrixShape };
+  const api = { identify, editable, change, distinct, differences, matrixShape };
   if (typeof module === 'object') module.exports = api;
   else root.inkSymbols = api;
 })(typeof window === 'undefined' ? globalThis : window);
