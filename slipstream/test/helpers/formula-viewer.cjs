@@ -25,6 +25,52 @@ async function until(check, label) {
   throw new Error('Timeout waiting for ' + label);
 }
 
+async function checkHandwritingDetail(compareDraft) {
+  const details = () => run(`(() => {
+    const photo = document.getElementById('correction-image');
+    const frame = document.getElementById('correction-image-frame');
+    const box = photo.getBoundingClientRect();
+    const preview = document.getElementById('expression-preview');
+    return { width: box.width, center: box.left + box.width / 2, y: box.top + box.height / 2,
+      top: preview.getBoundingClientRect().top, text: document.getElementById('source-editor').value,
+      scrolling: frame.scrollWidth - frame.clientWidth };
+  })()`);
+  const start = await details();
+  assert(start.width > 0);
+  const press = (type, dx) => card.webContents.sendInputEvent({
+    type, x: Math.round(start.center + dx), y: Math.round(start.y), button: 'left', clickCount: 1,
+    modifiers: type === 'mouseUp' ? [] : ['leftButtonDown'],
+  });
+  press('mouseDown', 0);
+  await until(async () => (await details()).width >= start.width * 2, 'magnify under the pointer');
+  assert(await compareDraft());
+  const zoomed = await details();
+  assert.equal(zoomed.top, start.top);
+  assert(Math.abs(zoomed.center - start.center) < 2);
+  press('mouseMove', 24);
+  await until(async () => (await details()).center < start.center - 10, 'follow the pointer');
+  press('mouseUp', 24);
+  await until(async () => (await details()).width === start.width, 'release to restore');
+  assert.deepEqual(await details(), start);
+
+  const key = (key, type = 'keydown') => run(`(() => {
+    const frame = document.getElementById('correction-image-frame');
+    frame.focus();
+    return frame.dispatchEvent(new KeyboardEvent('${type}', { key: '${key}', bubbles: true, cancelable: true }));
+  })()`);
+  for (const end of ['keyup', 'Escape', 'blur']) {
+    assert.equal(await key(' '), false);
+    assert(await compareDraft());
+    assert.equal(await key('ArrowLeft'), false);
+    assert((await details()).center > start.center + 5);
+    // A hidden fixture cannot take system focus. Deliver the browser's loss-of-focus event directly.
+    if (end === 'blur') await run("window.dispatchEvent(new FocusEvent('blur'))");
+    else if (end === 'Escape') assert.equal(await key('Escape'), false);
+    else await key(' ', 'keyup');
+    assert.deepEqual(await details(), start, end);
+  }
+}
+
 app.whenReady().then(async () => {
   app.dock?.hide();
   const image = nativeImage.createFromPath(path.resolve(__dirname, '../../src/shared/reading-setup.png'));
@@ -294,9 +340,14 @@ app.whenReady().then(async () => {
   await until(() => !card.webContents.isLoadingMainFrame() && compareDraft(), 'handwritten formula and draft');
   await click('correction-zoom');
   assert.equal(await run("document.getElementById('confirm').offsetWidth"), 0);
-  await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  assert(await run(`(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const image = document.getElementById('correction-image');
+    return image.clientWidth <= document.getElementById('correction-image-frame').clientWidth;
+  })()`), 'the next press must target fitted pixels before the next paint');
   await until(compareDraft, 'return from zoom to draft');
   await until(() => run("document.getElementById('ink-second').offsetWidth"), 'alternate reading');
+  await checkHandwritingDetail(compareDraft);
   await click('ink-second');
   assert.equal(await run("document.getElementById('source-editor').value"), second);
   await until(() => run("document.getElementById('ink-more').offsetWidth"), 'wide handwritten draft');

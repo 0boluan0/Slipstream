@@ -8,6 +8,7 @@ window.createExpressionCheck = function createExpressionCheck() {
   const original = get('correction-image'), preview = get('expression-preview');
   const paper = get('expression-paper'), typeset = get('expression-typeset');
   const math = window.readingMath;
+  const detail = window.createInkLens(frame, original);
   const editor = get('source-editor');
   const more = get('ink-more');
   const symbols = window.createInkEditor(text => {
@@ -19,6 +20,7 @@ window.createExpressionCheck = function createExpressionCheck() {
   const comparing = () => review.hasAttribute('data-compare-ink');
 
   function setZoom(enlarge) {
+    detail(!enlarge && comparing());
     frame.classList.toggle('zoomed', enlarge);
     if (!enlarge && handwriting === 'note') arrange();
     zoom.setAttribute('aria-pressed', String(enlarge));
@@ -28,7 +30,8 @@ window.createExpressionCheck = function createExpressionCheck() {
   function exitZoom() {
     if (!comparing() || review.hidden || !frame.classList.contains('zoomed')) return false;
     setZoom(false);
-    requestAnimationFrame(center);
+    // A second press can arrive before the next animation frame.
+    center();
     zoom.focus({ preventScroll: true });
     return true;
   }
@@ -36,7 +39,7 @@ window.createExpressionCheck = function createExpressionCheck() {
   function toggleZoom() {
     if (!editing()) return false;
     setZoom(!frame.classList.contains('zoomed'));
-    requestAnimationFrame(center);
+    center();
     if (comparing() && frame.classList.contains('zoomed')) frame.focus({ preventScroll: true });
     return true;
   }
@@ -126,6 +129,7 @@ window.createExpressionCheck = function createExpressionCheck() {
     if (!show) symbols.dismiss(false);
     setZoom(false);
     review.toggleAttribute('data-compare-ink', show);
+    detail(show);
     get('ink-label').hidden = get('ink-check').hidden = !show;
     get('expression-tabs').hidden = show || !editing();
     editor.hidden = show;

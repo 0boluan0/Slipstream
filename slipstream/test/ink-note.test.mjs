@@ -45,3 +45,20 @@ test('no patch for ambiguous positions, prose, new delimiters, labels or oversiz
   assert.equal(note.patch('Read $x$.', 6, '$$y$$'), null);
   assert.equal(note.patch('a'.repeat(9994) + '\\[q\\]', 9994, '$$q^{2}$$'), null);
 });
+
+test('one changed run of prime marks can be shown beside the two note choices', () => {
+  const pair = (a, b) => note.compare('See \\(' + a + '\\)', 'See \\(' + b + '\\)').contrast;
+  for (const [a, b, first, second] of [
+    ["r' + q = 0", "r''+q=0", "r'", "r''"],
+    ["w = H'''(s)", 'w=H(s)', "H'''", 'H'],
+    ["(p + t)q", "(p + t')q", 't', "t'"],
+  ]) {
+    assert.deepEqual(pair(a, b), [first, second]);
+    assert.deepEqual(pair(b, a), [second, first]);
+  }
+  for (const [a, b] of [
+    ["q_i'", "q_i''"], ['a^i', "a^i'"], ["\\hat p'", "\\hat p''"],
+    ['x', "x''''"], ['s', 's+'], ["q'+x", "q''+y"], ["q' + c'", "q + c'''"],
+    ["\\text{a'}", "\\text{a''}"], ["x'_{k}", "x''_{k}"], ['x(t)', "x(t)'"],
+  ]) assert.equal(pair(a, b), null);
+});

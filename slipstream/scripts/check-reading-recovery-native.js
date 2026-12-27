@@ -31,6 +31,17 @@ function finish(code) {
   app.exit(code);
 }
 setTimeout(() => { console.error('Card recovery timed out'); finish(1); }, 42000).unref();
+async function closeFromButton(card, label) {
+  // The main process can destroy the renderer before executeJavaScript
+  // replies. Observe the actual window, keeping the same bounded wait.
+  let failure;
+  js(card, 'document.getElementById("close").click()').catch(error => { failure = error; });
+  await until(() => {
+    if (card.isDestroyed()) return true;
+    if (failure) throw failure;
+    return false;
+  }, label);
+}
 function simulateLoss(window) {
   if (process.argv.includes('--terminate-fixture')) window.webContents.forcefullyCrashRenderer();
   else window.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
@@ -325,8 +336,7 @@ async function checkConditionAnswer() {
   await click('#lookup-close');
   await until(async () => !(await state(card)).lookup, 'return to translation');
   assert.equal(calls, 1);
-  await click('#close');
-  await until(() => card.isDestroyed(), 'close short rule');
+  await closeFromButton(card, 'close short rule');
   console.log('Condition answer, exact source and reverse implication use just one request.');
 }
 
@@ -842,8 +852,7 @@ app.whenReady().then(async () => {
   assert.deepEqual(jobs[3].options.focus, jobs[2].options.focus);
   assert.equal(jobs[3].options.question, '有时间吗？');
   assert.equal(jobs[3].options.text, text);
-  await js(b, 'document.getElementById("close").click()');
-  await until(() => b.isDestroyed(), 'explicit close');
+  await closeFromButton(b, 'explicit close');
   assert(jobs[3].options.signal.aborted);
   jobs[3].resolve({ lookup: { meaning: '迟到的回复。' } });
   await pause(350);

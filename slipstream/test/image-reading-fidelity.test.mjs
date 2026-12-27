@@ -192,3 +192,56 @@ test('matching respects token identities, overlapping patterns and complete word
   assert.equal(ambiguous.source, 'See a+a+a below.');
   assert.ok(ambiguous.uncertain.length);
 });
+
+test('an image heading followed by one equation keeps the full expression out of the local translation request', async () => {
+  const original = 'Mean displacement: \\(d = \\frac{u+v}{2} t\\)';
+  const token = '[[SLIPSTREAM_MATH_0]]';
+  const masked = 'Mean displacement: ' + token;
+  const calls = [], previews = [];
+  const read = createImageReader(async (...args) => {
+    calls.push(JSON.parse(args[4]));
+    const raw = JSON.stringify({ translation: '平均位移：' + token, terms: [], references: [] });
+    args[9].onText?.(raw);
+    return raw;
+  });
+  for (const [activeBackend, withReferences] of [['on_device', false], ['on_device', true], ['openai', false]]) {
+    const result = await read({ image, settingsSnapshot: { ...settingsSnapshot, activeBackend },
+      withReferences, transcribedText: original, onPreview: part => previews.push(part.translation) });
+    assert.equal(result.text, original);
+    assert.equal(result.translation, '平均位移：\\(d = \\frac{u+v}{2} t\\)');
+  }
+  assert.ok(previews.includes('平均位移：\\(d = \\frac{u+v}{2} t\\)'));
+  assert.deepEqual(calls, [{ excerpt: masked }, ...Array(2).fill({ excerpt: original, translationExcerpt: masked })]);
+});
+
+test('sentence context and unqualified symbols remain visible to the local model', async () => {
+  for (const original of [
+    'Use \\(d = vt\\) for this step.', 'Compare rates: \\(d = vt\\) and \\(v = d/t\\)',
+    'One property: \\(d = vt\\) holds here.', 'The result is \\(d = vt\\)', 'Current variable: $d$',
+    'Take the first reading. Then compute: \\(d = vt\\)',
+  ]) {
+    let excerpt;
+    const read = createImageReader(async (...args) => {
+      const sentence = JSON.parse(args[4]);
+      excerpt = sentence.excerpt;
+      return JSON.stringify({ translation: '示例 ' + (sentence.translationExcerpt || excerpt), terms: [] });
+    });
+    await read({ image, settingsSnapshot, withReferences: false, transcribedText: original });
+    assert.equal(excerpt, original);
+  }
+});
+
+test('a rewritten equation after a heading cannot leak to a preview or replace the user’s original', async () => {
+  const original = 'Final balance: \\(B = a-c\\)';
+  const calls = [], previews = [];
+  const read = createImageReader(async (...args) => {
+    calls.push(JSON.parse(args[4]));
+    const raw = JSON.stringify({ translation: '期末余额：\\(B = a+c\\)', terms: [] });
+    args[9].onText?.(raw);
+    return raw;
+  });
+  await assert.rejects(read({ image, settingsSnapshot, withReferences: false, transcribedText: original,
+    onPreview: part => previews.push(part.translation) }), /reading-image-math-mismatch/);
+  assert.deepEqual(previews, []);
+  assert.deepEqual(calls, Array(2).fill({ excerpt: 'Final balance: [[SLIPSTREAM_MATH_0]]' }));
+});

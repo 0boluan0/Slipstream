@@ -45,6 +45,8 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
   function controls() {
     const hasChoice = Boolean(other && (current === original || current === other));
     versions.hidden = !hasChoice;
+    get('ink-first').textContent = '稿一';
+    get('ink-second').textContent = '稿二';
     get('ink-first').setAttribute('aria-pressed', String(current === original));
     get('ink-second').setAttribute('aria-pressed', String(current === other));
     const grid = parsed && symbols.matrixShape(current);
@@ -59,7 +61,6 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     const point = get('ink-point');
     point.textContent = '点符号修改';
     if (notes) return markNotes({ hasChoice, original, current, revision, differences, modified: history.length > 0 });
-    get('ink-label').removeAttribute('data-symbol-pair');
     if (!parsed || !hasChoice) return;
     const alt = symbols.editable(current === original ? other : original);
     if (!alt) return;

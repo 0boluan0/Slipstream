@@ -39,11 +39,31 @@
     return spans;
   }
 
+  // A prime after a script or a grouped expression need not belong to
+  // the nearest letter. Only label a bare base with an identical tail.
+  function primePair(a, b) {
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    while (a[i - 1] === "'") i--;
+    if (!i || !/^[a-zA-Z]$/u.test(a[i - 1])) return null;
+    if (i > 1 && !/^[-+({,;=<>\s]$/u.test(a[i - 2])) return null;
+    const end = tokens => {
+      let n = i;
+      while (tokens[n] === "'") n++;
+      return n;
+    };
+    const j = end(a), k = end(b);
+    if (j === k || Math.max(j, k) - i > 3 || a[j] === '_' || a[j] === '^'
+      || a.length - j !== b.length - k || a.slice(j).some((value, d) => value !== b[k + d])) return null;
+    return [a.slice(i - 1, j).join(''), b.slice(i - 1, k).join('')];
+  }
+
   // Only name a specific symbol if both corresponding expressions
   // differ by exactly one replaceable token. Highlight all other changes
   // at word or expression level, including insertions and missing text.
   function contrast(a, b) {
-    if (!a || !b || a.length !== b.length) return null;
+    if (!a || !b) return null;
+    if (a.length !== b.length) return primePair(a, b);
     let found = null;
     for (let i = 0; i < a.length; i++) {
       if (a[i] === b[i]) continue;

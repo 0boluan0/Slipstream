@@ -201,3 +201,27 @@
   border-left: 2px solid var(--reader-muted);
   line-height: 1.42;
 }
+
+/* Keep the typeset draft in place during a brief close look. */
+#detail-hint { display: none; }
+#review[data-compare-ink] {
+  & #correction-image-frame[data-detail]:not(.zoomed) {
+    cursor: zoom-in;
+    touch-action: none;
+    & #correction-image { -webkit-user-drag: none; }
+    &[data-looking] {
+      cursor: none;
+      overflow: clip;
+      outline: 2px solid var(--reader-link);
+      outline-offset: -1px;
+      & #correction-image { transform: scale(2.5); }
+    }
+  }
+  @container correction (width >= 322px) {
+    &:not([data-changing-symbol]):not(:has(.zoomed)) #detail-hint {
+      display: inline;
+      margin-inline-start: 1px;
+      line-height: 1.35;
+    }
+  }
+}

@@ -284,6 +284,15 @@ function restoreProseOnly(math, translation) {
   return math.restore(translation);
 }
 
+// With only a heading and a complete relation, a second copy of the
+// equation can make the local translator rewrite it instead of the label.
+function labelledEquation(text, parts) {
+  if (parts.length !== 1 || parts[0].end !== text.trimEnd().length) return false;
+  const { start, tex } = parts[0];
+  return /^[\p{L}"“][\p{L}\p{M}\d '"‘’“”–-]*:\s*$/u.test(text.slice(0, start))
+    && /[=<>≤≥]|\\(?:leq?|geq?|approx|equiv|neq?)\b/u.test(tex);
+}
+
 function protectedTranslationMath(text, allowVariables) {
   let prefix = '[[SLIPSTREAM_MATH_';
   while (text.includes(prefix)) prefix += 'X';
@@ -302,7 +311,9 @@ function protectedTranslationMath(text, allowVariables) {
   const misplaced = (token, i) => !groups.has(token) || groups.get(token) !== groups.get(parts[i]?.token);
   let excerpt = text;
   for (const part of [...parts].reverse()) excerpt = excerpt.slice(0, part.start) + part.token + excerpt.slice(part.end);
+  const labelled = labelledEquation(text, parts);
   function inlineForRetry(translation) {
+    if (labelled) return null;
     const present = translation.match(/\[\[SLIPSTREAM_MATH_[^\]]+\]\]/gu) || [];
     if (present.length + 1 !== parts.length || mathRanges(translation).length) return null;
     const missing = parts.findIndex((p, i) => p.token !== present[i]);
@@ -311,7 +322,7 @@ function protectedTranslationMath(text, allowVariables) {
     return parts.filter(p => !p.display).map(p => [p.token, p.tex]);
   }
   const variables = allowVariables && localVariables(text, parts);
-  return { excerpt, variables, hasDisplay: parts.some(part => part.display), inlineForRetry, restorePrefix(translation, inOrder = false) {
+  return { excerpt, variables, useProseOnly: labelled || parts.some(part => part.display), inlineForRetry, restorePrefix(translation, inOrder = false) {
     const tokens = translation.match(/\[\[SLIPSTREAM_MATH_[^\]]+\]\]/gu) || [];
     if (new Set(tokens).size !== tokens.length || tokens.some(inOrder ? misplaced : token => !groups.has(token))
       || mathRanges(translation).length) return null;
@@ -379,7 +390,7 @@ function createReadingProcessor(processBackend) {
     const variables = protectedMath?.variables;
     // A local image without definition extraction needs only a single copy
     // of the prose. Keep the original for questions and evidence extraction.
-    const proseOnly = backend === 'on_device' && preserveMath && !withReferences && protectedMath?.hasDisplay;
+    const proseOnly = backend === 'on_device' && preserveMath && !withReferences && protectedMath?.useProseOnly;
     if (protectedMath && (backend !== 'on_device' || protectedMath.excerpt !== text)) {
       messages.userMessage = JSON.stringify({ excerpt: text, translationExcerpt: protectedMath.excerpt });
       messages.systemPrompt += ' Translate translationExcerpt, copying each [[SLIPSTREAM_MATH_...]] token exactly once, without changing it or adding formulas. The application restores the original mathematics verbatim, including English labels. Use excerpt only to understand context and to quote terms or definition evidence. Do not translate or regenerate formulas in translation.';

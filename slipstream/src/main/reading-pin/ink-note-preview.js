@@ -78,6 +78,9 @@ window.createNotePreview = function createNotePreview(get, replace) {
   function changedLabels(differences) {
     const pair = differences.contrast;
     if (!pair || pair[0] === pair[1]) return null;
+    if (pair.every(raw => /^[a-zA-Z]'{0,3}$/u.test(raw)) && pair[0][0] === pair[1][0]) {
+      return pair.map(raw => raw[0] + ['', '′', '″', '‴'][raw.length - 1]);
+    }
     const labels = pair.map(raw => {
       const token = symbols.editable('\\[' + raw + '\\]')?.tokens;
       return token?.length === 1 && token[0].raw === raw ? token[0].label : '';
@@ -90,16 +93,18 @@ window.createNotePreview = function createNotePreview(get, replace) {
     const title = get('ink-title');
     const label = get('ink-label');
     label.textContent = '手写笔记';
-    label.removeAttribute('data-symbol-pair');
     attachFormulas(state);
     if (!hasChoice) return;
     const spans = current === original ? differences.first : differences.second;
     const alt = current === original ? differences.second : differences.first;
     const names = changedLabels(differences);
     if (names) {
-      label.setAttribute('data-symbol-pair', '');
-      label.textContent = '稿一　' + names[0] + '　　稿二　' + names[1];
-      title.textContent = '对照';
+      label.textContent = '对照原图选一稿';
+      for (const [i, id] of ['ink-first', 'ink-second'].entries()) {
+        const detail = document.createElement('b');
+        detail.textContent = names[i];
+        get(id).append(detail);
+      }
     } else if (spans.length) {
       label.textContent = '两稿不同 · 请核对标记';
       title.textContent = '对照';
