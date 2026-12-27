@@ -1475,7 +1475,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     }
   }
 
-  async function capture({ owner, handwriting, releaseToCard = false } = {}) {
+  async function capture({ owner, handwriting } = {}) {
     if (disposed || !canCapture()) return { success: false, cancelled: true };
     const started = generation;
     let inMemory = false;
@@ -1513,7 +1513,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const controller = new AbortController();
     const settlement = createTaskSettlement();
     const task = { controller, settlement };
-    if (Number.isSafeInteger(owner)) captureTasks.set(owner, task);
+    const homeOwnsSelection = Number.isSafeInteger(owner);
+    if (homeOwnsSelection) captureTasks.set(owner, task);
     selecting = controller;
     let file = null;
     let hidden = [];
@@ -1580,7 +1581,8 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         const edgeNotice = imageEdgeNotice(file || nativeImage.createFromBuffer(bytes));
         // After a successful handoff only this card owns cancellation.
         // The next home action must not cancel a different reading.
-        if (releaseToCard) void readImage(pin, { configuration, edgeNotice });
+        // Retakes from a card have no home owner and still await the result.
+        if (homeOwnsSelection) void readImage(pin, { configuration, edgeNotice });
         else await readImage(pin, { configuration, controller, edgeNotice });
         return { success: true, pinned: true };
       }

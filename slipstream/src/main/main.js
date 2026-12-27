@@ -607,7 +607,7 @@ function dispatchCaptureIngress(event) {
     && store.getAllSettings().setupMode !== 'unconfigured'
     && !quitRequestRegistry.hasPending(mainWindow?.webContents?.id)
     && !userDataResetRegistry.isLocked(mainWindow?.webContents?.id)) {
-    void readingPins.capture({ owner: mainWindow?.webContents?.id, releaseToCard: true });
+    void readingPins.capture({ owner: mainWindow?.webContents?.id });
     return true;
   }
   if (explicitShortcut && event.channel === IPC_CHANNELS.CLIPBOARD_TEXT_CHANGED
@@ -2971,7 +2971,7 @@ function registerIpcHandlers() {
       return { success: false, cancelled: true };
     }
     if (readingPins && (process.platform === 'win32' || store.getAllSettings().setupMode !== 'unconfigured')) {
-      return readingPins.capture({ owner: event.sender.id, handwriting: mode === 'regular' ? undefined : mode, releaseToCard: true });
+      return readingPins.capture({ owner: event.sender.id, handwriting: mode === 'regular' ? undefined : mode });
     }
     // A home selection must open a separate card or leave the draft alone.
     if (mode !== undefined) return { success: false, cancelled: true };

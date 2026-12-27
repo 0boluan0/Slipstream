@@ -699,7 +699,7 @@ test('image capture gives the crop directly to its card and releases the home du
     },
     readHandwriting: async data => { picked.resolve(data); return held.promise; },
   });
-  const read = manager.capture({ owner: 32, handwriting: 'formula', releaseToCard: true });
+  const read = manager.capture({ owner: 32, handwriting: 'formula' });
   try {
     const first = await Promise.race([picked.promise, read]);
     assert.deepEqual(choices, [true]);
@@ -726,7 +726,7 @@ test('a legacy OCR capture still gets a private file until the device reader fin
     },
   });
   settings.screenshotReadingMode = 'ocr';
-  assert((await manager.capture({ owner: 17, releaseToCard: true })).pinned);
+  assert((await manager.capture({ owner: 17 })).pinned);
   assert.deepEqual(received, [[file, true]]);
   assert.equal(existsSync(file), false);
 });
