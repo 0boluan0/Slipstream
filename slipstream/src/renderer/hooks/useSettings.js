@@ -519,7 +519,7 @@ export function useSettings() {
   const manageLocalReader = useCallback(async action => {
     const result = await invoke(IPC_CHANNELS.LOCAL_READER_PACK, action);
     if (result?.status === 'installed' || result?.status === 'missing') {
-      const field = action.startsWith('formula-') ? 'hasFormulaInk'
+      const field = action.startsWith('unimumer-') ? 'hasUniMumer' : action.startsWith('formula-') ? 'hasFormulaInk'
         : action.startsWith('handwriting-') ? 'hasHandwriting' : 'hasLocalReader';
       const installed = result.status === 'installed';
       setSettings(current => current[field] === installed ? current : { ...current, [field]: installed });

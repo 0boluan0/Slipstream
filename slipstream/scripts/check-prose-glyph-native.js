@@ -7,7 +7,8 @@ const path = require('node:path');
 const { app, BrowserWindow } = require('electron');
 
 if (process.platform !== 'darwin') { console.log('Apple Vision glyph pixel check skipped.'); process.exit(0); }
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-prose-glyph-'));
+const profile = process.env.SLIPSTREAM_READING_TEST_WORK
+  || fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-prose-glyph-'));
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
 app.setPath('userData', path.join(profile, 'profile'));
 app.setPath('sessionData', path.join(profile, 'session'));
@@ -34,6 +35,16 @@ function reportNative(name, result, readText, sourceText, expectedText, crops) {
 }
 
 
+async function captureTypesetPage(window) {
+  // A second navigation can resolve before Chromium has submitted the
+  // first frame of the new document. Capture the actual typeset pixels.
+  await window.webContents.executeJavaScript(`(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  })()`);
+  return (await window.webContents.capturePage()).toPNG();
+}
+
 app.whenReady().then(async () => {
   app.dock?.hide();
   const window = new BrowserWindow({ width: 1112, height: 100, show: false,
@@ -45,7 +56,7 @@ app.whenReady().then(async () => {
     + 'Class probabilities remain normalized.</div>';
   await window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
   const imagePath = path.join(profile, 'authored-temperature.png');
-  fs.writeFileSync(imagePath, (await window.webContents.capturePage()).toPNG());
+  fs.writeFileSync(imagePath, await captureTypesetPage(window));
   require('./prepare-ocr-test')(imagePath);
   const { performOCR, recheckIsolatedProseGlyphs, recheckProseTokens, recheckReferenceOne } = require('../src/main/ocr-service');
   const padded = await performOCR(imagePath, { characters: true, padEdges: true });
@@ -129,7 +140,7 @@ app.whenReady().then(async () => {
     '<!doctype html><style>body{margin:12px 24px;font:26px/42px "Times New Roman";background:white;color:black}</style>'
     + 'We minimize the average loss in (1) over all training examples.<br>Separate observations follow below.'));
   const referenceImage = path.join(profile, 'authored-parenthesized-reference.png');
-  fs.writeFileSync(referenceImage, (await window.webContents.capturePage()).toPNG());
+  fs.writeFileSync(referenceImage, await captureTypesetPage(window));
   const referenceOcr = await performOCR(referenceImage, { characters: true });
   const referenceRow = referenceOcr.blocks.find((block) => block.text.includes('(1)'));
   assert.equal(referenceRow?.text, 'We minimize the average loss in (1) over all training examples.',
@@ -194,11 +205,11 @@ app.whenReady().then(async () => {
     }
   }
   window.destroy();
-  fs.rmSync(profile, { recursive: true, force: true });
+  if (!process.env.SLIPSTREAM_READING_TEST_WORK) fs.rmSync(profile, { recursive: true, force: true });
   console.log('Authored whole-image baselines and deterministic source-pixel correction contracts passed. Native crop corroboration outcomes are reported separately above; unresolved outcomes are not semantic quality passes.');
   app.exit(0);
 }).catch((error) => {
   console.error(error);
-  fs.rmSync(profile, { recursive: true, force: true });
+  if (!process.env.SLIPSTREAM_READING_TEST_WORK) fs.rmSync(profile, { recursive: true, force: true });
   app.exit(1);
 });

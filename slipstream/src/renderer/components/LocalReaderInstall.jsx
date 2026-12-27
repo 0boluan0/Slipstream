@@ -21,8 +21,8 @@ const handwritingNotices = {
 
 const formulaNotices = {
   ...handwritingNotices,
-  missing: '另下载 1.44 GB，需预留 1.7 GB 空间。',
-  space: '空间不足，请预留至少 1.7 GB 再试。',
+  missing: '从 Hugging Face 下载约 1.70 GB，请预留 2 GB。',
+  space: '空间不足，请预留至少 2 GB 再试。',
   failed: '增强包下载未完成。可以继续用现有手写包。',
   'requires-handwriting': '请先安装手写识别包。',
 };
@@ -83,29 +83,52 @@ function PackDownload({ installed, manage, pack, copy, prefix = '', children }) 
   );
 }
 
-function HandwritingOptions({ imageEnabled, formulaInstalled, manage }) {
+function FirstDraft({ classic, unimumer, preference, save }) {
+  const [saving, setSaving] = useState(false);
+  if (!unimumer) return classic ? 'GLM-OCR' : 'PaddleOCR-VL 1.6';
+  if (!classic) return 'Uni-MuMER';
+  async function choose(event) {
+    const value = event.currentTarget.value;
+    setSaving(true);
+    try { await save('formulaReader', value); } finally { setSaving(false); }
+  }
+  return (
+    <select className="ink-first-draft" aria-label="手写公式的首稿" disabled={saving}
+      value={preference === 'glm' ? 'glm' : 'unimumer'} onChange={choose}>
+      <option value="unimumer">新版 · Uni-MuMER</option>
+      <option value="glm">原版 · GLM-OCR</option>
+    </select>
+  );
+}
+
+function HandwritingOptions({ imageEnabled, formulaInstalled, uniInstalled, preference, save, manage }) {
+  const enhanced = formulaInstalled || uniInstalled;
   return (
     <>
       <p>{imageEnabled ? '截图或选图时，按数字键选择内容。' : '先在下方启用图片阅读，随后就可以框选手写原稿。'}</p>
       <dl className="ink-modes">
-        <dt><kbd>2</kbd>手写公式</dt><dd>{formulaInstalled ? 'GLM-OCR' : 'PaddleOCR-VL 1.6'}</dd>
+        <dt><kbd>2</kbd>手写公式</dt>
+        <dd><FirstDraft classic={formulaInstalled} unimumer={uniInstalled} preference={preference} save={save} /></dd>
         <dt><kbd>3</kbd>手写图文</dt><dd>PaddleOCR-VL 1.6</dd>
       </dl>
-      {formulaInstalled
-        ? <small>点「再认一稿」，用原手写包核对公式。即使两稿相同，也请对照原图检查上下标和分母。</small>
-        : <>
-            <small>在本机转写。请对照原图检查上下标和分母。</small>
-            <div className="ink-extra">
-              <strong>手写公式增强<span>可选</span></strong>
-              <p>用 GLM-OCR 先读单条公式，再按需用原手写包对照。手写图文不变。</p>
-              <PackDownload manage={manage} prefix="formula-" pack="公式增强包" copy={formulaNotices} />
-            </div>
-          </>}
+      <small>
+        {formulaInstalled && uniInstalled && '切换首稿从下次识别生效。'}
+        {enhanced ? '点「再认一稿」可用图文包对照。' : '手写稿在本机识别。'}
+        请对照原图检查负号、上下标和分母。
+      </small>
+      {!uniInstalled && (
+        <div className="ink-extra">
+          <strong>手写公式增强<span>可选</span></strong>
+          <p>用 Uni-MuMER 识别单条公式。{formulaInstalled ? '安装后可切回 GLM-OCR。' : '混排笔记仍用图文包。'}</p>
+          <PackDownload manage={manage} prefix="unimumer-" pack="公式增强包" copy={formulaNotices} />
+        </div>
+      )}
     </>
   );
 }
 
-export default function LocalReaderInstall({ installed, manage, handwriting = false, imageEnabled, formulaInstalled }) {
+export default function LocalReaderInstall({ installed, manage, handwriting = false, imageEnabled,
+  formulaInstalled, uniInstalled, preference, save }) {
   if (!handwriting) return (
     <div className="provider-connection-card local-reader-install">
       <strong>Qwen3-VL 4B · 无需 API Key</strong>
@@ -119,7 +142,8 @@ export default function LocalReaderInstall({ installed, manage, handwriting = fa
       id="handwriting-settings" tabIndex={-1} role="group" aria-label="手写识别">
       <strong><PencilSimpleLine size={18} aria-hidden="true" />手写识别
         <span>{installed ? '本机已安装' : '可选'}</span></strong>
-      {installed ? <HandwritingOptions imageEnabled={imageEnabled} formulaInstalled={formulaInstalled} manage={manage} />
+      {installed ? <HandwritingOptions imageEnabled={imageEnabled} formulaInstalled={formulaInstalled}
+        uniInstalled={uniInstalled} preference={preference} save={save} manage={manage} />
         : <PackDownload manage={manage} pack="手写识别包" prefix="handwriting-" copy={handwritingNotices}>
             <small>从 Hugging Face 下载 PaddleOCR-VL 1.6。在本机转写，核对原图后再读。</small>
           </PackDownload>}

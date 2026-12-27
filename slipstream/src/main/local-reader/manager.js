@@ -20,13 +20,21 @@ const formulaPrompt = {
   defaultId: 0,
 };
 
+const unimumerPrompt = {
+  message: '下载新版手写公式增强包？',
+  detail: '将从 Hugging Face 下载 Uni-MuMER 的两个模型文件，约 1.70 GB。由 mradermacher 转换，安装前会核对文件。单条公式会优先用新版在本机识别，已安装的旧包仍可切回。手写图文的识别方式不变。',
+  defaultId: 0,
+};
+
 function createManager({ install = installer.installPack, present = packs.packPresent,
   inkPresent = packs.handwritingPresent, installInk = installer.installInk,
+  unimumerPresent = packs.unimumerPresent, installUniMumer = installer.installUniMumer,
   formulaPresent = packs.formulaPresent, installFormula = installer.installFormula } = {}) {
   const choices = {
     reader: { present, install, prompt: readingPrompt },
     handwriting: { present: inkPresent, install: installInk, prompt: inkPrompt },
     formula: { present: formulaPresent, install: installFormula, prompt: formulaPrompt },
+    unimumer: { present: unimumerPresent, install: installUniMumer, prompt: unimumerPrompt },
   };
   let current;
   function cancel() {
@@ -36,7 +44,7 @@ function createManager({ install = installer.installPack, present = packs.packPr
   }
 
   async function manage(action, window, dialog) {
-    const match = typeof action === 'string' && /^(?:(handwriting|formula)-)?(status|cancel|install)$/u.exec(action);
+    const match = typeof action === 'string' && /^(?:(handwriting|formula|unimumer)-)?(status|cancel|install)$/u.exec(action);
     if (!match) return { status: 'invalid' };
     const [, kind = 'reader', request] = match;
     const target = choices[kind];
@@ -51,7 +59,7 @@ function createManager({ install = installer.installPack, present = packs.packPr
     }
     if (current) return active ? { status: 'busy', percent: current.percent } : { status: 'other-transfer' };
     if (kind !== 'reader' && !present()) return { status: 'requires-reader' };
-    if (kind === 'formula' && !inkPresent()) return { status: 'requires-handwriting' };
+    if ((kind === 'formula' || kind === 'unimumer') && !inkPresent()) return { status: 'requires-handwriting' };
     const job = { target, controller: new AbortController(), percent: 0 };
     const { signal } = job.controller;
     current = job;

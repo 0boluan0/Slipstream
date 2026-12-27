@@ -4,7 +4,8 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
-const { verifyPack, manifest, verifyHandwriting, handwriting, verifyFormula, formula } = require('./pack');
+const { verifyPack, manifest, verifyHandwriting, handwriting,
+  verifyFormula, formula, verifyUniMumer, unimumer } = require('./pack');
 
 // Only these internal profiles can select a verifier and model alias.
 const profiles = new Map([
@@ -12,6 +13,7 @@ const profiles = new Map([
   ['text', { verify: verifyPack, pack: manifest }],
   ['handwriting', { verify: verifyHandwriting, pack: handwriting }],
   ['ink-formula', { verify: verifyFormula, pack: formula }],
+  ['ink-unimumer', { verify: verifyUniMumer, pack: unimumer }],
 ]);
 const { modelMemory } = require('../model-memory');
 

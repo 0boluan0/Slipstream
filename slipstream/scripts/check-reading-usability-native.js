@@ -11,7 +11,8 @@ const { createReadingPins } = require('../src/main/reading-pins');
 const { createReadingReferenceStore } = require('../src/main/reading-reference-store');
 const { createReadingProcessor } = require('../src/main/reading-service');
 
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-usability-'));
+const work = process.env.SLIPSTREAM_READING_TEST_WORK
+  || fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-usability-'));
 app.setPath('userData', path.join(work, 'profile'));
 app.setPath('sessionData', path.join(work, 'session'));
 app.on('window-all-closed', () => {});
@@ -517,13 +518,13 @@ app.whenReady().then(async () => {
     await closed;
   });
   manager.dispose();
-  fs.rmSync(work, { recursive: true, force: true });
+  if (!process.env.SLIPSTREAM_READING_TEST_WORK) fs.rmSync(work, { recursive: true, force: true });
   if (failures.length) throw new Error(`${failures.length} usability regressions: ${failures.join('; ')}`);
   console.log('Reading usability regression checks passed (deterministic provider).');
   app.exit(0);
 }).catch((error) => {
   console.error(error);
   manager?.dispose();
-  fs.rmSync(work, { recursive: true, force: true });
+  if (!process.env.SLIPSTREAM_READING_TEST_WORK) fs.rmSync(work, { recursive: true, force: true });
   app.exit(1);
 });

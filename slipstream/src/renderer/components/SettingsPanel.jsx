@@ -2388,6 +2388,7 @@ export default function SettingsPanel({
               {readerPreferences && builtInReader && (
                 <LocalReaderInstall handwriting imageEnabled={captureEnabled}
                   installed={settings.hasHandwriting} formulaInstalled={settings.hasFormulaInk}
+                  uniInstalled={settings.hasUniMumer} preference={settings.formulaReader} save={saveSetting}
                   manage={settingsController.manageLocalReader} />
               )}
 

@@ -8,10 +8,12 @@ const manifest = require('./pack.json');
 
 const handwriting = require('./handwriting.json');
 const formula = require('./handwritten-formula.json');
+const unimumer = require('./unimumer.json');
 const modelsDir = path.join(os.homedir(), 'Library', 'Application Support', 'Slipstream Models');
 const packDir = path.join(modelsDir, 'Qwen3-VL-4B-v1');
 const handwritingDir = path.join(modelsDir, 'PaddleOCR-VL-1.6-v1');
 const formulaDir = path.join(modelsDir, 'GLM-OCR-v1');
+const unimumerDir = path.join(modelsDir, 'Uni-MuMER-Qwen3-VL-2B-v1');
 const supported = process.platform === 'darwin' && process.arch === 'arm64' && Number.parseInt(os.release(), 10) >= 23;
 const failed = () => new Error('local-reader-integrity');
 
@@ -29,6 +31,10 @@ function formulaPresent() {
   return handwritingPresent() && Object.keys(formula.weights).every(name => existsSync(path.join(formulaDir, name)));
 }
 
+function unimumerPresent() {
+  return handwritingPresent() && Object.keys(unimumer.weights).every(name => existsSync(path.join(unimumerDir, name)));
+}
+
 function verifyPack(dir = packDir, options = {}) {
   return verify(dir, manifest, dir, options.signal);
 }
@@ -41,6 +47,10 @@ function verifyHandwriting(dir = handwritingDir, options = {}) {
 
 function verifyFormula(dir = formulaDir, options = {}) {
   return verify(dir, formula, packDir, options.signal);
+}
+
+function verifyUniMumer(dir = unimumerDir, options = {}) {
+  return verify(dir, unimumer, packDir, options.signal);
 }
 
 async function verify(dir, pack, base, signal) {
@@ -68,4 +78,5 @@ module.exports = {
   supported, packDir, packPresent, verifyFiles, verifyPack, manifest,
   handwritingDir, handwritingPresent, verifyHandwriting, handwriting,
   formulaDir, formulaPresent, verifyFormula, formula,
+  unimumerDir, unimumerPresent, verifyUniMumer, unimumer,
 };

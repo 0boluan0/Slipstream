@@ -1,0 +1,15 @@
+{
+  "model": "Uni-MuMER-Qwen3-VL-2B",
+  "revision": "b4a12bb614d47ab95237e1f5c1e139bec186df69",
+  "baseUrl": "https://huggingface.co/mradermacher/Uni-MuMER-Qwen3-VL-2B-GGUF/resolve/b4a12bb614d47ab95237e1f5c1e139bec186df69/",
+  "weights": {
+    "Uni-MuMER-Qwen3-VL-2B.Q5_K_M.gguf": {
+      "size": 1257881792,
+      "sha256": "3d97c001bcaac404e56b93b648c2b79a6f16b22b0583b38402740e9547aba00d"
+    },
+    "Uni-MuMER-Qwen3-VL-2B.mmproj-Q8_0.gguf": {
+      "size": 445053984,
+      "sha256": "c3707b03a9e36ea82d90507a1d4e82f56528a3f19610696352b19c42ad2e750b"
+    }
+  }
+}

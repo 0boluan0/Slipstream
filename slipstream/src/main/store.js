@@ -55,6 +55,7 @@ const schema = {
     default: 'unconfigured',
   },
   screenshotReadingMode: { type: 'string', enum: ['local', 'image'], default: 'local' },
+  formulaReader: { type: 'string', enum: ['glm', 'unimumer'] },
   productReadinessVersion: { type: 'number', default: 0 },
   windowWidth: { type: 'number', default: 520 },
   windowHeight: { type: 'number', default: 680 },

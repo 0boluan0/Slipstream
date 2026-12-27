@@ -13,10 +13,10 @@ const { createTermLibrary } = require('../src/main/term-library');
 const { testProviderReadiness } = require('../src/main/provider-readiness');
 const before = process.argv.includes('--before');
 const windowsUi = process.platform === 'win32' || process.argv.includes('--windows-ui');
-const work = process.env.SLIPSTREAM_READING_HOME_WORK
+const work = process.env.SLIPSTREAM_READING_TEST_WORK
   || fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-reading-home-'));
 function cleanupWork() {
-  if (!process.env.SLIPSTREAM_READING_HOME_WORK) fs.rmSync(work, { recursive: true, force: true });
+  if (!process.env.SLIPSTREAM_READING_TEST_WORK) fs.rmSync(work, { recursive: true, force: true });
 }
 const outputIndex = process.argv.indexOf('--output');
 const output = outputIndex >= 0 ? path.resolve(process.argv[outputIndex + 1]) : null;
@@ -98,6 +98,32 @@ async function checkSettingsNavigation() {
   await js('document.querySelector(".settings-return-button").click()');
   await until(() => js('!document.querySelector(".settings-panel") && Boolean(document.querySelector(".capture-card"))'), 'back from settings');
   assert.equal(providerCalls, beforeCalls);
+}
+
+async function checkFirstDraftChoice() {
+  const before = providerCalls;
+  const openChoice = async () => {
+    await js('document.querySelector("[data-settings-trigger]").click()');
+    await until(() => js('Boolean(document.querySelector("#handwriting-settings select"))'), 'two installed formula readers');
+    return js('document.querySelector("#handwriting-settings select").value');
+  };
+  const closeSettings = async () => {
+    await js('document.querySelector(".settings-return-button").click()');
+    await until(() => js('!document.querySelector(".settings-panel") && Boolean(document.getElementById("reading-input"))'),
+      'back to selection after a formula preference');
+  };
+  assert.equal(await openChoice(), 'unimumer');
+  await js(`(() => {
+    const choice = document.querySelector('#handwriting-settings select');
+    choice.value = 'glm';
+    choice.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await until(() => settings.formulaReader === 'glm' && js('!document.querySelector("#handwriting-settings select").disabled'),
+    'the app stores the chosen reader');
+  await closeSettings();
+  assert.equal(await openChoice(), 'glm');
+  await closeSettings();
+  assert.equal(providerCalls, before, 'changing a local option does not send a reading request');
 }
 
 async function checkZoomedCrop() {
@@ -641,11 +667,12 @@ app.whenReady().then(async () => {
   assert.equal(await js('document.querySelectorAll(".ink-entries button").length'), 0, 'no handwriting shortcut for an online service');
   if (!windowsUi) {
     Object.assign(settings, { activeBackend: 'on_device', activeModel: 'Qwen3-VL-4B-Instruct',
-      hasLocalReader: true, localReaderSupported: true, hasHandwriting: true });
+      hasLocalReader: true, localReaderSupported: true, hasHandwriting: true, hasFormulaInk: true, hasUniMumer: true });
     shortcutConflict = false;
     await main.loadFile(entry);
     await until(() => js('document.querySelectorAll(".ink-entries button").length === 2'), 'handwriting from the home screen');
     await showHome();
+    await checkFirstDraftChoice();
     const write = text => js(`(() => {
       const input = document.getElementById('reading-input');
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, ${JSON.stringify(text)});

@@ -83,7 +83,7 @@ test('the optional specialist receives only explicit formula crops and reports i
   } };
   const read = (mode, useFormulaModel) => transcribe(engine, {
     image, mode, useFormulaModel, settingsSnapshot: settings, onUsage: data => receipts.push(data.model),
-  });
+  }, { formulaPresent: () => true, unimumerPresent: () => false });
   assert.equal((await read('formula', true)).source, '$$a_{b}$$');
   assert.equal((await read('note', true)).source, '$$ a _ {b} $$');
   await read('formula', false);
