@@ -387,6 +387,9 @@ function renderSegments(segments, { waitingForText, compareFormula }) {
     node.translation.setAttribute('aria-busy', String(segment.status === 'translating'));
     window.renderReadingMath(node.translation, value, { append: Boolean(segment.preview), imageMath: imageMath(segment),
       annotation: segment.status === 'done' ? state.formulaAreas?.annotation : undefined });
+    window.updateFormulaParts(node, segments.length === 1 && segment.status === 'done' && state.phase === 'done'
+      && segment.source === value && !node.check && !segment.code && !segment.sourceVisible
+      && !state.captionOnly && state.formulaStatus !== 'uncertain' && window.readingMath.isMathOnly(value));
     limits.checkTranslation(node, state, segment);
     node.times.hidden = segment.status !== 'done' || !segment.times?.length;
     if (!node.times.hidden && node.timesFor !== segment.translation) {
@@ -458,7 +461,10 @@ function renderSegments(segments, { waitingForText, compareFormula }) {
 }
 
 function refreshMathCues() {
-  for (const node of segmentNodes.values()) node.math.refresh();
+  for (const node of segmentNodes.values()) {
+    if (node.parts) window.fitReadingFormula(node.partsFor, fontSize);
+    node.math.refresh();
+  }
 }
 
 function scheduleReadingFit() {
@@ -518,9 +524,16 @@ function showReadingStatus() {
   if (comparing) {
     labels.done = '划选原文可查词或提问';
   }
-  if (state.imageReading && state.formulaStatus === 'uncertain') labels.done = '请对照截图核对';
   if (state.handwritingDraft) labels.review = '手写识别 · 待核对';
+  if (standaloneFormula() && !state.lookup) labels.done = state.image ? '公式 · 可对照截图' : '原式';
   if (handwrittenFormula() && !state.lookup) labels.done = '已确认手写公式';
+  if (state.lookup?.kind === 'clarification' && (handwrittenFormula() || standaloneFormula())) {
+    if (state.lookupStatus === 'composing') labels.done = '回车提问';
+    if (state.lookupStatus === 'loading') labels.done = '正在读公式…';
+    if (state.lookupStatus === 'done') labels.done = '可接着问';
+    if (state.lookupStatus === 'error') labels.done = '可换个问法';
+  }
+  if (state.imageReading && state.formulaStatus === 'uncertain') labels.done = '请对照截图核对';
   if (state.captionOnly) {
     labels.done = '仅依据图注 · 可对照截图';
     labels.translating = '正在翻译图注…';
@@ -531,6 +544,19 @@ function showReadingStatus() {
 
 function handwrittenFormula() {
   return state?.handwriting === 'formula' && state.phase === 'done';
+}
+
+// Avoid two identical displays and language-specific prompts. Never drop
+// a comparison the reader has opened, a warning, or any accompanying prose.
+function standaloneFormula() {
+  if (state?.phase !== 'done' || mode === 'parallel' || state.segments?.length !== 1
+    || state.formulaStatus === 'uncertain' || state.captionOnly || state.formulaAreas?.annotation) return false;
+  const item = state.segments[0];
+  if (item.status !== 'done' || item.code || !item.source || item.source !== item.translation
+    || item.sourceVisible || sourceOpen.has(item.id) || item.terms?.length || item.source.length > 512) return false;
+  const ranges = window.readingMath.mathRanges(item.source);
+  return ranges.length === 1 && ranges[0].display && !item.source.slice(0, ranges[0].start).trim()
+    && !item.source.slice(ranges[0].end).trim();
 }
 
 // While inspecting the pixels, use only the control attached to the image.
@@ -621,12 +647,19 @@ function render(next) {
   byId('review-title').textContent = serviceText ? '核对所选文字与处理方式'
     : state.correctionText !== null && state.correctionText !== undefined ? '校正识别文字' : state.imageReading ? '这一处没看清' : '核对识别文字';
   byId('review-cancel').hidden = state.correctionText === null || state.correctionText === undefined;
-  const asFormula = handwrittenFormula();
+  const ink = handwrittenFormula();
+  const asFormula = ink || standaloneFormula();
   const inkPreview = byId('ink-original');
-  inkPreview.hidden = !asFormula || !state.image || Boolean(state.lookup || state.lookupNotice);
+  const showPixels = asFormula && state.image && (ink || !state.formulaAreas?.boxes?.length);
+  inkPreview.hidden = !showPixels || Boolean(state.lookupNotice || (state.lookup && state.lookup.kind !== 'clarification'));
   const inkImage = inkPreview.querySelector('img');
-  if (!asFormula) inkImage.removeAttribute('src');
-  else if (state.image && inkImage.getAttribute('src') !== state.image) inkImage.src = state.image;
+  if (!showPixels) inkImage.removeAttribute('src');
+  else {
+    inkPreview.setAttribute('aria-label', ink ? '回看手写原图' : '回看公式原图');
+    inkPreview.querySelector('span').textContent = ink ? '手写原图' : '公式原图';
+    inkImage.alt = ink ? '当前公式的手写原稿' : '当前公式的截图';
+    if (inkImage.getAttribute('src') !== state.image) inkImage.src = state.image;
+  }
   byId('tab-translation').textContent = state.phase === 'review' ? '核对' : asFormula ? '公式' : '译文';
   byId('tab-translation').setAttribute('aria-controls', state.phase === 'review' ? 'review' : 'reading-content');
   byId('tab-parallel').hidden = Boolean(state.handwritingDraft || asFormula);
@@ -683,7 +716,8 @@ function render(next) {
   byId('formula-destination').hidden = !state.formulaSupported;
   byId('formula-notice').textContent = state.formulaNotice || '';
   if (state.formulaStatus) byId('formula-tools').open = true;
-  byId('translation').toggleAttribute('data-ink-formula', asFormula);
+  byId('translation').toggleAttribute('data-ink-formula', ink);
+  byId('translation').toggleAttribute('data-single-formula', asFormula);
   renderSegments(segments, { waitingForText, compareFormula: compareFormula || asFormula });
   if (formulaViewer.linkNumbers() && !copyTimer && !state.lookup && state.phase === 'done') {
     byId('status').textContent = '点带下划线的编号核对原式';
@@ -719,6 +753,7 @@ function render(next) {
     const fragment = state.lookupStatus === 'error' && clarification && lookup?.fragment;
     byId('lookup-title').textContent = composing ? scope
       : fragment ? '原式片段 · 回答不完整'
+      : clarification && lookup.formulaFact ? '本机核对' + (basis || ' · 依据原式')
       : directed ? 'AI 回答 · 条件可能读反'
       : clarification ? (lookup.question ? 'AI 回答' : 'AI 讲解') + basis
       : lookup?.reference ? '本文定义 · 本地速查' : lookup?.localCard ? '已存卡片 · 本地解释'
@@ -955,7 +990,7 @@ byId('copy').onclick = async () => {
   if (await act('copy')) {
     clearTimeout(copyTimer);
     comparison.allowPaging(false);
-    byId('status').textContent = handwrittenFormula() ? '已复制公式' : '已复制译文';
+    byId('status').textContent = handwrittenFormula() || standaloneFormula() ? '已复制公式' : '已复制译文';
     copyTimer = setTimeout(() => { copyTimer = null; if (state) render(state); }, 1800);
   }
 };
@@ -992,6 +1027,7 @@ window.addEventListener('scroll', placeSelectionBar, { passive: true });
 window.addEventListener('resize', placeSelectionBar);
 window.addEventListener('resize', () => requestAnimationFrame(refreshMathCues));
 document.fonts.ready.then(refreshMathCues);
+document.fonts.addEventListener('loadingdone', () => requestAnimationFrame(refreshMathCues));
 function questionKey(event) {
   if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey
     && byId('selection-bar').hidden && !state?.collapsed && !byId('lookup-panel').hidden && !byId('clarify-form').hidden

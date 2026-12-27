@@ -73,9 +73,9 @@ function cleanup() {
   try { fs.rmSync(TEMP_DIR, { recursive: true, force: true }); } catch (_) { /* best effort */ }
 }
 
-async function captureReadingRegion(outPath, { signal } = {}) {
+async function captureReadingRegion(outPath, { signal, onMode, defaultMode } = {}) {
   const filePath = outPath || outputPath();
-  const image = await require('./capture-overlay').selectRegion({ signal });
+  const image = await require('./capture-overlay').selectRegion({ signal, onMode, defaultMode });
   if (signal?.aborted) throw cancelError();
   try { fs.writeFileSync(filePath, image, { mode: 0o600 }); }
   catch (error) { try { fs.unlinkSync(filePath); } catch { /* no partial file */ } throw error; }

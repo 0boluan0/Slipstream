@@ -1,0 +1,134 @@
+/* The strip stays beside the formula, independent of the card's brief
+   paragraph layout. Chips use the operands' MathML, never a clipped string. */
+#reading-content #translation .segment:has(> .structure-tools) {
+  & > .translation-paragraph:not([hidden]) {
+    order: -2;
+    padding-block: clamp(7px, 100vh - 455px, 14px);
+    background: var(--reader-soft);
+    border-radius: 12px 12px 0 0;
+    & .math-block { padding: 4px 8px; }
+    & .katex-display {
+      font-size: calc(var(--reading-size) + clamp(4px, 100vh - 451px, 15px));
+      width: max-content;
+      margin: 0 auto;
+    }
+  }
+  & .segment-tools { margin: 11px 0 0; }
+  & .structure-tools {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    order: -1;
+    padding: 0 7px 11px;
+    border-radius: 0 0 12px 12px;
+    background: var(--reader-soft);
+    & button {
+      flex: 0 1 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 4px 10px;
+      border: 1px solid transparent;
+      color: var(--reader-secondary);
+      border-radius: 8px;
+      background: transparent;
+      font-weight: 500;
+      font-size: 12px;
+      line-height: 1.3;
+      min-height: 32px;
+    }
+    & math {
+      display: inline math;
+      color: var(--reader-ink);
+      font-size: max(18px, var(--reading-size));
+    }
+    & button:is([aria-pressed="true"], [data-picked], :hover, :focus-visible) {
+      color: var(--reader-link);
+      background: var(--reader-sheet);
+      box-shadow: var(--reader-shadow);
+      & math { color: inherit; }
+    }
+    & button[aria-pressed="true"] { border-color: var(--reader-edge); }
+  }
+  /* The empty second row in each KaTeX stack reserves depth but can
+     intercept clicks on the lower half of a matrix. */
+  & .mtable .vlist-r + .vlist-r { pointer-events: none; }
+  & [data-cell] {
+    position: relative;
+    cursor: pointer;
+    border-radius: 4px;
+    &::after { position: absolute; content: ""; inset: 0 -.31em; }
+    &[data-cross], &:hover { background: var(--reader-selection); }
+    &[data-current] {
+      outline: 1.5px solid var(--reader-link);
+      background: var(--reader-sheet);
+      color: var(--reader-link);
+      box-shadow: 0 0 0 .13em var(--reader-sheet);
+    }
+  }
+  & [data-part-lit] {
+    background: var(--reader-selection);
+    color: var(--reader-link);
+    border-radius: 2px;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: .13em;
+  }
+}
+#ink-original:has(~ #translation .structure-tools) {
+  margin-bottom: 9px;
+  & img { height: clamp(56px, 100vh - 381px, 141px); }
+}
+#ink-original:has(~ #translation .matrix-position) img {
+  height: clamp(44px, 100vh - 454px, 120px);
+}
+#ink-original:has(~ #translation[data-single-formula]:not([data-ink-formula])) img {
+  height: auto;
+  min-height: 58px;
+  max-height: clamp(60px, 100vh - 416px, 115px);
+}
+/* When asking a question, use only the space left above the actual
+   answer. A short window always keeps access to the full screenshot. */
+#scroll-area:has(#translation[data-single-formula]):has(~ #lookup-panel:not([hidden])) {
+  container: formula-room / size;
+  & #ink-original:not([hidden]) {
+    display: none;
+    margin-bottom: 8px;
+    & img { height: clamp(50px, 100cqh - 198px, 158px); }
+    & span { display: none; }
+    @container formula-room (min-height: 246px) { display: flex; }
+    @container formula-room (min-height: 330px) { & span { display: block; } }
+  }
+}
+@media (max-height: 410px) {
+  body:has(#lookup-panel[data-asked]:not([hidden])) #translation[data-single-formula] .segment-tools {
+    display: none;
+  }
+}
+@media (max-width: 350px) {
+  #reading-content #translation .segment:has(> .structure-tools) .structure-tools {
+    gap: 4px;
+    & button { padding-inline: 6px; gap: 5px; }
+  }
+}
+@media (max-height: 430px) {
+  #ink-original:has(~ #translation[data-single-formula]:not([data-ink-formula])) { display: none; }
+  #reading-content #translation .segment:has(> .structure-tools) {
+    & .segment-tools { margin-top: 6px; }
+    & .structure-tools { padding-bottom: 6px; }
+    & > .translation-paragraph:not([hidden]) { padding-block: 3px; }
+    & .structure-tools button { min-height: 28px; }
+  }
+}
+@media (forced-colors: active) {
+  #translation .formula-parts button[aria-pressed="true"] { outline: 2px solid Highlight; }
+  #translation [data-part-lit] { outline: 1px solid Highlight; }
+}
+@media (max-height: 420px) {
+  body:has(#lookup-panel:not([hidden])) #reading-content #translation .structure-tools { display: none; }
+  body:has(#lookup-panel:not([hidden])) #reading-content #translation .segment:has(> .structure-tools) .translation-paragraph { border-radius: 10px; }
+  body:has(#lookup-panel:not([hidden])) #reading-content #translation [data-cell] { cursor: auto; pointer-events: none; }
+}

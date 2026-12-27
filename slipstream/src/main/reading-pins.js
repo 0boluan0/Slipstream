@@ -24,6 +24,7 @@ const { createTaskSettlement } = require('./task-cancellation');
 const { selectionRangeForSegments } = require('./reading-selection');
 const { clockReadings } = require('./reading-times');
 const { resolveCardQuestion } = require('./reading-clarification');
+const { formulaAnswer } = require('./reading-formula-question');
 const { resolveTurn, withReplyOption } = require('./reading-turn');
 const comparison = require('./reading-comparison');
 const { createReferenceReader } = require('./reference-reader');
@@ -32,6 +33,8 @@ const { createReadingLevels, followReadingWindow } = require('./reading-window-l
 const ENTRY = path.join(__dirname, 'reading-pin', 'index.html');
 const ENTRY_URL = pathToFileURL(ENTRY).href;
 const MAX_PINS = 12;
+const FIRST_CAPTURE = '检测到新文档。这张截图先作为临时阅读。选择或新建阅读后，下次截图会自动找回。';
+const UNKNOWN_CAPTURE = '未识别当前文档来源。这张截图先作为临时阅读，避免混入上一篇的局部定义。';
 
 function looksLikeOwnReadingUi(text) {
   return /\b(?:Option|Alt)\s*\+\s*Shift\s*\+\s*S\b/iu.test(text)
@@ -400,6 +403,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         sameSymbolCount: entries.filter((other) => referenceKey(other.symbol) === referenceKey(entry.symbol)).length })) } : null,
         papers: referenceData.papers.map(({ id, title, entries: saved }) => ({ id, title, count: saved.length })),
         activePaperId: referenceData.activePaperId, candidates: candidatesFor(pin),
+        firstCapture: !referenceError && [FIRST_CAPTURE, UNKNOWN_CAPTURE].includes(pin.referenceNotice),
         notice: referenceError || pin.referenceNotice, editNotice: pin.referenceEditNotice, status: pin.referenceStatus || '',
         availability: referenceReader.status,
         undoAvailable: Boolean(pin.referenceUndo), draft: pin.referenceDraft || null } };
@@ -564,7 +568,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     });
     readerTheme?.watch(window);
     const pin = { id: window.webContents.id, window, ready: false, revision: 0, generation, controller: null,
-      captureSource: source, referenceNotice: source && !paperId ? '检测到新文档。这张截图先作为临时阅读；选中或新建阅读后，下次截图会自动找回。' : '',
+      captureSource: source, referenceNotice: source && !paperId ? FIRST_CAPTURE : '',
       lookupController: null, lookupCache: new Map(), lookupSequence: 0, manuallyResized: false, readingFit: null,
       imageTranscription: null, imageCorrection: null, imageUncertain: [], imageEdgeNotice: '', reviewReturn: null,
       view: { phase: referenceOnly ? 'references' : 'ocr', referenceOnly, paperId, image, sourceText: '', translation: '', explanations: null,
@@ -590,6 +594,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
         'piecewise-view.js', 'piecewise.css', '../../shared/piecewise.cjs',
         'sentence-cues.js', 'sentence-view.js', 'progress.js', 'progress.css', 'expression-check.js', 'expression-check.css', 'handwriting.css',
         'ink-editor.js', 'ink-editor.css', '../../shared/ink-symbols.cjs',
+        'formula-glyphs.js', 'matrix-position.js', 'formula-parts.js', 'formula-parts.css',
         'formula-viewer.js', 'formula-viewer.css', 'recrop.css', 'recrop.mjs', '../../shared/image-preview.css', '../../shared/image-selection.mjs',
         ...['PushPin', 'Minus', 'X', 'Copy', 'MagnifyingGlass', 'ArrowClockwise', 'GearSix', 'ArrowsOutSimple'].map((name) => `icons/${name}.svg`)]
         .map((file) => pathToFileURL(path.join(__dirname, 'reading-pin', file)).href);
@@ -1168,7 +1173,16 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
     const cached = !question && pin.lookupCache.get(key);
     const complete = result => withReplyOption(result, { ...payload, revision }, requestGeneration,
       configuration.settings.activeBackend);
-    update(pin, { ...(configurationChanged || pin.view.lookupDestination ? { lookupDestination: lookupDestinationFor(configuration.settings) } : {}),
+    const fact = configuration.settings.activeBackend === 'on_device' && formulaAnswer(pin.view, task);
+    const destination = configurationChanged || pin.view.lookupDestination
+      ? { lookupDestination: lookupDestinationFor(configuration.settings) } : {};
+    if (fact) {
+      const result = complete({ ...target, meaning: fact, sourceQuote: segment.source, formulaFact: true });
+      update(pin, { ...destination, explainSupported: true, lookup: result, lookupPreview: null,
+        lookupStatus: 'done', lookupNotice: '', saveStatus: '', savedCardId: null });
+      return true;
+    }
+    update(pin, { ...destination,
       explainSupported: configuration.settings.activeBackend !== 'free_translate',
       lookup: target, lookupPreview: null, lookupStatus: payload.compose ? 'composing' : 'loading',
       lookupNotice: '', saveStatus: '', savedCardId: null });
@@ -1415,6 +1429,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
 
   async function capture({ owner, handwriting } = {}) {
     if (disposed || !canCapture()) return { success: false, cancelled: true };
+    const started = generation;
+    let selectedInk = handwriting;
+    let onMode;
     if (!captureSupported) {
       const error = '当前系统暂不支持截图。请复制或粘贴英文开始阅读。';
       onError(error);
@@ -1430,6 +1447,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       if (handwriting !== undefined && !handwritingCards.accepts(handwriting, settings)) {
         onError(ink.switchNotice);
         return { success: false, cancelled: true };
+      }
+      if (readScreenshot && handwritingCards.available(settings)) {
+        onMode = mode => { selectedInk = mode === 'regular' ? undefined : mode; };
       }
       if (!localOcrSupported && !(settings.screenshotReadingMode === 'image' && readScreenshot && imageReadingAvailable(settings))) {
         onError('先在设置中配置支持图片的阅读服务，完成图片试读并启用截图阅读。也可以直接粘贴英文。');
@@ -1471,16 +1491,22 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       for (const window of hidden) window.hide();
       // Let the window server remove the cards before the native selector snapshots the screen.
       await new Promise((resolve) => setTimeout(resolve, 80));
-      file = await captureRegion(undefined, { signal: controller.signal });
+      signal.throwIfAborted();
+      file = await captureRegion(undefined, { signal, onMode, defaultMode: handwriting });
       if (controller.signal.aborted || disposed) return { success: false, cancelled: true };
       if ((await fs.stat(file)).size > 32 * 1024 * 1024) throw new Error('reading-image-too-large');
       const image = `data:image/png;base64,${(await fs.readFile(file)).toString('base64')}`;
+      if (signal.aborted || disposed || started !== generation) return { success: false, cancelled: true };
+      if (selectedInk !== undefined && !handwritingCards.accepts(selectedInk, getSettings())) {
+        onError(ink.switchNotice);
+        return { success: false, cancelled: true };
+      }
       preloadReferences();
       pin = createPin(image, false, paperForCapture(referenceData, source), source);
-      if (handwriting) pin.view.handwriting = handwriting;
+      if (selectedInk) pin.view.handwriting = selectedInk;
       pin.fromScreen = true;
       pin.paperChosen = referencesLoaded;
-      if (!source) pin.referenceNotice = '未识别当前文档来源。这张截图先作为临时阅读，避免混入上一篇的局部定义。';
+      if (!source) pin.referenceNotice = UNKNOWN_CAPTURE;
       pin.controller = controller;
       for (const window of hidden) {
         if (window !== main && !window.isDestroyed()) window.showInactive();
@@ -2048,6 +2074,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
 
   function invalidateProcessing() {
     generation += 1;
+    selecting?.abort();
     for (const pin of pins.values()) {
       if (pin.view.referenceOnly) continue;
       pin.imageTranscription = null;

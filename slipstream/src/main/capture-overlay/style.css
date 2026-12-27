@@ -10,25 +10,22 @@ body > * { position: fixed; pointer-events: none; }
   /* Keep the complete interior identical to the pixels being captured. */
   box-shadow: 0 0 0 1px white, 0 0 0 3px #2469ed, 0 0 0 99999px #0b173667;
 }
-#guide, #detail {
+#detail {
   background: #122340f8;
   box-shadow: 0 0 0 1px #ffffff48, 0 8px 28px #05142b45;
 }
 #guide {
   left: 50%; bottom: min(34px, 6vh); transform: translateX(-50%);
-  display: flex; align-items: center; gap: 13px; width: max-content;
-  max-width: calc(100vw - 20px); padding: 13px 18px 14px 15px; border-radius: 16px;
+  width: max-content; max-width: calc(100vw - 20px);
 }
 #guide.above { bottom: auto; top: min(34px, 6vh); }
-#guide svg { flex-shrink: 0; }
 #guide strong { display: block; font-size: 16px; line-height: 1.5; font-weight: 630; }
-#guide span { display: block; font-size: 12px; line-height: 1.75; color: #d3e0f8; margin-top: 3px; }
+#guide span { display: block; font-size: 12px; line-height: 19px; color: #d3e0f8; margin-top: 3px; }
 #guide kbd {
   font: 560 11px/1.4 system-ui, sans-serif;
   border: 1px solid #ffffff42; background: #ffffff16; border-radius: 4px;
   padding: 1px 4px; color: white;
 }
-#guide kbd + kbd { margin-left: 8px; }
 #detail {
   width: 116px; border-radius: 7px; overflow: hidden;
   text-align: center; font: 550 12px/26px system-ui, sans-serif;
@@ -39,6 +36,8 @@ body > * { position: fixed; pointer-events: none; }
   box-shadow: 0 0 0 2px #2469ed, 0 0 0 3px #fff, 0 8px 26px #05142b45;
 }
 #lens { display: block; width: 152px; height: 88px; }
+#detail[data-ink]:not(:has(#lens:not([hidden]))) { width: 160px; }
+#detail[data-ink] #size { font-size: 11px; }
 #size { display: block; white-space: nowrap; }
 #pointer { width: 25px; height: 25px; margin: -12px 0 0 -12px; }
 #pointer::before, #pointer::after {
@@ -47,10 +46,76 @@ body > * { position: fixed; pointer-events: none; }
 }
 #pointer::before { left: 12px; top: 0; width: 1px; height: 25px; }
 #pointer::after { left: 0; top: 12px; height: 1px; width: 25px; }
-@media (max-width: 315px) { #guide svg { display: none; } }
 @media (forced-colors: active) {
   #selection { outline: 3px solid Highlight; }
-  #guide, #detail { border: 1px solid CanvasText; }
   body:has(#pointer:not([hidden])) { cursor: crosshair; }
   #pointer { display: none; }
+}
+
+#guide {
+  background: #142138fa;
+  border: 1px solid #ffffff32;
+  box-shadow: 0 2px 6px #09153230, 0 13px 34px #07162f38;
+  padding: 11px 10px 10px;
+  border-radius: 17px;
+}
+#guide .guidance { display: flex; gap: 10px; align-items: center; padding-inline: 7px; }
+#guide .guidance > div { flex: auto; }
+#here { font-size: inherit; }
+#guide button {
+  pointer-events: auto; cursor: pointer;
+  color: #e6efff;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  font: inherit; font-weight: 550;
+}
+#guide button:focus-visible { outline: 2px solid #91c7ff; outline-offset: 2px; }
+#guide button:hover { background: #ffffff1a; color: white; }
+#move-guide { display: grid; place-items: center; width: 32px; height: 32px; }
+#guide.above #move-guide svg { transform: rotate(180deg); }
+#modes {
+  display: flex; gap: 4px; padding: 3px;
+  margin-top: 10px;
+  background: #060f20ab;
+  border: 1px solid #ffffff15;
+  border-radius: 11px;
+}
+#modes button {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 34px; padding-inline: clamp(6px, 3vw, 11px);
+  white-space: nowrap;
+}
+#modes kbd { padding: 1px 4px; font-size: 11px; }
+#modes button[aria-pressed="true"] { color: #152c50; background: #e4efff; font-weight: 650; }
+#modes button[aria-pressed="true"] kbd { color: #1559cf; background: #fff; border-color: #174b9533; }
+body:has(#guide button:hover) #pointer { display: none; }
+@media (max-width: 342px) {
+  #guide { padding: 8px 5px 6px; max-width: calc(100vw - 8px); }
+  #modes { gap: 1px; }
+  #modes button { gap: 4px; padding-inline: 5px; font-size: 12px; }
+  #modes button kbd { padding-inline: 3px; }
+  #guide strong { font-size: 14px; }
+  #guide .guidance { gap: 4px; }
+}
+@media (max-width: 278px) {
+  #modes button kbd { display:none }
+  #modes button { white-space: normal; }
+  #move-guide { flex-shrink: 0; }
+}
+@media (forced-colors: active) {
+  #guide, #detail { border: 1px solid CanvasText; }
+  #modes button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}
+@media (min-width: 602px) {
+  #guide:has(#modes:not([hidden])) {
+    display: flex;
+    gap: 10px;
+    padding: 11px 12px 11px 17px;
+  }
+  #guide:has(#modes:not([hidden])) .guidance { display: contents; }
+  #guide:has(#modes:not([hidden])) [role="status"] { min-width: 203px; }
+  #move-guide { order: 3; }
+  #modes { margin-top: 0; }
 }

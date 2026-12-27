@@ -8,6 +8,48 @@ const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 let origin = null, cursor = null, submitted = false, magnify = false;
 let displaySize, imageSize;
 
+let mode;
+const mover = get('move-guide');
+const modes = get('modes');
+const labels = { regular: defaultInstruction, formula: '框一条手写公式，松开核对', note: '框一小段手写图文，松开核对' };
+
+function switchMode(next) {
+  if (!Object.hasOwn(labels, next)) return;
+  mode = next;
+  detail.toggleAttribute('data-ink', mode !== 'regular');
+  get('instruction').textContent = labels[next];
+  for (const button of modes.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+  }
+}
+
+function moveGuide() {
+  const above = guide.classList.toggle('above');
+  const side = above ? '下方' : '上方';
+  mover.title = '移到' + side + ' · 空格';
+  mover.setAttribute('aria-label', '将工具栏移到' + side);
+}
+mover.onclick = moveGuide;
+
+function choose(next) {
+  if (!mode || submitted || origin || mode === next) return;
+  void window.captureOverlay.act('mode', next).then(ok => { if (!ok) cancel(); }).catch(cancel);
+}
+for (const button of modes.querySelectorAll('button')) {
+  button.onclick = () => choose(button.dataset.mode);
+}
+document.addEventListener('keydown', event => {
+  if (!mode || origin || submitted || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey
+    || event.repeat || event.isComposing) return;
+  if (/^[123]$/u.test(event.key)) {
+    event.preventDefault();
+    choose(modes.children[Number(event.key) - 1].dataset.mode);
+  } else if (event.key === ' ' && !modes.contains(event.target)) {
+    event.preventDefault();
+    moveGuide();
+  }
+});
+
 function point(event) {
   return { x: clamp(event.clientX, 0, innerWidth), y: clamp(event.clientY, 0, innerHeight) };
 }
@@ -79,8 +121,8 @@ function render() {
   if (!cursor || !imageSize) { detail.hidden = true; return; }
   pointer.style.left = cursor.x + 'px';
   pointer.style.top = cursor.y + 'px';
-  if (cursor.y > innerHeight - 140) guide.classList.add('above');
-  else if (cursor.y < 140) guide.classList.remove('above');
+  if (!mode && cursor.y > innerHeight - 140) guide.classList.add('above');
+  else if (!mode && cursor.y < 140) guide.classList.remove('above');
   const rect = origin && region(origin, cursor);
   if (rect) {
     Object.assign(selection.style, { left: rect.x + 'px', top: rect.y + 'px',
@@ -88,18 +130,19 @@ function render() {
   }
   const pixels = rect && measure(rect).pixels;
   const showLens = magnify && positionDetail(rect, 152, 88 + (pixels ? 26 : 0));
-  detail.hidden = !showLens && (!pixels || !positionDetail(rect, 116, 26));
+  const label = origin?.mode === 'formula' ? '手写公式　' : origin?.mode === 'note' ? '手写图文　' : '';
+  detail.hidden = !showLens && (!pixels || !positionDetail(rect, label ? 160 : 116, 26));
   if (detail.hidden) return;
   lens.hidden = !showLens;
   if (showLens) drawLens(cursor);
   size.hidden = !pixels;
-  if (pixels) size.textContent = `${pixels.width} × ${pixels.height} px`;
+  if (pixels) size.textContent = label + `${pixels.width} × ${pixels.height} px`;
 }
 
 function reset(message) {
   origin = null;
   submitted = false;
-  get('instruction').textContent = message || defaultInstruction;
+  get('instruction').textContent = message || labels[mode] || defaultInstruction;
   render();
 }
 function cancel() {
@@ -116,9 +159,10 @@ document.addEventListener('keyup', event => {
 });
 document.addEventListener('contextmenu', event => { event.preventDefault(); cancel(); });
 document.addEventListener('pointerdown', event => {
+  if (event.target.closest?.('#guide button')) return;
   if (event.button !== 0 || submitted || origin || !imageSize) return;
   cursor = point(event);
-  origin = { ...cursor, id: event.pointerId };
+  origin = { ...cursor, id: event.pointerId, mode };
   magnify = event.shiftKey;
   document.body.setPointerCapture(event.pointerId);
   render();
@@ -141,14 +185,20 @@ document.addEventListener('pointerup', async event => {
   cursor = point(event);
   const { area, pixels } = measure(region(origin, cursor));
   magnify = false;
+  if (origin.mode !== mode) { reset('方式已改变，请重新框选'); return; }
   if (!pixels) { reset('选区太小，请再拖大一点'); return; }
   submitted = true;
   render();
-  try { if (await window.captureOverlay.act('select', area)) return; }
+  try { if (await window.captureOverlay.act('select', mode ? { ...area, mode } : area)) return; }
   catch { /* allow a second attempt if the same overlay is still open */ }
   reset('框选未完成，请重新拖动');
 });
 window.captureOverlay.act('ready').then(snapshot => {
+  if (snapshot.mode) {
+    get('here').hidden = modes.hidden = mover.hidden = false;
+    switchMode(snapshot.mode);
+    window.captureOverlay.subscribe(switchMode);
+  }
   screenImage.onload = () => {
     displaySize = snapshot.displaySize ?? { width: innerWidth, height: innerHeight };
     imageSize = snapshot.imageSize ?? { width: screenImage.naturalWidth, height: screenImage.naturalHeight };

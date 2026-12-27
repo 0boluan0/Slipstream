@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="./expression-check.css">
   <link rel="stylesheet" href="./handwriting.css">
   <link rel="stylesheet" href="./ink-editor.css">
+  <link rel="stylesheet" href="./formula-parts.css">
   <link rel="stylesheet" href="./piecewise.css">
 <link rel="stylesheet" href="../../../node_modules/katex/dist/katex.min.css">
 <link rel="stylesheet" href="../reading-math/style.css">
@@ -198,13 +199,14 @@
           </div>
           <div id="correction-image-frame" tabindex="0" aria-label="原始截图，可滚动核对"><div id="correction-image-content"><img id="correction-image" alt="校正时对照的原始截图"><span id="formula-source-marker" aria-hidden="true" hidden></span></div></div>
           <div id="ink-check" hidden>
-            <strong id="ink-title">转写草稿</strong>
+            <strong id="ink-title" aria-live="polite">转写草稿</strong>
             <span id="ink-guide">请核对符号</span>
-            <button id="ink-point" aria-controls="ink-keys" hidden>点符号修改</button>
+            <button id="ink-split" aria-controls="expression-preview" title="把每行的小数点改为分列，预览后可以撤销" hidden>试分两列</button>
             <div id="ink-versions" aria-label="两次识别结果不同，请对照原图选择" role="group" hidden>
               <button id="ink-first" aria-pressed="true">稿一</button>
               <button id="ink-second" aria-pressed="false">稿二</button>
             </div>
+            <button id="ink-point" aria-controls="ink-keys" hidden>点符号修改</button>
             <button id="ink-more" aria-controls="expression-preview" hidden>继续向下 ↓</button>
             <button id="ink-undo" hidden>撤销</button>
             <button id="ink-edit" aria-controls="source-editor">修改</button>
@@ -370,6 +372,9 @@
 <script src="./formula-viewer.js"></script>
 <script src="./progress.js"></script>
 <script src="../../shared/ink-symbols.cjs"></script>
+<script src="./formula-glyphs.js"></script>
+<script src="./matrix-position.js"></script>
+<script src="./formula-parts.js"></script>
 <script src="./ink-editor.js"></script>
 <script src="./expression-check.js"></script>
 <script src="./view.js"></script>

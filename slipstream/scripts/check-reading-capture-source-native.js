@@ -53,6 +53,11 @@ app.whenReady().then(async () => {
   const first = await capture();
   assert.equal((await state(first)).paperId, null, 'first SimCLR capture cannot inherit Calibration');
   assert.match((await state(first)).references.notice, /新文档/);
+  assert(await first.webContents.executeJavaScript(`(() => {
+    const select = document.getElementById('paper-select');
+    return select.title.includes('新文档') && select.getAttribute('aria-describedby') === 'reference-notice'
+      && document.getElementById('reference-notice').hidden && document.getElementById('reference-refresh').hidden;
+  })()`), 'the optional link to a reading must not displace the actual capture');
   await act(first, 'paper-create', { title: 'SimCLR' });
   const simclr = (await state(first)).paperId;
   assert(simclr && simclr !== calibration.id);

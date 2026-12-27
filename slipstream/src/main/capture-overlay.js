@@ -12,9 +12,11 @@ function cancelled() { return Object.assign(new Error('Capture cancelled'), { is
 
 const { selectionRect } = require(path.join(__dirname, 'capture-overlay', 'geometry.js'));
 
-async function selectRegion({ signal } = {}) {
+async function selectRegion({ signal, onMode, defaultMode = 'regular' } = {}) {
   if (signal?.aborted) throw cancelled();
   if (capturing) throw new Error('Capture already in progress');
+  const choices = new Set(['regular', 'formula', 'note']);
+  let mode = onMode && choices.has(defaultMode) ? defaultMode : undefined;
   capturing = true;
   const windows = new Map();
   let sources;
@@ -65,7 +67,7 @@ async function selectRegion({ signal } = {}) {
           || event.senderFrame !== item.window.webContents.mainFrame || event.senderFrame.url !== ENTRY_URL) throw new Error('Untrusted capture frame');
         if (action === 'ready') {
           const { width, height } = item.display.bounds;
-          return { image: item.image.toDataURL(), displaySize: { width, height }, imageSize: item.image.getSize() };
+          return { image: item.image.toDataURL(), displaySize: { width, height }, imageSize: item.image.getSize(), mode };
         }
         if (action === 'visible') {
           if (item.visible) return true;
@@ -78,10 +80,19 @@ async function selectRegion({ signal } = {}) {
           return true;
         }
         if (action === 'cancel') { finish(cancelled()); return true; }
+        if (action === 'mode') {
+          if (!mode || !item.visible || !choices.has(payload)) return false;
+          mode = payload;
+          // A shortcut can land on a different display from the pointer.
+          for (const entry of windows.values()) entry.window.webContents.send('capture-overlay:mode', mode);
+          return true;
+        }
         if (action === 'select') {
+          if (payload?.mode !== mode) return false;
           const rect = selectionRect(payload, item.display.bounds, item.image.getSize());
           if (!rect) return false;
           const image = item.image.crop(rect).toPNG();
+          if (mode) onMode(mode);
           finish(null, image); return true;
         }
         return false;

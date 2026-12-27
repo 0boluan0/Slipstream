@@ -16,10 +16,12 @@ app.whenReady().then(async () => {
   const run = code => win.webContents.executeJavaScript(code);
   const loaded = Promise.withResolvers();
   const calls = [];
+  let switchable = false;
   // A local 2× fixture. The test never requests the desktop or its permissions.
   const image = nativeImage.createFromBitmap(Buffer.alloc(1280 * 800 * 4, 255), { width: 1280, height: 800 });
   ipcMain.handle('capture-overlay:action', (_event, action, value) => {
-    if (action === 'ready') return { image: image.toDataURL() };
+    if (action === 'ready') return { image: image.toDataURL(), mode: switchable ? 'regular' : null };
+    if (action === 'mode') { win.webContents.send('capture-overlay:mode', value); return true; }
     if (action === 'visible') { loaded.resolve(); return true; }
     calls.push({ action, value });
     return false; // Keep the same overlay for the next gesture.
@@ -89,6 +91,38 @@ app.whenReady().then(async () => {
   await send('mouseUp', 125, 96);
   await until(() => calls.length === 3, 'cancel request');
   assert.deepEqual(calls.map(c => c.action), ['select', 'select', 'cancel']);
+  assert.equal(await run("document.getElementById('modes').offsetWidth"), 0);
+  switchable = true;
+  await win.loadFile(path.join(directory, 'index.html'));
+  await until(() => run("document.getElementById('screen').naturalWidth"), 'new screen');
+  const center = id => run(`(() => {
+    const rect = document.querySelector('${id}').getBoundingClientRect();
+    return [Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2)];
+  })()`);
+  const tap = async point => {
+    await send('mouseMove', ...point);
+    await send('mouseDown', ...point);
+    await send('mouseUp', ...point);
+  };
+  const button = await center('[data-mode="formula"]');
+  await tap(button);
+  const current = mode => run(`document.querySelector('[data-mode="${mode}"]').getAttribute('aria-pressed') === 'true'`);
+  await until(() => current('formula'), 'point and choose handwriting');
+  await tap(await center('#move-guide'));
+  assert((await center('[data-mode="formula"]'))[1] < button[1]);
+  assert.equal(calls.length, 3);
+  await send('mouseDown', ...button);
+  const key = digit => run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '${digit}' }))`);
+  await key('3');
+  await send('mouseUp', 35, 94);
+  await until(clear, 'reselect');
+  assert.equal(calls.at(-1).value.mode, 'formula', 'a mode cannot change during the drag');
+  await key('3');
+  await until(() => current('note'), 'small handwritten paragraph');
+  await send('mouseDown', 10, 273);
+  await send('mouseUp', 501, 308);
+  await until(() => calls.length === 5, 'submit note');
+  assert.deepEqual(calls.at(-1).value, { x: 10, y: 273, width: 491, height: 35, mode: 'note' });
   console.log('Capture gestures passed');
   win.destroy();
   app.quit();

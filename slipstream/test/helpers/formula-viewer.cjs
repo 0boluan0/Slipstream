@@ -33,8 +33,8 @@ app.whenReady().then(async () => {
   const input = { image: image.toDataURL(), destination: { backend: 'on_device', model: 'test', endpoint: '' } };
   const result = { text: 'The equation holds.', translation: '等式成立。', uncertain: ['请核对。'], terms: [] };
   const calls = [], copies = [];
-  const draft = String.raw`\[q=\sqrt{z}\]`;
-  const second = '$$q=' + '3t+'.repeat(15) + 'r$$';
+  let draft = String.raw`\[q=\sqrt{z}\]`;
+  let second = '$$q=' + '3t+'.repeat(15) + 'r$$';
   let hasInk = false;
   manager = createReadingPins({ BrowserWindow: Hidden, ipcMain, screen, getMainWindow: () => null,
     getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'test', screenshotReadingMode: 'image' }),
@@ -312,9 +312,10 @@ app.whenReady().then(async () => {
   await click('ink-undo');
   assert.equal(await run("document.getElementById('source-editor').value"), draft);
   await click('ink-edit');
+  const corrected = String.raw`$$q=\frac{v}{z}$$`;
   const revise = () => run(`(() => {
     const editor = document.getElementById('source-editor');
-    editor.value = '$$q=-z$$';
+    editor.value = ${JSON.stringify(corrected)};
     editor.dispatchEvent(new Event('input', { bubbles: true }));
     return document.activeElement === editor;
   })()`);
@@ -327,15 +328,82 @@ app.whenReady().then(async () => {
   assert(await revise());
   await click('confirm');
   await until(() => calls.length === 9, 'read corrected formula');
-  assert.equal(calls.at(-1).transcribedText, '$$q=-z$$');
-  request.resolve({ ...result, text: '$$q=-z$$', translation: '$$q=-z$$', uncertain: [] });
+  assert.equal(calls.at(-1).transcribedText, corrected);
+  request.resolve({ ...result, text: corrected, translation: corrected, uncertain: [] });
   await until(() => run(`document.querySelector('#translation[data-ink-formula] .translation-paragraph .katex')?.offsetWidth
     && document.querySelector('#ink-original img')?.naturalWidth
     && document.querySelector('.correct-expression')?.offsetWidth
     && document.querySelector('.ask-paragraph')?.offsetWidth`), 'ask about confirmed formula');
+  assert.deepEqual(await run(`(() => {
+    const parts = [...document.querySelectorAll('.formula-parts button')];
+    const lit = () => document.querySelector('.translation-paragraph [data-part-lit]')?.textContent;
+    const lower = parts.find(b => b.textContent.includes('分母'));
+    lower.click();
+    const bottom = lit();
+    lower.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    const top = lit();
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    return [bottom, top, !!lit()];
+  })()`), ['z', 'v', false]);
+  assert.equal(calls.length, 9, 'identifying parts must not start another reading');
   await click('copy');
   await until(() => copies.length === 4, 'copy confirmed formula');
-  assert.equal(copies.at(-1), '$$q=-z$$');
+  assert.equal(copies.at(-1), corrected);
+  manager.clear();
+  draft = String.raw`$$\frac{d\rho}{dx}$$`;
+  second = String.raw`$$\frac{d\rho}{du}$$`;
+  const openDraft = async () => {
+    assert(manager.openImage({ ...input, image: small.toDataURL(), handwriting: 'formula' }).success);
+    await until(() => !card.webContents.isLoadingMainFrame() && compareDraft(), 'return to ink');
+    await until(() => run("document.getElementById('ink-second').offsetWidth"), 'second ink reading');
+    await click('ink-second');
+  };
+  const confirm = async (source, count) => {
+    assert.equal(await run("document.getElementById('source-editor').value"), source);
+    assert.equal(calls.length, count - 1);
+    await click('confirm');
+    await until(() => calls.length === count, 'confirmed ink');
+    assert.equal(calls.at(-1).transcribedText, source);
+    request.resolve({ ...result, text: source, translation: source, uncertain: [] });
+    await until(() => run("document.querySelector('.ask-paragraph')?.offsetWidth"), 'question after confirmation');
+  };
+  await openDraft();
+  await run(`document.querySelector('#expression-preview [data-symbol="1"]').click()`);
+  await run(`[...document.querySelectorAll('#ink-suggestions button')].find(b => b.textContent === 'P').click()`);
+  assert.equal(await run("document.getElementById('source-editor').value"), second);
+  await click('ink-keep');
+  await confirm(String.raw`$$\frac{dP}{du}$$`, 10);
+  await run("document.querySelector('.ask-paragraph').click()");
+  await until(() => run("document.getElementById('clarify-question').offsetWidth"), 'question field');
+  await run(`document.getElementById('clarify-question').value = '写出分母，指出求导变量。';
+    document.getElementById('clarify-form').requestSubmit()`);
+  await until(() => run("document.getElementById('lookup-title').textContent.includes('本机核对')"), 'answer from the corrected expression');
+  const exchange = await run("window.readingPin.act('ready').then(r => r.state.lookup)");
+  assert(exchange.reply.enabled);
+  assert(exchange.meaning.includes('$P$ 对 $u$') && exchange.meaning.includes('分母是 $du$'));
+  manager.clear();
+  draft = String.raw`$$\begin{pmatrix}2.1\\4.5\end{pmatrix}$$`;
+  second = draft.replace('2.1', '2.3');
+  await openDraft();
+  assert(await run("document.getElementById('ink-split').offsetWidth"));
+  await click('ink-split');
+  await click('ink-undo');
+  assert.equal(await run("document.getElementById('source-editor').value"), second);
+  await click('ink-split');
+  await confirm(String.raw`$$\begin{pmatrix}2 & 3\\4 & 5\end{pmatrix}$$`, 11);
+  const position = await run(`(() => {
+    const button = document.querySelector('.matrix-position button');
+    const press = key => button.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    const read = () => [button.textContent, document.querySelector('[data-current]')?.textContent];
+    document.querySelector('[data-cell="2"]').click();
+    const left = read();
+    press('ArrowRight');
+    const right = read();
+    press('Escape');
+    return [left, right, !!document.querySelector('[data-current], [data-cross]')];
+  })()`);
+  assert.deepEqual(position, [['第 2 行 第 1 列　4', '4'], ['第 2 行 第 2 列　5', '5'], false]);
+  assert.equal(calls.length, 11);
   manager.dispose();
   console.log('Formula close-ups passed');
   app.exit(0);

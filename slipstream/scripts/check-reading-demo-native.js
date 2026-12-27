@@ -12,28 +12,50 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-reading-demo
 app.setPath('userData', directory);
 app.on('window-all-closed', () => {});
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+let stage = 'Electron startup';
+function step(label) {
+  stage = label;
+  console.log(`Reading demo · ${stage}`);
+}
+function finish(code) {
+  try { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 2 }); }
+  catch (error) { console.error('Reading demo cleanup failed', error.code); code = 1; }
+  app.exit(code);
+}
+// The loop deadline cannot interrupt a stalled navigation, pending IPC
+// or Vite shutdown. Fail the check without logging any window contents.
+const watchdog = setTimeout(() => {
+  console.error(`Reading demo timed out during ${stage}`);
+  finish(1);
+}, 60_000);
+watchdog.unref();
 async function until(read, label) {
+  step(label);
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) { const result = await read(); if (result) return result; await pause(30); }
   throw new Error(`Timed out: ${label}`);
 }
 let server;
 app.whenReady().then(async () => {
+  step('isolated renderer');
   const { createServer } = await import('vite');
   server = await createServer({ configFile: path.join(__dirname, '../vite.config.js'),
-    server: { host: '127.0.0.1', port: 0, strictPort: false } });
+    cacheDir: path.join(directory, 'vite'),
+    server: { host: '127.0.0.1', port: 0, strictPort: false, watch: null, hmr: false } });
+  step('listen');
   await server.listen();
   assert.equal(parseArguments([]).fixturePath, '/?demo=reading');
   const rendererUrl = `http://127.0.0.1:${server.httpServer.address().port}${parseArguments([]).fixturePath}`;
   const main = new BrowserWindow({ width: 580, height: 820, show: false,
     webPreferences: { preload: path.join(__dirname, 'ui-fixture-preload.js'), sandbox: true,
-      contextIsolation: true, nodeIntegration: false } });
+      contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   createUiFixtureRuntime({ DEFAULTS, app, globalShortcut, ipcMain, applicationMenuHasUnsafeDeveloperActions: () => false,
     uiFixtureMode: { enabled: true, rendererUrl, userDataPath: directory }, uiFixtureCheckMode: false,
     getMainWindow: () => main, getTray: () => null }).attachToWindow(main);
+  step('load home');
   await main.loadURL(rendererUrl);
   const js = code => main.webContents.executeJavaScript(code);
-  await until(() => js('document.querySelector(".reading-start")'), 'modern reading home');
+  await until(() => js('Boolean(document.querySelector(".reading-start"))'), 'modern reading home');
   assert.equal(await js('document.querySelector("h1").textContent'), '卡住哪一块，就划哪一块');
   assert.match(await js('document.body.innerText'), /固定回复演示，不连接模型/u);
   assert.doesNotMatch(await js('document.body.innerText'), /eVisa|提交护照|官方核验/u);
@@ -55,10 +77,13 @@ app.whenReady().then(async () => {
     'the fixed preview must not load the live provider');
   await pin.webContents.executeJavaScript('document.getElementById("close").click()');
   await until(() => pin.isDestroyed(), 'close reading card');
-  main.destroy(); await server.close();
-  fs.rmSync(directory, { recursive: true, force: true });
+  main.destroy();
+  step('close server');
+  await server.close();
   console.log('Reading demo passed: default modern home, fixed replies, real card, rendered mathematics, lookup and close; no live provider.');
-  app.exit(0);
+  finish(0);
 }).catch(async error => {
-  console.error(error); await server?.close(); fs.rmSync(directory, { recursive: true, force: true }); app.exit(1);
+  console.error(error);
+  step('clean up after failure');
+  try { await server?.close(); } finally { finish(1); }
 });

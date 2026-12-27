@@ -145,7 +145,31 @@
     return changed;
   }
 
-  const api = { identify, change, distinct, differences };
+  // A full stop in each row of a single column could be a decimal point
+  // or a gap between handwritten entries. Offer a reversible preview only.
+  function matrixShape(source) {
+    if (typeof source !== 'string' || !source.includes('\\begin{') || !identify(source)
+      || source.match(/\\(?:begin|end)\{/gu)?.length !== 2) return null;
+    const match = /(\\begin\{([bpvVB]?matrix)\})([^{}]+)\\end\{\2\}/u.exec(source);
+    if (!match) return null;
+    const body = match[3];
+    const rows = body.split('\\\\');
+    const columns = rows[0].split('&').length;
+    if (rows.length > 9 || columns > 9 || rows.some(row => {
+      const cells = row.split('&');
+      return cells.length !== columns || cells.some(cell => !cell.trim() || /\\$/u.test(cell.trim()));
+    })) return null;
+    let separate = null;
+    if (columns === 1 && rows.length > 1 && rows.every(row => /^\s*[-+]?\d+\.\d+\s*$/u.test(row))) {
+      const start = match.index + match[1].length;
+      const split = rows.map(row => row.replace('.', ' & ')).join('\\\\');
+      const next = source.slice(0, start) + split + source.slice(start + body.length);
+      if (identify(next)) separate = next;
+    }
+    return { rows: rows.length, columns, separate };
+  }
+
+  const api = { identify, change, distinct, differences, matrixShape };
   if (typeof module === 'object') module.exports = api;
   else root.inkSymbols = api;
 })(typeof window === 'undefined' ? globalThis : window);

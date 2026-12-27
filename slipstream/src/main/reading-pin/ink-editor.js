@@ -28,9 +28,12 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     versions.hidden = !hasChoice;
     get('ink-first').setAttribute('aria-pressed', String(current === original));
     get('ink-second').setAttribute('aria-pressed', String(current === other));
-    get('ink-title').textContent = hasChoice ? '两稿不同' : history.length ? '已修改' : '转写草稿';
+    const grid = parsed && symbols.matrixShape(current);
+    get('ink-title').textContent = grid ? grid.rows + ' 行 ' + grid.columns + ' 列'
+      : hasChoice ? '两稿不同' : history.length ? '已修改' : '转写草稿';
+    get('ink-split').hidden = !grid?.separate;
     get('ink-undo').hidden = !history.length;
-    get('ink-point').hidden = !parsed || hasChoice;
+    get('ink-point').hidden = !parsed || Boolean(grid?.separate);
     get('ink-edit').textContent = parsed ? '改整式' : '修改';
     preview.querySelectorAll('[data-different]').forEach(el => el.removeAttribute('data-different'));
     if (!parsed || !hasChoice) return;
@@ -62,7 +65,7 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     if (!original) return;
     current = text;
     const result = valid && symbols.identify(text);
-    parsed = result && (preview.querySelector('[data-symbol]') || markSymbols(preview, result)) ? result : null;
+    parsed = result && (preview.querySelector('[data-symbol]') || window.traceReadingSymbols(preview, result)) ? result : null;
     preview.setAttribute('aria-label', parsed ? '公式草稿。按回车修改符号。' : '公式草稿');
     controls();
     fit();
@@ -151,7 +154,7 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     const candidate = next && symbols.identify(next);
     const plan = candidate && canDisplay(next) ? candidate : parsed;
     window.renderReadingMath(preview, plan.source, { imageMath: true });
-    if (!preview.querySelector('[data-symbol]')) markSymbols(preview, plan);
+    if (!preview.querySelector('[data-symbol]')) window.traceReadingSymbols(preview, plan);
     for (const el of preview.querySelectorAll('[data-symbol]')) {
       el.toggleAttribute('data-picked', plan.tokens.length === parsed.tokens.length && Number(el.dataset.symbol) === index);
     }
@@ -172,6 +175,10 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
       input.select();
       return;
     }
+    saveDraft(next);
+  }
+
+  function saveDraft(next) {
     dismiss(false, false);
     history.push(current);
     if (history.length > 24) history.shift();
@@ -188,6 +195,10 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
     } catch { return false; }
   }
 
+  get('ink-split').onclick = () => {
+    const next = symbols.matrixShape(current)?.separate;
+    if (next && canDisplay(next)) saveDraft(next);
+  };
   get('ink-point').onclick = () => edit(0);
   get('ink-prev').onclick = () => edit(index - 1);
   get('ink-next').onclick = () => edit(index + 1);
@@ -229,74 +240,11 @@ window.createInkEditor = function createInkEditor(commit, onFit) {
 function similarSymbols(s) {
   const families = [
     'O0oθ', '1lIℓ', '2zZ', '5sS', '8Bβ', 'aα', 'bβ', 'cC', 'dδ∂', 'eϵε',
-    'gqγ', 'hη', 'kκ', 'mμ', 'nη', 'pρ', 'rρ', 'tτ', 'uμυ', 'vν', 'wω', 'xχ×', 'yγ',
+    'gqγ', 'hη', 'kκ', 'mμ', 'nη', 'pPρ', 'rρ', 'tTτ', 'uμυ', 'vVν', 'wω', 'xχ×', 'yγ',
     'ϕφΦ', 'σΣ', 'δΔ', 'θϑΘ', '≤<≥>', '=≠≈', '+−±', '×⋅÷',
   ];
-  const group = families.find(row => row.includes(s)) || '';
+  const group = families.filter(row => row.includes(s)).join('');
   const variants = new Set([s.toUpperCase(), s.toLowerCase(), ...group]);
   variants.delete(s);
   return [...variants].filter(v => /^[A-Za-z0-9]$/u.test(v) || group.includes(v)).slice(0, 3);
-}
-
-// KaTeX can put a denominator before the numerator in its HTML and join
-// several glyphs into a single text node. Use a second, detached rendering
-// to trace order, never a search by letter or text order in the source.
-function markSymbols(host, parsed) {
-  const visible = host.querySelector('.katex-html');
-  if (!visible || !parsed) return false;
-  const reference = document.createElement('span');
-  try {
-    window.katex.render(parsed.tagged, reference, {
-      displayMode: true, output: 'html', trust: false, strict: 'ignore',
-      throwOnError: true, maxExpand: 500, maxSize: 10,
-    });
-  } catch { return false; }
-
-  function leaves(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const result = [];
-    while (walker.nextNode()) {
-      const node = walker.currentNode;
-      if (node.data && node.data !== '\u200b') result.push(node);
-    }
-    return result;
-  }
-
-  const page = leaves(visible);
-  const marked = leaves(reference);
-  if (page.map(n => n.data).join('') !== marked.map(n => n.data).join('')) return false;
-  const expected = parsed.tokens.map(() => '');
-  const map = [];
-  for (const node of marked) {
-    const color = node.parentElement.closest('[style*="color"]')?.style.color || '';
-    const match = /^rgb\(159, 72, (\d+)\)$/u.exec(color);
-    const index = match ? Number(match[1]) - 1 : -1;
-    if (index >= expected.length) return false;
-    if (index >= 0) expected[index] += node.data;
-    for (let i = 0; i < node.length; i++) map.push(index);
-  }
-  if (!expected.every((found, i) => found === parsed.tokens[i].label)) return false;
-
-  // Change only the visual text nodes. Keep the original KaTeX layout,
-  // accessible MathML, clipboard content and unmodified source string.
-  let offset = 0;
-  for (const node of page) {
-    const fragment = document.createDocumentFragment();
-    for (let i = 0; i < node.length;) {
-      const index = map[offset + i];
-      let end = i + 1;
-      while (end < node.length && map[offset + end] === index) end++;
-      const glyph = node.data.slice(i, end);
-      if (index >= 0) {
-        const part = document.createElement('span');
-        part.dataset.symbol = String(index);
-        part.textContent = glyph;
-        fragment.append(part);
-      } else fragment.append(glyph);
-      i = end;
-    }
-    offset += node.length;
-    node.replaceWith(fragment);
-  }
-  return true;
 }

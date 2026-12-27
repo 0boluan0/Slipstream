@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { setupPins } from './helpers/detached-pins.cjs';
@@ -213,6 +216,64 @@ function setup(t, options = {}) {
   }
   return { cards, manager, settings, photos, translations, lookups, open };
 }
+
+function screenCapture(t, choose, options) {
+  const directory = mkdtempSync(join(tmpdir(), 'slipstream-selection-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const file = join(directory, 'one-selection.png');
+  const capture = setup(t, {
+    requestCapturePermission: async () => ({ granted: true }),
+    captureRegion: async (_, { onMode }) => {
+      choose(onMode);
+      writeFileSync(file, Buffer.from(input.image.split(',')[1], 'base64'));
+      return file;
+    },
+    ...options,
+  });
+  return { ...capture, file };
+}
+
+test('a one-shot handwriting selection goes straight to review and the next crop uses the regular reader', async t => {
+  let mode = 'formula';
+  const { photos, translations, cards, manager, file } = screenCapture(t, select => select(mode));
+  for (const choice of ['formula', 'note']) {
+    mode = choice;
+    assert((await manager.capture()).pinned);
+    const card = cards.at(-1);
+    const { state } = card.act('ready');
+    assert.equal(state.phase, 'review');
+    assert.equal(state.handwritingDraft, true);
+    assert.equal(photos.at(-1).mode, choice);
+    assert.equal(photos.at(-1).image, input.image);
+    assert.equal(translations.length, 0);
+    assert(!existsSync(file));
+    manager.clear();
+  }
+  mode = 'regular';
+  assert((await manager.capture()).pinned);
+  assert.equal(photos.length, 2);
+  assert.equal(translations.length, 1);
+  assert(!existsSync(file));
+});
+
+test('mode changes cannot redirect pixels or send an unavailable handwriting choice', async t => {
+  let picked = false;
+  const { photos, settings, translations, cards, manager, file } = screenCapture(t, select => {
+    select('formula');
+    picked = true;
+    settings.activeBackend = 'custom';
+  });
+  assert((await manager.capture()).cancelled);
+  assert(picked);
+  assert.equal(photos.length + translations.length + cards.length, 0);
+  assert(!existsSync(file));
+  let offered = true;
+  const plain = screenCapture(t, select => { offered = select; }, { handwritingAvailable: () => false });
+  assert((await plain.manager.capture()).pinned);
+  assert.equal(offered, undefined);
+  assert.equal(plain.photos.length, 0);
+  assert.equal(plain.translations.length, 1);
+});
 
 test('handwriting is a draft until the reader confirms, then only the correction is read', async t => {
   const { photos, translations, lookups, open } = setup(t);

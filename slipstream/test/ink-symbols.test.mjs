@@ -93,3 +93,26 @@ test('switching a lone index back to the line only changes the targeted term', (
   assert.equal(ink.change(identify('x_{ab}'), 2, 'p'), expression('x_{ap}'));
   assert.equal(ink.change(identify('x_{ab}'), 2, 'p', 'base'), null);
 });
+
+test('the reader can check the size of a small rectangular array and split decimal-looking rows without touching other numbers', () => {
+  const source = String.raw`$$M_{2}=0.6\begin{bmatrix} 0.2 \\ -3.40 \\ 11.1 \end{bmatrix}$$`;
+  const grid = ink.matrixShape(source);
+  assert.equal(grid.rows, 3);
+  assert.equal(grid.columns, 1);
+  assert.equal(grid.separate, String.raw`$$M_{2}=0.6\begin{bmatrix} 0 & 2 \\ -3 & 40 \\ 11 & 1 \end{bmatrix}$$`);
+  assert.deepEqual(ink.matrixShape(grid.separate), { rows: 3, columns: 2, separate: null });
+  assert.ok(ink.identify(grid.separate));
+  assert.equal(ink.matrixShape(String.raw`\[\begin{pmatrix} u & v \\ a & b \end{pmatrix}\]`).columns, 2);
+});
+
+test('offer no matrix edit for mixed entries, multiple arrays, unsupported code or isolated numbers', () => {
+  for (const tex of [
+    'a=2.3', '\\binom{2.4}{5.9}', '\\begin{matrix}1&2\\\\0\\end{matrix}',
+    '\\begin{bmatrix}2.1\\\\0.9\\end{pmatrix}',
+    '\\begin{pmatrix}6.1\\\\a\\end{pmatrix}', '\\begin{matrix}7.3\\end{matrix}',
+    '\\begin{bmatrix}3.14&1\\\\4.21&2\\end{bmatrix}',
+    '\\begin{bmatrix}1.1\\\\2.2\\end{bmatrix}\\begin{bmatrix}3.3\\\\4.4\\end{bmatrix}',
+    '\\begin{bmatrix}1.1\\\\2.2+3\\end{bmatrix}',
+    '\\begin{array}{r}7.3\\\\8.2\\end{array}', '\\text{1.2}\\begin{matrix}7.2\\\\8.4\\end{matrix}',
+  ]) assert.equal(ink.matrixShape(expression(tex))?.separate ?? null, null, tex);
+});

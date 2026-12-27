@@ -215,7 +215,12 @@ window.readingReferences = (() => {
       $('paper-select').add(new Option('＋ 新建阅读', '__new__'));
     }
     $('paper-select').value = paper?.id || '';
-    $('paper-select').title = paper?.title || '临时阅读';
+    // The selector already shows the temporary state. Only a real change
+    // or failure needs a message in front of the reading itself.
+    const hint = !paper && !only && references.firstCapture && references.notice;
+    $('paper-select').title = paper?.title || hint || '临时阅读';
+    if (hint) $('paper-select').setAttribute('aria-describedby', 'reference-notice');
+    else $('paper-select').removeAttribute('aria-describedby');
     const pending = renderAvailability();
     $('paper-select').disabled = Boolean(editor || references.availability);
     $('open-references').hidden = only;
@@ -239,8 +244,8 @@ window.readingReferences = (() => {
     if ($('paper-management').hidden) $('paper-title').value = paper?.title || '';
     $('reference-notice').textContent = references.notice || '';
     const showingAccess = !$('reference-access').hidden;
-    $('reference-notice').hidden = showingAccess || !references.notice;
-    $('reference-refresh').hidden = showingAccess || (!references.notice && (!only || !paper || Boolean(editor)));
+    $('reference-notice').hidden = showingAccess || Boolean(hint) || !references.notice;
+    $('reference-refresh').hidden = showingAccess || Boolean(hint) || (!references.notice && (!only || !paper || Boolean(editor)));
     $('paper-undo').hidden = !references.undoAvailable;
     $('reference-extract').hidden = only || !paper || !['done', 'partial'].includes(state.phase) || !state.explainSupported;
     $('reference-extract').disabled = references.status === 'loading';
