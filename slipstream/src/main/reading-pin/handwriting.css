@@ -194,7 +194,7 @@
   & #correction-image-frame { height: var(--note-image, 124px); max-height: none; }
   & #expression-preview { height: var(--note-lines, 132px); }
 }
-#scroll-area:has(#review[data-compare-ink][data-ink-note]:not([hidden])) #notice {
+#scroll-area:has(#review[data-expression][data-ink]:not([hidden])) #notice {
   margin: 0 0 6px;
   padding: 5px 9px;
   font-size: 12px;
@@ -223,5 +223,20 @@
       margin-inline-start: 1px;
       line-height: 1.35;
     }
+  }
+}
+
+/* Reserve a full row for actions even with the crop warning present.
+   Let the original and the editor scroll independently for longer notes. */
+#scroll-area:has(> #review[data-expression][data-ink]:not([hidden], [data-compare-ink])) {
+  display: flex;
+  flex-direction: column;
+  & > * { flex-shrink: 0; }
+  & #review {
+    flex: 1 0 188px;
+    container: ink-correction / size;
+  }
+  & #source-editor {
+    height: clamp(52px, 100cqh - var(--sample-height) - 86px, 240px);
   }
 }

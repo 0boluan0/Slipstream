@@ -261,14 +261,17 @@ window.readingReferences = (() => {
     $('reference-notice').hidden = showingAccess || Boolean(hint) || !references.notice;
     $('reference-refresh').hidden = showingAccess || Boolean(hint) || (!references.notice && (!only || !paper || Boolean(editor)));
     $('paper-undo').hidden = !references.undoAvailable;
-    $('reference-extract').hidden = only || !paper || !['done', 'partial'].includes(state.phase) || !state.explainSupported;
+    // A headword has no surrounding definitions. Keep the paper index,
+    // including pending items from other cards, accessible in the footer.
+    const headword = !only && window.readingEntry.onCard(state);
+    $('reference-extract').hidden = only || headword || !paper || !['done', 'partial'].includes(state.phase) || !state.explainSupported;
     $('reference-extract').disabled = references.status === 'loading';
     $('reference-extract').textContent = references.status === 'loading' ? '正在查找定义…' : '整理这段的符号定义';
     const candidates = references.candidates || [];
     const rawQuery = $('reference-search').value.trim();
     const matches = (entry) => window.readingNotation.matchesReferenceSearch(entry, rawQuery);
     const visibleCandidates = candidates.filter(matches);
-    $('reference-offer').hidden = only || !candidates.length;
+    $('reference-offer').hidden = only || headword || !candidates.length;
     $('reference-offer-text').textContent = `找到 ${candidates.length} 条本文定义`;
     $('reference-candidates').hidden = !only || !visibleCandidates.length;
     $('reference-accept-all').hidden = Boolean(rawQuery);

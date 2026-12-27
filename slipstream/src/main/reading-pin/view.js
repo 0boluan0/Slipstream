@@ -211,9 +211,11 @@ function createSegment(segment) {
   correct.textContent = '校正公式';
   correct.onclick = () => byId('edit-source').click();
   clarify.className = 'clarify-paragraph';
-  clarify.onclick = () => requestLookup(section.hasAttribute('data-entry')
-    ? { segmentId: segment.id, start: 0, end: segment.source.length }
-    : { target: 'paragraph', segmentId: segment.id });
+  clarify.onclick = () => {
+    if (!section.hasAttribute('data-entry')) return requestLookup({ target: 'paragraph', segmentId: segment.id });
+    if (clarify.getAttribute('aria-pressed') === 'true') return dismissLookup();
+    return requestLookup({ segmentId: segment.id, start: 0, end: segment.source.length });
+  };
   const ask = document.createElement('button');
   ask.className = 'ask-paragraph';
   ask.textContent = '直接问';
@@ -346,10 +348,7 @@ async function returnToComparison() {
 }
 
 function asEntry(segments) {
-  const segment = segments.length === 1 && segments[0];
-  return Boolean(segment && !segment.code && !segment.sourceVisible && segment.status === 'done'
-    && !state.captionOnly && !state.handwriting && state.formulaStatus !== 'uncertain'
-    && state.sourceText === segment.source && window.readingEntry(segment.source));
+  return window.readingEntry.onCard(state, segments);
 }
 
 function entryLayout(node) {
@@ -396,7 +395,8 @@ function renderSegments(segments, { waitingForText, compareFormula }) {
     node.ask.hidden = node.clarify.hidden;
     node.ask.setAttribute('aria-label', entry ? '直接问这个词或短语' : state.captionOnly ? '直接问这段图注'
       : compareFormula ? '直接问这条公式' : `直接问第 ${segment.id + 1} 段`);
-    const active = state.lookup?.kind === 'clarification' && !state.lookup.quote && state.lookup.segmentId === segment.id;
+    const active = state.lookup?.segmentId === segment.id && (state.lookup.kind === 'clarification'
+      ? !state.lookup.quote : entry && state.lookup.quote === segment.source);
     const asking = state.lookupStatus === 'composing' || Boolean(state.lookup?.question);
     node.clarify.setAttribute('aria-pressed', String(active && !asking));
     node.ask.setAttribute('aria-pressed', String(active && asking));
@@ -496,6 +496,21 @@ function refreshMathCues() {
     if (node.parts) window.fitReadingFormula(node.partsFor, fontSize);
     node.math.refresh();
   }
+}
+
+let measuredEntry;
+function scheduleEntryFit() {
+  const { revision, lookupSequence } = state;
+  if (measuredEntry === lookupSequence || state.collapsed) return;
+  measuredEntry = lookupSequence;
+  requestAnimationFrame(() => {
+    const panel = byId('lookup-panel'), area = byId('scroll-area');
+    if (revision !== state.revision || lookupSequence !== state.lookupSequence
+      || state.lookupStatus !== 'done' || state.collapsed || !panel.hasAttribute('data-entry') || panel.hidden) return;
+    const overflow = panel.scrollHeight - panel.clientHeight + area.scrollHeight - area.clientHeight;
+    // The compact toolbar and paragraph regain their padding as the card grows.
+    if (overflow > 0) act('fit', { entry: true, revision, lookupSequence, height: innerHeight + overflow + 32 });
+  });
 }
 
 function scheduleReadingFit() {
@@ -809,7 +824,7 @@ function render(next) {
     const quote = lookup?.reference ? window.readingReferences.symbolText(lookup.quote) : lookup?.question || lookup?.quote || '';
     const quoteNode = byId('lookup-quote');
     quoteNode.lang = clarification && (!lookup.originalRange || lookup.question) ? 'zh-CN' : 'en';
-    quoteNode.hidden = !quote;
+    quoteNode.hidden = !quote || (isolated && mode === 'translation');
     window.renderReadingMath(quoteNode, quote);
     const showBasis = Boolean(concept && !lookup?.reference && !lookup?.localCard && state.lookupStatus === 'done');
     const basisLabels = {
@@ -860,6 +875,7 @@ function render(next) {
     byId('save-note').textContent = state.saveStatus === 'saved' ? '已保存在本地' : state.saveStatus === 'error' ? '保存失败，可重试' : lookup?.reference ? '保留为长期知识' : '保留解释与这段原文';
   }
   scheduleReadingFit();
+  if (mode === 'translation' && state.lookupStatus === 'done' && byId('lookup-panel').hasAttribute('data-entry')) scheduleEntryFit();
   previousPhase = state.phase;
   window.readingReferences.render(state);
   const reveal = lookupReveal, panel = byId('lookup-panel');

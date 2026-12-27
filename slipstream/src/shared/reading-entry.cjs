@@ -20,6 +20,14 @@
     return text.includes(' ') ? 'phrase' : 'word';
   }
 
+  // Keep native window sizing and the actual headword layout in agreement.
+  entryKind.onCard = (state, segments = state.segments) => {
+    const segment = segments?.length === 1 && segments[0];
+    return Boolean(segment && !segment.code && !segment.sourceVisible && segment.status === 'done'
+      && !state.captionOnly && !state.handwriting && state.formulaStatus !== 'uncertain'
+      && state.sourceText === segment.source && entryKind(segment.source));
+  };
+
   if (typeof module === 'object' && module.exports) module.exports = entryKind;
   else root.readingEntry = entryKind;
 })(globalThis);

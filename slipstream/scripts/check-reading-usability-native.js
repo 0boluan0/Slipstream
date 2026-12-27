@@ -23,6 +23,15 @@ async function until(predicate, label) {
   while (Date.now() < end) { if (await predicate()) return; await pause(30); }
   throw new Error(`Timed out: ${label}`);
 }
+// The main process can finish a local reply before its final state has
+// painted. Wait for the same translated segments in the card we interact with.
+async function translated(window) {
+  const card = await snapshot(window);
+  if (card?.phase !== 'done' || !card.segments.length) return false;
+  const count = await js(window, `[...document.querySelectorAll('.segment[data-status="done"] .translation-paragraph')]
+    .filter(node => node.getClientRects().length && node.textContent.trim()).length`);
+  return count === card.segments.length;
+}
 let manager;
 const failures = [];
 async function check(label, test) {
@@ -39,10 +48,12 @@ app.whenReady().then(async () => {
   const provider = createReadingProcessor(async (...args) => {
     const input = JSON.parse(args[4]);
     if (input.excerpt === 'A field in algebra.' || input.excerpt === 'A field in physics.') return JSON.stringify({ translation: '当前段落的概念。', terms: [{ quote: 'field', label: input.excerpt.includes('algebra') ? '域' : '场', role: 'core' }], references: [] });
+    if (input.excerpt === 'distance' && !input.selection) return JSON.stringify({ translation: '距离', terms: [] });
     if (input.excerpt === 'length' && !input.selection) return JSON.stringify({ translation: '长度', terms: [] });
     if (input.selection) {
       lookupCalls += 1;
       if (lookupGate) await lookupGate();
+      if (input.selection === 'length') return JSON.stringify({ quote: input.selection, meaning: '物体从一端到另一端的距离，也可指持续的时间。', note: '' });
       return JSON.stringify({ quote: input.selection, meaning: input.selection === 'nuisance parameter' ? '相对于目标参数，需要估计的其他参数。' : '这是与原文相关的概念解释，用于检验长解释的滚动与空间。'.repeat(14), note: input.selection === 'nuisance parameter' ? '' : '这里说明这个概念如何出现在当前段落。' });
     }
     return JSON.stringify({ translation: input.excerpt.startsWith('A collider') ? '碰撞变量同时受到两个变量的影响。对它进行条件化可能引入选择偏倚。' : '样本量为 $N$，误差量级为 $1/\\sqrt{N}$。'.repeat(20),
@@ -61,11 +72,11 @@ app.whenReady().then(async () => {
   // Give a real existing window focus, as when the reader presses 本文速查.
   manager.openText('Let epsilon denote a stability constant. We discuss root-N consistency.');
   const reading = BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Slipstream · 阅读卡片');
-  await until(async () => (await snapshot(reading)).phase === 'done', 'candidate card');
+  await until(() => translated(reading), 'candidate card');
   await check('term buttons render mathematical labels', async () => assert(await js(reading, 'Boolean(document.querySelector(".term-chip .katex"))')));
   manager.openText('We discuss root-N consistency.\n\nWe discuss root-N consistency in a second paragraph.');
   const repeated = BrowserWindow.getAllWindows().find((window) => window !== reading);
-  await until(async () => (await snapshot(repeated)).phase === 'done', 'repeated concept');
+  await until(() => translated(repeated), 'repeated concept');
   await check('the same concept appears only once across paragraphs of one card', async () => {
     assert.equal(await js(repeated, 'document.querySelectorAll(".term-chip").length'), 1);
     assert.equal((await snapshot(repeated)).segments.length, 2, 'deduplication must preserve both original paragraphs');
@@ -73,14 +84,14 @@ app.whenReady().then(async () => {
   repeated.close();
   manager.openText('A field in algebra.\n\nA field in physics.');
   const meanings = BrowserWindow.getAllWindows().find((window) => window !== reading);
-  await until(async () => (await snapshot(meanings)).phase === 'done', 'different senses of one word');
+  await until(() => translated(meanings), 'different senses of one word');
   await check('different Chinese concept names keep separate buttons for the same English word', async () => {
     assert.equal(await js(meanings, 'document.querySelectorAll(".term-chip").length'), 2);
   });
   meanings.close();
   manager.openText(NOTICE_SOURCE);
   const noticeCard = BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Slipstream · 阅读卡片' && window !== reading);
-  await until(async () => (await snapshot(noticeCard)).phase === 'done', 'notice card');
+  await until(() => translated(noticeCard), 'notice card');
   await check('a notice returned with the translation is shown beside it', async () => {
     assert.equal(await js(noticeCard, 'document.querySelector(".scope-notice")?.textContent || ""'), notice);
     assert.equal(await js(noticeCard, 'document.querySelector(".scope-notice")?.hidden'), false);
@@ -109,10 +120,13 @@ app.whenReady().then(async () => {
   const longSource = 'nuisance parameter is defined relative to the parameter of interest. ' + 'We estimate the remaining quantities from the available observations. '.repeat(35);
   manager.openText(longSource);
   const longPin = BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Slipstream · 阅读卡片' && window !== reading);
-  await until(async () => (await snapshot(longPin)).phase === 'done', 'long paragraph');
+  await until(() => translated(longPin), 'long paragraph');
   longPin.setSize(460, 540);
-  await js(longPin, `document.querySelector('.segment-tools button').click();
-    const paragraph = document.querySelector('.source-paragraph');
+  const action = '.segment[data-status="done"] .source-toggle';
+  assert(await js(longPin, `Boolean(document.querySelector('${action}')?.getClientRects().length)`), 'source toggle in long paragraph');
+  await js(longPin, `document.querySelector('${action}').click()`);
+  assert(await js(longPin, `Boolean(document.querySelector('.source-paragraph')?.getClientRects().length)`), 'long original visible');
+  await js(longPin, `const paragraph = document.querySelector('.source-paragraph');
     const range = document.createRange(); range.setStart(paragraph.firstChild, 0); range.setEnd(paragraph.firstChild, 18);
     const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
     document.getElementById('scroll-area').scrollTop = 0;`);
@@ -203,7 +217,7 @@ app.whenReady().then(async () => {
   });
   manager.openText('A collider is influenced by two variables. Conditioning can introduce selection bias.');
   const compact = BrowserWindow.getAllWindows().find((window) => window !== reading && window !== longPin && window !== reference);
-  await until(async () => (await snapshot(compact)).phase === 'done' && compact.getBounds().height < 500, 'compact translation');
+  await until(async () => await translated(compact) && compact.getBounds().height < 500, 'compact translation');
   const compactHeight = compact.getBounds().height;
   await check('the last translated line fits above the footer', async () => {
     const room = await js(compact, `document.querySelector('footer').getBoundingClientRect().top
@@ -255,7 +269,7 @@ app.whenReady().then(async () => {
     // Leave room above the selection to scroll to either edge, even with a one-line toolbar.
     manager.openText('Let us first review the assumptions on the sample and the rate of convergence. We discuss root-N consistency in this paragraph.\n\nWe then consider another part of the argument.');
     const shortPin = BrowserWindow.getAllWindows().find(window => !previousWindows.has(window));
-    await until(async () => (await snapshot(shortPin)).phase === 'done', 'short-window translation');
+    await until(() => translated(shortPin), 'short-window translation');
     await js(shortPin, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     shortPin.emit('will-resize', {}, shortPin.getBounds());
     shortPin.setSize(width, 220);
@@ -345,8 +359,9 @@ app.whenReady().then(async () => {
     const prior = new Set(BrowserWindow.getAllWindows());
     manager.openText('length');
     const entry = BrowserWindow.getAllWindows().find(win => !prior.has(win));
-    await until(async () => (await snapshot(entry)).phase === 'done', 'translated entry');
-    await until(() => js(entry, 'Boolean(document.querySelector(".segment[data-entry]"))'), 'entry visible');
+    await until(() => translated(entry), 'translated entry');
+    await until(async () => entry.getBounds().height < 350 && await js(entry, 'Boolean(document.querySelector(".segment[data-entry]"))'), 'entry visible and fitted');
+    assert(await js(entry, 'document.getElementById("reference-offer").hidden && document.getElementById("reference-extract").hidden'), 'unrelated article candidates stay in the index');
     const result = await js(entry, `(() => {
       const node = q => document.querySelector(q);
       const source = node('.source-paragraph');
@@ -366,7 +381,94 @@ app.whenReady().then(async () => {
     assert.equal(lookup.basis, 'general');
     assert.equal(lookup.sourceQuote, '');
     assert(await js(entry, 'document.getElementById("note-label").hidden'));
+    const active = () => js(entry, 'document.querySelector(".clarify-paragraph").getAttribute("aria-pressed")');
+    await until(() => js(entry, 'Boolean(document.getElementById("lookup-meaning").innerText.trim())'), 'rendered explanation');
+    assert.equal(await active(), 'true', 'the word control should indicate the open explanation');
+    assert(entry.getBounds().height <= 450, 'short definitions should stay next to the selection');
+    assert(await js(entry, 'document.getElementById("lookup-quote").hidden'), 'no repeated heading');
+    await until(() => js(entry, 'document.getElementById("lookup-panel").scrollHeight <= document.getElementById("lookup-panel").clientHeight + 1'), 'short explanation fully visible');
+    assert(entry.getBounds().height <= 450, 'the fitted card stays compact');
+    const sent = lookupCalls;
+    await js(entry, 'document.querySelector(".clarify-paragraph").click()');
+    await until(() => js(entry, 'document.getElementById("lookup-panel").hidden'), 'tap the same word control again to dismiss');
+    assert.equal(await active(), 'false');
+    assert.equal(lookupCalls, sent);
     entry.close();
+  });
+  await check('a long explanation grows once and scrolls to the last action', async () => {
+    const prior = new Set(BrowserWindow.getAllWindows());
+    manager.openText('distance');
+    const entry = BrowserWindow.getAllWindows().find(win => !prior.has(win));
+    await until(async () => await translated(entry) && entry.getBounds().height < 350, 'fitted word');
+    const initial = entry.getBounds().height;
+    await js(entry, 'document.querySelector(".clarify-paragraph").click()');
+    await until(async () => (await snapshot(entry)).lookupStatus === 'done'
+      && entry.getBounds().height > 500 && await js(entry, 'innerHeight > 500'), 'expanded long definition');
+    assert(entry.getBounds().height <= 680);
+    assert(await js(entry, `(() => {
+      const panel = document.getElementById('lookup-panel');
+      panel.scrollTop = panel.scrollHeight;
+      const last = document.getElementById('save-term').getBoundingClientRect();
+      const bounds = panel.getBoundingClientRect();
+      return panel.scrollTop > 0 && last.top >= bounds.top && last.bottom <= bounds.bottom + 1;
+    })()`), 'last action reachable');
+    await js(entry, 'document.querySelector(".clarify-paragraph").click()');
+    await until(() => entry.getBounds().height === initial, 'restored original height');
+    entry.close();
+  });
+  manager.dispose();
+  await check('an edge warning leaves the note editable and confirmation in reach', async () => {
+    const { nativeImage } = require('electron');
+    const destination = { backend: 'on_device', model: 'fixture', endpoint: '' };
+    const source = 'Use \\(m \\neq 0\\) before dividing the expression by \\(n\\).';
+    const sent = [];
+    manager = createReadingPins({ BrowserWindow, ipcMain, screen, nativeImage,
+      getSettings: () => ({ setupMode: 'full', activeBackend: destination.backend, activeModel: destination.model, screenshotReadingMode: 'image' }),
+      getMainWindow: () => null, handwritingAvailable: () => true,
+      readHandwriting: async () => ({ source }),
+      readScreenshot: async ({ transcribedText }) => {
+        sent.push(transcribedText);
+        return { text: transcribedText, translation: '先检查除数不为零。', terms: [], references: [], uncertain: [] };
+      } });
+    const width = 480, height = 94;
+    const bits = Buffer.alloc(width * height * 4, 255);
+    for (let y = height - 8; y < height; y++) {
+      for (let x = 200; x < 211; x++) bits.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    }
+    const image = nativeImage.createFromBitmap(bits, { width, height }).toDataURL();
+    const prior = new Set(BrowserWindow.getAllWindows());
+    assert(manager.openImage({ image, destination, handwriting: 'note' }).pinned);
+    const card = BrowserWindow.getAllWindows().find(win => !prior.has(win));
+    await until(() => js(card, 'Boolean(document.getElementById("ink-edit")?.getClientRects().length && document.getElementById("notice").innerText)'), 'draft and edge warning');
+    card.setSize(460, 416);
+    await until(() => js(card, 'innerHeight === 416'), 'shortened note');
+    const edit = async () => js(card, `(() => {
+      const get = id => document.getElementById(id);
+      get('ink-edit').click();
+      const editor = get('source-editor');
+      editor.value = editor.value.replace('m ', 'n ');
+      editor.dispatchEvent(new Event('input'));
+      get('expression-typeset').click();
+      const area = get('scroll-area').getBoundingClientRect();
+      const actions = ['confirm','review-cancel','notice','expression-preview','source-editor'];
+      return actions.every(id => {
+        const box = get(id).getBoundingClientRect();
+        return box.height && box.top >= area.top && box.bottom <= area.bottom;
+      });
+    })()`);
+    assert(await edit(), 'the warning, preview, editor and both actions must fit without scrolling');
+    await js(card, 'document.getElementById("review-cancel").click()');
+    await until(() => js(card, 'Boolean(document.getElementById("ink-edit").getClientRects().length)'), 'original draft restored');
+    assert.equal(await js(card, 'document.getElementById("source-editor").value'), source);
+    assert.deepEqual(sent, []);
+    assert(await edit());
+    await js(card, 'document.getElementById("confirm").click()');
+    await until(() => sent.length, 'corrected text submitted');
+    await until(() => translated(card), 'rendered correction');
+    assert.deepEqual(sent, [source.replace('m ', 'n ')]);
+    const closed = new Promise(resolve => card.once('closed', resolve));
+    card.close();
+    await closed;
   });
   manager.dispose();
   fs.rmSync(work, { recursive: true, force: true });

@@ -23,7 +23,7 @@ const { captureSource, paperForCapture, titleForCapture } = require('./reading-c
 const { createTaskSettlement } = require('./task-cancellation');
 const { selectionRangeForSegments } = require('./reading-selection');
 const { clockReadings } = require('./reading-times');
-const { lookupStage, sizeLookup } = require('./reading-window-size');
+const { lookupStage, sizeLookup, fitEntry } = require('./reading-window-size');
 const { resolveCardQuestion } = require('./reading-clarification');
 const { formulaFact } = require('./reading-formula-question');
 const { resolveTurn, withReplyOption } = require('./reading-turn');
@@ -2064,6 +2064,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       return { state: state(pin) };
     }
     if (action === 'fit') {
+      if (payload?.entry === true) return fitEntry(pin, payload, screen);
       const note = payload?.note === true;
       const eligible = note ? pin.view.phase === 'review' && pin.view.handwritingDraft
         && pin.view.handwriting === 'note' && pin.fittedNote !== pin.revision : pin.view.phase === 'done';

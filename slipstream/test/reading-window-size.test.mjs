@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { lookupStage, sizeLookup } from '../src/main/reading-window-size.js';
+import { lookupStage, sizeLookup, fitEntry } from '../src/main/reading-window-size.js';
 
 const compose = { lookup: { kind: 'clarification' }, lookupStatus: 'composing' };
 const answer = { ...compose, lookupStatus: 'loading' };
@@ -88,4 +88,74 @@ test('a brief word meaning fits without growing on preview and gives way to a lo
   assert(longer.height >= 640);
   assert.deepEqual(h.go(done), longer);
   assert.deepEqual(h.go(ready), bounds);
+});
+
+const standalone = {
+  sourceText: 'coefficient', segments: [{ source: 'coefficient', status: 'done' }], lookup: { quote: 'coefficient' }, lookupStatus: 'loading',
+};
+const definition = { ...standalone, lookupStatus: 'done',
+  lookup: { ...standalone.lookup, kind: 'concept', basis: 'general', meaning: '系数' } };
+const measure = { lookupSequence: 4, revision: 7, height: 540 };
+const screenForCard = { getDisplayMatching: () => display };
+
+test('a single entry opens once, expands for a measured definition and restores its original position', () => {
+  const h = harness();
+  Object.assign(h.pin, { lookupSequence: 4, revision: 7 });
+  const initial = h.go(standalone);
+  assert(initial.height >= 360 && initial.height < 450);
+  assert.equal(fitEntry(h.pin, measure, screenForCard), false, 'a preview does not move the card again');
+  assert.deepEqual(h.go(definition), initial);
+  assert(fitEntry(h.pin, measure, screenForCard));
+  assert.equal(h.at.height, 540);
+  assert.equal(h.at.y, display.workArea.y + display.workArea.height - 540);
+  assert.equal(fitEntry(h.pin, { ...measure, height: 640 }, screenForCard), false);
+  assert.equal(h.changes.length, 2);
+  assert.deepEqual(h.go(ready), bounds);
+  assert.equal(fitEntry(h.pin, measure, screenForCard), false);
+});
+
+test('late or unrelated word measurements never displace a different lookup or a manually sized card', () => {
+  const h = harness();
+  Object.assign(h.pin, { lookupSequence: 4, revision: 7 });
+  const initial = h.go(definition);
+  for (const bad of [{ revision: 8 }, { lookupSequence: 3 }, { height: -10 }, { height: NaN }, { height: '520' }]) {
+    assert.equal(fitEntry(h.pin, { ...measure, ...bad }, screenForCard), false);
+  }
+  for (const flag of ['collapsed', 'referenceOnly']) {
+    h.pin.view = { ...definition, [flag]: true };
+    assert.equal(fitEntry(h.pin, measure, screenForCard), false);
+  }
+  h.pin.view = definition;
+  h.pin.manuallyResized = true;
+  assert.equal(fitEntry(h.pin, measure, screenForCard), false);
+  assert.deepEqual(h.at, initial);
+  h.pin.manuallyResized = false;
+  h.go({ ...definition, sourceText: 'A longer paragraph about this coefficient.' });
+  assert.equal(fitEntry(h.pin, measure, screenForCard), false);
+  assert(h.at.height >= 640);
+});
+
+test('a recent definition fits a small display even after zooming and giving it extra height', () => {
+  const h = harness();
+  Object.assign(h.pin, { lookupSequence: 4, revision: 7 });
+  h.at.width = 300;
+  h.scale = 1.25;
+  const panel = h.go(definition);
+  assert(panel.height >= 490 && panel.height <= 550);
+  const small = { id: 2, workArea: { y: -40, height: 548 } };
+  assert(fitEntry(h.pin, { ...measure, height: 1800 }, { getDisplayMatching: () => small }));
+  assert.equal(h.at.height, 548);
+  assert.equal(h.at.y, -40);
+});
+
+test('the entry layout is reserved for a whole, standalone term in a completed paragraph', () => {
+  const entry = lookupStage(definition);
+  for (const mixed of [
+    { captionOnly: true }, { handwriting: 'note' }, { formulaStatus: 'uncertain' },
+    { segments: [] }, { segments: [...definition.segments, ...definition.segments] },
+    ...[{ code: true }, { sourceVisible: true }, { status: 'pending' }]
+      .map(flags => ({ segments: [{ ...definition.segments[0], ...flags }] })),
+    { lookup: { ...definition.lookup, localCard: true } },
+    { lookup: { ...definition.lookup, reference: true } },
+  ]) assert.notEqual(lookupStage({ ...definition, ...mixed }), entry);
 });

@@ -624,8 +624,12 @@ body:has(#lookup-panel:not([hidden]) #clarify-source:not([hidden])) {
 /* A fitted one-line card has a real viewport, even at the 184px native
    minimum. Use document scrolling only for zoomed or constrained views. */
 @media (max-height: 183px), (max-width: 359px) and (max-height: 260px), (max-width: 214px) {
-  body:not(.collapsed) { display: block; height: auto; min-height: 100vh; overflow: auto; }
-  main { overflow: visible; }
+  /* The size container for a correction needs the remaining viewport.
+     In normal block flow it would shrink to its own padding. */
+  body:not(.collapsed):not(:has(#review[data-expression]:not([hidden]))) {
+    display: block; height: auto; min-height: 100vh; overflow: auto;
+    & main { overflow: visible; }
+  }
   #lookup-panel { max-height: none; }
 }
 @media (max-width: 214px) {
