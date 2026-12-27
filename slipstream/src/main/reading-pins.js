@@ -408,7 +408,9 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
   const state = (pin) => {
     const paper = paperFor(pin);
     const entries = paper?.entries || [];
-    return { ...pin.view, revision: pin.revision, canEditSource: Boolean(editableSource(pin)), canStopForCrop: canStopForCrop(pin),
+    // Action replies and pushed progress can cross within the same request.
+    return { ...pin.view, viewSequence: ++pin.viewSequence,
+      revision: pin.revision, canEditSource: Boolean(editableSource(pin)), canStopForCrop: canStopForCrop(pin),
       localStage: localStage(pin), localLookupStage: localStage(pin, true),
       homeShortcut: onOpenHome && !pin.view.referenceOnly ? (process.platform === 'darwin' ? '⌘1' : 'Ctrl+1') : '',
       lookupSequence: pin.lookupSequence, canReturnToComparison: Boolean(comparison.current(pin, generation)),
@@ -571,7 +573,7 @@ function createReadingPins({ BrowserWindow, ipcMain, screen, getSettings, getMai
       },
     });
     readerTheme?.watch(window);
-    const pin = { id: window.webContents.id, window, ready: false, revision: 0, generation, controller: null,
+    const pin = { id: window.webContents.id, window, ready: false, revision: 0, viewSequence: 0, generation, controller: null,
       captureSource: source, referenceNotice: source && !paperId ? FIRST_CAPTURE : '',
       lookupController: null, lookupCache: new Map(), lookupSequence: 0, manuallyResized: false, readingFit: null,
       imageTranscription: null, imageCorrection: null, imageUncertain: [], imageEdgeNotice: '', reviewReturn: null,

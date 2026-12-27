@@ -5,6 +5,28 @@ import { setImmediate } from 'node:timers/promises';
 import { connectReadingHome } from '../src/main/reading-home.js';
 import { createReadingLevels, followReadingWindow } from '../src/main/reading-window-levels.js';
 import { IPC_CHANNELS } from '../src/shared/constants.cjs';
+import { setupPins } from './helpers/detached-pins.cjs';
+
+test('同一轮翻译里，首屏、进行中、完成与后续操作都有可比较的顺序', async t => {
+  const { manager, cards } = setupPins({
+    getSettings: () => ({ setupMode: 'full', activeBackend: 'on_device', activeModel: 'local' }),
+    processReadingText: async () => ({ translation: '这一步需要重复。', terms: [] }),
+  });
+  t.after(() => manager.dispose());
+  assert(manager.openText('This step must be repeated.').success);
+  const [card] = cards;
+  const messages = [];
+  card.on('message', (key, value) => {
+    if (key === 'reading-pin:state') messages.push(structuredClone(value));
+  });
+  const first = card.act('ready').state;
+  await setImmediate();
+  const last = card.act('ready').state;
+  assert.equal(last.phase, 'done');
+  assert(messages.some(value => value.phase === 'translating' && value.revision === last.revision));
+  const order = [first, ...messages, last].map(value => value.viewSequence);
+  assert(order.every((value, index) => Number.isSafeInteger(value) && (!index || value > order[index - 1])));
+});
 
 function surface(id, x, top = false) {
   const messages = [];

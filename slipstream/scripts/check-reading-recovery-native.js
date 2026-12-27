@@ -8,7 +8,8 @@ const os = require('node:os');
 const { setTimeout: pause } = require('node:timers/promises');
 const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const { createReadingPins } = require('../src/main/reading-pins');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-recover-pin-'));
+const dir = process.env.SLIPSTREAM_READING_TEST_WORK
+  || fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-recover-pin-'));
 app.setPath('userData', path.join(dir, 'profile'));
 app.setPath('sessionData', path.join(dir, 'session'));
 app.setPath('crashDumps', path.join(dir, 'diagnostics'));
@@ -27,7 +28,7 @@ const js = async (window, code) => {
 const state = window => js(window, 'window.readingPin.act("ready").then(r => r.state)');
 function finish(code) {
   pins?.dispose();
-  fs.rmSync(dir, { recursive: true, force: true });
+  if (!process.env.SLIPSTREAM_READING_TEST_WORK) fs.rmSync(dir, { recursive: true, force: true });
   app.exit(code);
 }
 setTimeout(() => { console.error('Card recovery timed out'); finish(1); }, 42000).unref();
@@ -617,6 +618,20 @@ async function checkDirectQuestions() {
   const parcel = cards().find(w => !open.includes(w));
   await until(async () => (await state(parcel)).phase === 'done', 'translated boundary');
   assert.equal((await state(parcel)).translation, rangeTranslation);
+  await until(() => js(parcel, `document.querySelector('.translation-paragraph')?.textContent === ${JSON.stringify(rangeTranslation)}`),
+    'rendered boundary translation');
+  // Replay a delayed in-progress snapshot on the real push channel, in
+  // the same revision. Wait for its delivery before checking the page.
+  const latest = await state(parcel);
+  assert(Number.isSafeInteger(latest.viewSequence));
+  await js(parcel, `void window.readingPin.subscribe(value => {
+    if (value.viewSequence === 1) window.receivedOldState = true;
+  })`);
+  parcel.webContents.send('reading-pin:state', {
+    ...latest, viewSequence: 1, phase: 'translating', translation: '',
+    segments: latest.segments.map(item => ({ ...item, translation: '', status: 'translating', scopeNotice: '' })),
+  });
+  await until(() => js(parcel, 'window.receivedOldState'), 'delayed translation delivered');
   assert(await js(parcel, `(() => {
     const note = document.querySelector('.boundary-notice');
     return note?.offsetHeight > 0 && note.innerText.includes('less than nine')

@@ -54,8 +54,9 @@ window.createReadingLimitView = function createReadingLimitView() {
   function checkTranslation(node, state, segment) {
     const translation = segment.status === 'done' && !segment.code && !(state.imageReading && state.formulaStatus === 'uncertain')
       ? segment.translation : '';
-    if (node.boundaryFor === translation && node.boundaryImage === state.imageReading) return;
+    if (node.boundaryFor === translation && node.boundarySource === segment.source && node.boundaryImage === state.imageReading) return;
     node.boundaryFor = translation;
+    node.boundarySource = segment.source;
     node.boundaryImage = state.imageReading;
     const warnings = window.readingLimits.boundaryConflicts(segment.source, translation);
     const note = node.boundaryNotice;

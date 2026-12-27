@@ -10,6 +10,7 @@ const entries = new Map([
   ['home', 'check-reading-home-native.js'],
   ['usability', 'check-reading-usability-native.js'],
   ['glyphs', 'check-prose-glyph-native.js'],
+  ['recovery', 'check-reading-recovery-native.js'],
 ]);
 
 function run(kind, args) {

@@ -617,6 +617,7 @@ function cropButton(uncertainImage) {
 }
 
 function render(next) {
+  if (next.viewSequence < state?.viewSequence) return;
   if (next.rendererRestored) byId('restored').hidden = false;
   questions.render(next, state);
   const previousLookup = state?.lookup;
@@ -1156,7 +1157,14 @@ document.addEventListener('keydown', (event) => {
   }
 });
 window.readingReferences.init(act);
-window.readingPin.subscribe(render);
+// Only the first reply carries recovery data (e.g. an unfinished edit).
+// Keep at most the latest push until that reply has been applied.
+let starting = true;
+let pendingView = null;
+window.readingPin.subscribe(next => {
+  if (!starting) render(next);
+  else if (!pendingView || next.viewSequence >= pendingView.viewSequence) pendingView = next;
+});
 window.readingPin.onStage?.(({ revision, sequence, stage }) => {
   if (!state || revision !== state.revision) return;
   const lookup = sequence !== undefined;
@@ -1164,4 +1172,8 @@ window.readingPin.onStage?.(({ revision, sequence, stage }) => {
   if (!lookup && !['recognizing', 'translating', 'explaining'].includes(state.phase)) return;
   render({ ...state, [lookup ? 'localLookupStage' : 'localStage']: stage === 'ready' ? '' : stage });
 });
-act('ready');
+act('ready').then(() => {
+  starting = false;
+  if (pendingView) render(pendingView);
+  pendingView = null;
+});
