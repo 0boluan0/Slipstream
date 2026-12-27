@@ -440,8 +440,11 @@ app.whenReady().then(async () => {
     assert(manager.openImage({ image, destination, handwriting: 'note' }).pinned);
     const card = BrowserWindow.getAllWindows().find(win => !prior.has(win));
     await until(() => js(card, 'Boolean(document.getElementById("ink-edit")?.getClientRects().length && document.getElementById("notice").innerText)'), 'draft and edge warning');
+    // setSize alone does not fire a user resize. Mark the manual choice
+    // before a late first-layout measurement can replace it.
+    card.emit('will-resize', {}, { ...card.getBounds(), width: 460, height: 416 });
     card.setSize(460, 416);
-    await until(() => js(card, 'innerHeight === 416'), 'shortened note');
+    await until(() => js(card, 'innerWidth === 460 && innerHeight === 416'), 'shortened note');
     const edit = async () => js(card, `(() => {
       const get = id => document.getElementById(id);
       get('ink-edit').click();
@@ -457,6 +460,7 @@ app.whenReady().then(async () => {
       });
     })()`);
     assert(await edit(), 'the warning, preview, editor and both actions must fit without scrolling');
+    assert.equal(card.getBounds().height, 416, 'manual height survives automatic layout');
     await js(card, 'document.getElementById("review-cancel").click()');
     await until(() => js(card, 'Boolean(document.getElementById("ink-edit").getClientRects().length)'), 'original draft restored');
     assert.equal(await js(card, 'document.getElementById("source-editor").value'), source);
